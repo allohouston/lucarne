@@ -25,6 +25,8 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         table.rowHeight = 22
         table.style = .fullWidth
         table.verticalMotionCanBeginDrag = true
+        table.gridStyleMask = .solidVerticalGridLineMask
+        table.gridColor = NSColor.separatorColor.withAlphaComponent(0.18)
         table.setDraggingSourceOperationMask(.copy, forLocal: true)
 
         let scroll = NSScrollView()
@@ -46,8 +48,12 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         table.tableColumns.forEach { table.removeTableColumn($0) }
         for key in keys {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(key))
-            column.title = key
-            column.width = key == "_id" ? 220 : 160
+            let header = TypeHeaderCell(textCell: key)
+            header.font = .systemFont(ofSize: 11, weight: .medium)
+            header.symbolName = columnSymbol(key, documents)
+            column.headerCell = header
+            let dated = documents.contains { dateText($0[key]) != nil }
+            column.width = key == "_id" ? 236 : (dated ? 248 : 176)
             column.minWidth = 80
             table.addTableColumn(column)
         }
@@ -138,10 +144,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         let cell = resultCell(in: tableView)
         let editKey = "\(row)\u{1e}\(key)"
         let value = document[key]
-        cell.textField?.stringValue = edits[editKey] ?? cellText(value, truncate: false)
-        cell.textField?.isEditable = key != "_id" && isScalar(value)
-        cell.textField?.isSelectable = true
-        cell.textField?.identifier = NSUserInterfaceItemIdentifier(editKey)
+        cell.field.stringValue = edits[editKey] ?? cellText(value, truncate: false)
+        cell.field.isEditable = key != "_id" && isScalar(value)
+        cell.field.isSelectable = true
+        cell.field.identifier = NSUserInterfaceItemIdentifier(editKey)
+        cell.icon.image = valueSymbol(value).flatMap { typeIcon($0, pointSize: 10) }
         return cell
     }
 
@@ -176,28 +183,67 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         onOpenValue?(row, key)
     }
 
-    private func resultCell(in tableView: NSTableView) -> NSTableCellView {
+    private func resultCell(in tableView: NSTableView) -> ResultCell {
         let id = NSUserInterfaceItemIdentifier("result")
-        if let cell = tableView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView {
+        if let cell = tableView.makeView(withIdentifier: id, owner: nil) as? ResultCell {
             return cell
         }
-        let cell = NSTableCellView()
+        let cell = ResultCell()
         cell.identifier = id
-        let field = NSTextField()
+        cell.field.delegate = self
+        return cell
+    }
+}
+
+private final class ResultCell: NSTableCellView {
+    let icon = NSImageView()
+    let field = NSTextField()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        icon.imageScaling = .scaleProportionallyDown
+        icon.contentTintColor = .tertiaryLabelColor
+        icon.translatesAutoresizingMaskIntoConstraints = false
         field.isBordered = false
         field.drawsBackground = false
         field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         field.lineBreakMode = .byTruncatingTail
-        field.delegate = self
         field.translatesAutoresizingMaskIntoConstraints = false
-        cell.addSubview(field)
-        cell.textField = field
+        addSubview(icon)
+        addSubview(field)
+        textField = field
         NSLayoutConstraint.activate([
-            field.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
-            field.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
-            field.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 11),
+            icon.heightAnchor.constraint(equalToConstant: 11),
+            field.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 4),
+            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            field.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
-        return cell
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+private final class TypeHeaderCell: NSTableHeaderCell {
+    var symbolName: String?
+
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+        guard let symbolName, let image = typeIcon(symbolName, pointSize: 9) else {
+            super.drawInterior(withFrame: cellFrame, in: controlView)
+            return
+        }
+        let side: CGFloat = 11
+        let icon = NSRect(x: cellFrame.minX + 4, y: cellFrame.midY - side / 2, width: side, height: side)
+        tinted(image, .tertiaryLabelColor).draw(in: icon)
+        var title = cellFrame
+        title.origin.x += side + 4
+        title.size.width = max(0, title.width - side - 4)
+        super.drawInterior(withFrame: title, in: controlView)
     }
 }
 
@@ -208,6 +254,20 @@ private final class DragTable: NSTableView {
         let point = convert(event.locationInWindow, from: nil)
         pressedColumn = column(at: point)
         super.mouseDown(with: event)
+    }
+
+    override func drawGrid(inClipRect clipRect: NSRect) {
+        NSColor.separatorColor.withAlphaComponent(0.18).setStroke()
+        let path = NSBezierPath()
+        path.lineWidth = 1
+        guard numberOfColumns > 1 else { return }
+        for index in 0..<(numberOfColumns - 1) {
+            let rect = rect(ofColumn: index)
+            let x = floor(rect.maxX) - 0.5
+            path.move(to: NSPoint(x: x, y: clipRect.minY))
+            path.line(to: NSPoint(x: x, y: clipRect.maxY))
+        }
+        path.stroke()
     }
 }
 
@@ -252,6 +312,7 @@ func cellText(_ value: Any?, truncate: Bool = true) -> String {
         }
         return number.stringValue
     }
+    if let date = dateText(value) { return date }
     guard JSONSerialization.isValidJSONObject(value),
           let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
           let text = String(data: data, encoding: .utf8) else { return "" }
@@ -266,6 +327,11 @@ func parsedEdit(_ text: String, original: Any?) -> Any {
     if let number = original as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() {
         return trimmed == "true"
     }
+    if dateText(original) != nil {
+        if let date = utcDateFormat.date(from: trimmed) ?? parseISO(trimmed) {
+            return ["$date": isoWithFraction.string(from: date)]
+        }
+    }
     if original is NSNumber || original == nil || original is NSNull {
         if trimmed == "true" { return true }
         if trimmed == "false" { return false }
@@ -278,4 +344,92 @@ func parsedEdit(_ text: String, original: Any?) -> Any {
         return parsed
     }
     return text
+}
+
+private let utcDateFormat: DateFormatter = {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.timeZone = TimeZone(secondsFromGMT: 0)
+    format.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+    return format
+}()
+
+private let isoWithFraction: ISO8601DateFormatter = {
+    let format = ISO8601DateFormatter()
+    format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return format
+}()
+
+private let isoPlain: ISO8601DateFormatter = {
+    let format = ISO8601DateFormatter()
+    format.formatOptions = [.withInternetDateTime]
+    return format
+}()
+
+func dateText(_ value: Any?) -> String? {
+    guard let object = value as? [String: Any], object.count == 1, let instant = dateInstant(object["$date"]) else {
+        return nil
+    }
+    return isoWithFraction.string(from: instant)
+}
+
+func columnSymbol(_ key: String, _ documents: [[String: Any]]) -> String {
+    for document in documents {
+        if let symbol = valueSymbol(document[key]) { return symbol }
+    }
+    return "square"
+}
+
+func valueSymbol(_ value: Any?) -> String? {
+    if value == nil { return nil }
+    if value is NSNull { return "square" }
+    if value is String { return "textformat.abc" }
+    if let number = value as? NSNumber {
+        if CFGetTypeID(number) == CFBooleanGetTypeID() { return "checkmark.square" }
+        return "number"
+    }
+    if let object = value as? [String: Any] {
+        if object["$date"] != nil { return "calendar" }
+        if object["$oid"] != nil { return "key.horizontal" }
+        if object["$numberLong"] != nil || object["$numberDecimal"] != nil
+            || object["$numberInt"] != nil || object["$numberDouble"] != nil {
+            return "number"
+        }
+        if object["$binary"] != nil { return "doc" }
+        return "curlybraces"
+    }
+    if value is [Any] { return "list.bullet" }
+    return nil
+}
+
+func typeIcon(_ name: String, pointSize: CGFloat) -> NSImage? {
+    let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
+    let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+    image?.isTemplate = true
+    return image
+}
+
+private func tinted(_ image: NSImage, _ color: NSColor) -> NSImage {
+    let copy = image.copy() as! NSImage
+    copy.lockFocus()
+    color.set()
+    NSRect(origin: .zero, size: copy.size).fill(using: .sourceAtop)
+    copy.unlockFocus()
+    copy.isTemplate = false
+    return copy
+}
+
+private func dateInstant(_ raw: Any?) -> Date? {
+    if let text = raw as? String { return parseISO(text) }
+    if let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
+        return Date(timeIntervalSince1970: number.doubleValue / 1000)
+    }
+    if let nested = raw as? [String: Any], let long = nested["$numberLong"] as? String, let ms = Double(long) {
+        return Date(timeIntervalSince1970: ms / 1000)
+    }
+    return nil
+}
+
+private func parseISO(_ text: String) -> Date? {
+    isoWithFraction.date(from: text) ?? isoPlain.date(from: text)
 }
