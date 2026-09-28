@@ -1,0 +1,35 @@
+---
+description: Git commits in English using Conventional Commits
+alwaysApply: true
+---
+
+# Commits
+
+Write every commit subject, body, and footer in English. Chat may be in French. The commit message stays English.
+
+Use [Conventional Commits](https://www.conventionalcommits.org/):
+
+```
+type(scope): description
+
+Optional body explaining why.
+
+Optional footer: BREAKING CHANGE: ...
+```
+
+- `type` is one of: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`.
+- `scope` is optional and lowercase (`feat(sidebar): ...`).
+- Description is imperative, lowercase, and has no trailing period.
+- A breaking change uses `!` after the type or scope, plus a `BREAKING CHANGE:` footer.
+
+```
+feat(sidebar): list databases under the open connection
+
+fix(keychain): read secrets only when connecting
+
+feat(query)!: require an explicit limit on aggregations
+
+BREAKING CHANGE: aggregations without a limit are rejected.
+```
+
+Leave existing French history as it is. Do not rewrite it to match this rule.
