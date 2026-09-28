@@ -1,0 +1,569 @@
+import AppKit
+
+private final class FavoriteNode: NSObject {
+    let id: String
+    let isFolder: Bool
+
+    init(id: String, folder: Bool) {
+        self.id = id
+        self.isFolder = folder
+    }
+
+    override var hash: Int {
+        var hasher = Hasher()
+        hasher.combine(id)
+        hasher.combine(isFolder)
+        return hasher.finalize()
+    }
+
+    override func isEqual(_ object: Any?) -> Bool {
+        guard let other = object as? FavoriteNode else { return false }
+        return other.id == id && other.isFolder == isFolder
+    }
+}
+
+private struct SheetError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSTextFieldDelegate {
+    var onConnect: ((Favorite, ConnectSecrets) -> Void)?
+
+    private let store: ConnectionStore
+    private let outline = NSOutlineView()
+    private let nameField = NSTextField()
+    private let folderPopup = NSPopUpButton()
+    private let colorPopup = NSPopUpButton()
+    private let uriField = NSTextField(string: "mongodb://127.0.0.1:27017")
+    private let userField = NSTextField()
+    private let passwordField = NSSecureTextField()
+    private let readOnlyBox = NSButton(checkboxWithTitle: "Lecture seule", target: nil, action: nil)
+    private let sshBox = NSButton(checkboxWithTitle: "Tunnel SSH", target: nil, action: nil)
+    private let sshHostField = NSTextField()
+    private let sshUserField = NSTextField()
+    private let sshMongoHostField = NSTextField()
+    private let sshPortField = NSTextField(string: "27017")
+    private let passphraseField = NSSecureTextField()
+    private let sshPasswordField = NSSecureTextField()
+    private var connectButton: NSButton?
+    private var nodes: [String: FavoriteNode] = [:]
+    private var editingId: String?
+    private var folderMode = false
+    private var readOnlyTouched = false
+
+    init(store: ConnectionStore) {
+        self.store = store
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 920, height: 640),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Connexion"
+        super.init(window: window)
+        build()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func present(on parent: NSWindow) {
+        reloadTree(select: store.lastFavorite()?.id, folder: false)
+        parent.beginSheet(window!)
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+        children(of: item).count
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+        children(of: item)[index]
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        (item as? FavoriteNode)?.isFolder == true
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        guard let node = item as? FavoriteNode else { return nil }
+        let cell = reusedCell(in: outlineView, identifier: "tree")
+        if node.isFolder {
+            cell.textField?.stringValue = store.folders.first { $0.id == node.id }?.name ?? ""
+            cell.textField?.textColor = .labelColor
+        } else if let favorite = store.favorites.first(where: { $0.id == node.id }) {
+            cell.textField?.stringValue = favorite.name
+            cell.textField?.textColor = favoriteColor(favorite.color) ?? .labelColor
+        }
+        return cell
+    }
+
+    func outlineViewSelectionDidChange(_ notification: Notification) {
+        guard let node = outline.item(atRow: outline.selectedRow) as? FavoriteNode else { return }
+        if node.isFolder {
+            showFolder(node.id)
+        } else if let favorite = store.favorites.first(where: { $0.id == node.id }) {
+            show(favorite)
+        }
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        guard (obj.object as? NSTextField) === uriField, !readOnlyTouched, !folderMode else { return }
+        readOnlyBox.state = Favorite.prefersReadOnly(uri: uriField.stringValue) ? .on : .off
+    }
+
+    private func build() {
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("tree"))
+        column.resizingMask = .autoresizingMask
+        outline.addTableColumn(column)
+        outline.outlineTableColumn = column
+        outline.headerView = nil
+        outline.dataSource = self
+        outline.delegate = self
+        outline.style = .sourceList
+        outline.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.documentView = outline
+
+        uriField.delegate = self
+        readOnlyBox.target = self
+        readOnlyBox.action = #selector(readOnlyChanged(_:))
+        sshBox.target = self
+        sshBox.action = #selector(sshChanged(_:))
+        let textFields = [
+            nameField, uriField, userField, sshHostField, sshUserField, sshMongoHostField, sshPortField,
+        ]
+        for field in textFields {
+            field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        }
+        passwordField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        passphraseField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        sshPasswordField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+
+        let grid = NSGridView(views: [
+            [label("Nom"), nameField],
+            [label("Dossier"), folderPopup],
+            [label("Couleur"), colorPopup],
+            [label("URI"), uriField],
+            [label("Utilisateur"), userField],
+            [label("Mot de passe"), passwordField],
+            [label(""), readOnlyBox],
+            [label(""), sshBox],
+            [label("Hôte SSH"), sshHostField],
+            [label("Utilisateur SSH"), sshUserField],
+            [label("Hôte Mongo"), sshMongoHostField],
+            [label("Port Mongo"), sshPortField],
+            [label("Passphrase"), passphraseField],
+            [label("Mot de passe SSH"), sshPasswordField],
+        ])
+        grid.rowSpacing = 8
+        grid.columnSpacing = 8
+        grid.column(at: 1).xPlacement = .fill
+
+        let folderButton = button("Nouveau dossier", #selector(newFolder(_:)))
+        let newButton = button("Nouveau", #selector(newFavorite(_:)))
+        let deleteButton = button("Supprimer", #selector(deleteSelection(_:)))
+        let importButton = button("Importer 3T", #selector(importStudio(_:)))
+        let saveButton = button("Enregistrer", #selector(saveFavorite(_:)))
+        let connect = button("Connecter", #selector(connectFavorite(_:)))
+        let closeButton = button("Fermer", #selector(closeSheet(_:)))
+        connectButton = connect
+
+        let content = NSView()
+        for view in [scroll, grid, folderButton, newButton, deleteButton, importButton, saveButton, connect, closeButton] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
+        window?.contentView = content
+
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
+            scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            scroll.bottomAnchor.constraint(equalTo: folderButton.topAnchor, constant: -12),
+            scroll.widthAnchor.constraint(equalToConstant: 200),
+            grid.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
+            grid.leadingAnchor.constraint(equalTo: scroll.trailingAnchor, constant: 16),
+            grid.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
+            folderButton.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            folderButton.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
+            newButton.leadingAnchor.constraint(equalTo: folderButton.trailingAnchor, constant: 8),
+            newButton.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
+            deleteButton.leadingAnchor.constraint(equalTo: newButton.trailingAnchor, constant: 8),
+            deleteButton.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
+            closeButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
+            closeButton.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
+            connect.trailingAnchor.constraint(equalTo: closeButton.leadingAnchor, constant: -8),
+            connect.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
+            saveButton.trailingAnchor.constraint(equalTo: connect.leadingAnchor, constant: -8),
+            saveButton.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
+            importButton.trailingAnchor.constraint(equalTo: saveButton.leadingAnchor, constant: -8),
+            importButton.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
+        ])
+        newFavorite(nil)
+    }
+
+    private func children(of item: Any?) -> [FavoriteNode] {
+        if let node = item as? FavoriteNode, !node.isFolder { return [] }
+        let parentId = (item as? FavoriteNode)?.id
+        let folders = store.folders
+            .filter { $0.parentId == parentId }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let favorites = store.favorites
+            .filter { $0.folderId == parentId }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return folders.map { node(id: $0.id, folder: true) } + favorites.map { node(id: $0.id, folder: false) }
+    }
+
+    private func node(id: String, folder: Bool) -> FavoriteNode {
+        let key = (folder ? "f:" : "c:") + id
+        if let existing = nodes[key] { return existing }
+        let created = FavoriteNode(id: id, folder: folder)
+        nodes[key] = created
+        return created
+    }
+
+    private func reloadTree(select id: String?, folder: Bool) {
+        outline.reloadData()
+        outline.expandItem(nil, expandChildren: true)
+        guard let id else {
+            newFavorite(nil)
+            return
+        }
+        for row in 0..<outline.numberOfRows {
+            guard let node = outline.item(atRow: row) as? FavoriteNode else { continue }
+            if node.id == id, node.isFolder == folder {
+                outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                return
+            }
+        }
+        newFavorite(nil)
+    }
+
+    private func showFolder(_ id: String) {
+        folderMode = true
+        editingId = id
+        nameField.isEnabled = true
+        nameField.stringValue = store.folders.first { $0.id == id }?.name ?? ""
+        passwordField.stringValue = ""
+        passphraseField.stringValue = ""
+        sshPasswordField.stringValue = ""
+        setDetailsEnabled(false)
+    }
+
+    private func show(_ favorite: Favorite) {
+        folderMode = false
+        editingId = favorite.id
+        readOnlyTouched = true
+        nameField.isEnabled = true
+        nameField.stringValue = favorite.name
+        uriField.stringValue = favorite.uri
+        userField.stringValue = favorite.user
+        passwordField.stringValue = ""
+        passwordField.placeholderString = secretPlaceholder(favorite.id, .password)
+        readOnlyBox.state = favorite.readOnly ? .on : .off
+        fillPopups(folderId: favorite.folderId, color: favorite.color)
+        sshBox.state = favorite.ssh == nil ? .off : .on
+        sshHostField.stringValue = favorite.ssh?.host ?? ""
+        sshUserField.stringValue = favorite.ssh?.user ?? ""
+        sshMongoHostField.stringValue = favorite.ssh?.mongoHost ?? ""
+        sshPortField.stringValue = favorite.ssh.map { String($0.mongoPort) } ?? "27017"
+        passphraseField.stringValue = ""
+        sshPasswordField.stringValue = ""
+        passphraseField.placeholderString = secretPlaceholder(favorite.id, .passphrase)
+        sshPasswordField.placeholderString = secretPlaceholder(favorite.id, .sshPassword)
+        setDetailsEnabled(true)
+    }
+
+    private func editedFavorite() throws -> Favorite {
+        let name = trimmed(nameField)
+        let uri = trimmed(uriField)
+        if name.isEmpty || uri.isEmpty { throw SheetError(message: "Le nom et l’URI sont requis.") }
+        var ssh: SSHTunnel?
+        if sshBox.state == .on {
+            let host = trimmed(sshHostField)
+            let mongoHost = trimmed(sshMongoHostField)
+            if host.isEmpty || mongoHost.isEmpty {
+                throw SheetError(message: "L’hôte SSH et l’hôte Mongo sont requis.")
+            }
+            guard let port = Int(trimmed(sshPortField)), (1...65535).contains(port) else {
+                throw SheetError(message: "Port Mongo invalide.")
+            }
+            ssh = SSHTunnel(host: host, user: trimmed(sshUserField), mongoHost: mongoHost, mongoPort: port)
+        }
+        let folder = folderPopup.selectedItem?.representedObject as? String
+        let color = colorPopup.selectedItem?.representedObject as? String
+        return Favorite(
+            id: editingId ?? UUID().uuidString,
+            name: name,
+            uri: uri,
+            user: trimmed(userField),
+            readOnly: readOnlyBox.state == .on,
+            folderId: folder?.isEmpty == false ? folder : nil,
+            color: color?.isEmpty == false ? color : nil,
+            ssh: ssh
+        )
+    }
+
+    private func resolvedSecrets(for id: String) -> ConnectSecrets {
+        ConnectSecrets(
+            password: typedOrStored(passwordField, id, .password),
+            passphrase: typedOrStored(passphraseField, id, .passphrase),
+            sshPassword: typedOrStored(sshPasswordField, id, .sshPassword)
+        )
+    }
+
+    private func typedOrStored(_ field: NSTextField, _ id: String, _ kind: SecretKind) -> String {
+        if !field.stringValue.isEmpty { return field.stringValue }
+        return store.secret(id, kind: kind) ?? ""
+    }
+
+    private func writeSecrets(_ id: String) throws {
+        if !passwordField.stringValue.isEmpty {
+            try store.setSecret(id, kind: .password, value: passwordField.stringValue)
+        }
+        if !passphraseField.stringValue.isEmpty {
+            try store.setSecret(id, kind: .passphrase, value: passphraseField.stringValue)
+        }
+        if !sshPasswordField.stringValue.isEmpty {
+            try store.setSecret(id, kind: .sshPassword, value: sshPasswordField.stringValue)
+        }
+    }
+
+    private func fillPopups(folderId: String?, color: String?) {
+        folderPopup.removeAllItems()
+        folderPopup.addItem(withTitle: "—")
+        folderPopup.lastItem?.representedObject = ""
+        for folder in store.folders.sorted(by: { folderPath($0) < folderPath($1) }) {
+            folderPopup.addItem(withTitle: folderPath(folder))
+            folderPopup.lastItem?.representedObject = folder.id
+        }
+        select(folderPopup, value: folderId)
+        colorPopup.removeAllItems()
+        for preset in favoriteColorPresets {
+            colorPopup.addItem(withTitle: preset.title)
+            colorPopup.lastItem?.representedObject = preset.hex ?? ""
+        }
+        select(colorPopup, value: color)
+    }
+
+    private func select(_ popup: NSPopUpButton, value: String?) {
+        let wanted = value ?? ""
+        guard let item = popup.itemArray.first(where: { ($0.representedObject as? String ?? "") == wanted }) else { return }
+        popup.select(item)
+    }
+
+    private func folderPath(_ folder: FavoriteFolder) -> String {
+        var names = [folder.name]
+        var parent = folder.parentId
+        var guardCount = 0
+        while let id = parent, guardCount < 20, let next = store.folders.first(where: { $0.id == id }) {
+            names.insert(next.name, at: 0)
+            parent = next.parentId
+            guardCount += 1
+        }
+        return names.joined(separator: " / ")
+    }
+
+    private func selectedParentFolderId() -> String? {
+        guard let node = outline.item(atRow: outline.selectedRow) as? FavoriteNode else { return nil }
+        if node.isFolder { return node.id }
+        return store.favorites.first { $0.id == node.id }?.folderId
+    }
+
+    private func setDetailsEnabled(_ enabled: Bool) {
+        folderPopup.isEnabled = enabled
+        colorPopup.isEnabled = enabled
+        uriField.isEnabled = enabled
+        userField.isEnabled = enabled
+        passwordField.isEnabled = enabled
+        readOnlyBox.isEnabled = enabled
+        sshBox.isEnabled = enabled
+        connectButton?.isEnabled = enabled
+        let sshOn = enabled && sshBox.state == .on
+        for control in [sshHostField, sshUserField, sshMongoHostField, sshPortField, passphraseField, sshPasswordField] {
+            control.isEnabled = sshOn
+        }
+    }
+
+    private func secretPlaceholder(_ id: String, _ kind: SecretKind) -> String {
+        store.secret(id, kind: kind) == nil ? "" : "enregistré"
+    }
+
+    private func trimmed(_ field: NSTextField) -> String {
+        field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    @objc private func readOnlyChanged(_ sender: Any?) {
+        readOnlyTouched = true
+    }
+
+    @objc private func sshChanged(_ sender: Any?) {
+        guard !folderMode else { return }
+        setDetailsEnabled(true)
+    }
+
+    @objc private func newFolder(_ sender: Any?) {
+        let parentId = selectedParentFolderId()
+        let alert = NSAlert()
+        alert.messageText = "Nouveau dossier"
+        alert.addButton(withTitle: "Créer")
+        alert.addButton(withTitle: "Annuler")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        alert.accessoryView = field
+        guard let window else { return }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self else { return }
+            let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return }
+            do {
+                let folder = try self.store.addFolder(name: name, parentId: parentId)
+                self.reloadTree(select: folder.id, folder: true)
+            } catch {
+                self.alert(error)
+            }
+        }
+    }
+
+    @objc private func newFavorite(_ sender: Any?) {
+        let parent = selectedParentFolderId()
+        folderMode = false
+        editingId = nil
+        readOnlyTouched = false
+        outline.deselectAll(nil)
+        nameField.isEnabled = true
+        nameField.stringValue = ""
+        uriField.stringValue = "mongodb://127.0.0.1:27017"
+        userField.stringValue = ""
+        passwordField.stringValue = ""
+        passwordField.placeholderString = ""
+        passphraseField.stringValue = ""
+        passphraseField.placeholderString = ""
+        sshPasswordField.stringValue = ""
+        sshPasswordField.placeholderString = ""
+        readOnlyBox.state = .off
+        sshBox.state = .off
+        sshHostField.stringValue = ""
+        sshUserField.stringValue = ""
+        sshMongoHostField.stringValue = ""
+        sshPortField.stringValue = "27017"
+        fillPopups(folderId: parent, color: nil)
+        setDetailsEnabled(true)
+    }
+
+    @objc private func deleteSelection(_ sender: Any?) {
+        guard let id = editingId else { return }
+        do {
+            if folderMode {
+                try store.deleteFolder(id)
+            } else {
+                try store.delete(id)
+            }
+        } catch {
+            alert(error)
+            return
+        }
+        reloadTree(select: store.lastFavorite()?.id, folder: false)
+    }
+
+    @objc private func saveFavorite(_ sender: Any?) {
+        if folderMode {
+            guard let id = editingId else { return }
+            let name = trimmed(nameField)
+            if name.isEmpty {
+                alert(message: "Le nom du dossier est requis.")
+                return
+            }
+            do {
+                try store.renameFolder(id, name: name)
+            } catch {
+                alert(error)
+                return
+            }
+            reloadTree(select: id, folder: true)
+            return
+        }
+        do {
+            let favorite = try editedFavorite()
+            try store.upsert(favorite)
+            try writeSecrets(favorite.id)
+            editingId = favorite.id
+            reloadTree(select: favorite.id, folder: false)
+        } catch {
+            alert(error)
+        }
+    }
+
+    @objc private func connectFavorite(_ sender: Any?) {
+        guard !folderMode else { return }
+        do {
+            let favorite = try editedFavorite()
+            if store.contains(favorite.id) {
+                try writeSecrets(favorite.id)
+            }
+            let secrets = resolvedSecrets(for: favorite.id)
+            if let window, let parent = window.sheetParent {
+                parent.endSheet(window)
+            }
+            onConnect?(favorite, secrets)
+        } catch {
+            alert(error)
+        }
+    }
+
+    @objc private func importStudio(_ sender: Any?) {
+        do {
+            try Studio3TImport.check()
+        } catch {
+            alert(error)
+        }
+    }
+
+    @objc private func closeSheet(_ sender: Any?) {
+        guard let window, let parent = window.sheetParent else { return }
+        parent.endSheet(window)
+    }
+
+    private func alert(_ error: Error) {
+        alert(message: error.localizedDescription)
+    }
+
+    private func alert(message: String) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.beginSheetModal(for: window!)
+    }
+
+    private func label(_ title: String) -> NSTextField {
+        let field = NSTextField(labelWithString: title)
+        field.alignment = .right
+        return field
+    }
+
+    private func button(_ title: String, _ action: Selector) -> NSButton {
+        let button = NSButton(title: title, target: self, action: action)
+        button.bezelStyle = .rounded
+        return button
+    }
+}
+
+let favoriteColorPresets: [(title: String, hex: String?)] = [
+    ("Aucune", nil),
+    ("Rouge", "D64545"),
+    ("Orange", "E08A1E"),
+    ("Vert", "2E8B57"),
+    ("Bleu", "3A7BD5"),
+    ("Violet", "7A5AF5"),
+]
+
+func favoriteColor(_ hex: String?) -> NSColor? {
+    guard let hex, hex.count == 6, let value = UInt32(hex, radix: 16) else { return nil }
+    return NSColor(
+        srgbRed: CGFloat((value >> 16) & 0xFF) / 255,
+        green: CGFloat((value >> 8) & 0xFF) / 255,
+        blue: CGFloat(value & 0xFF) / 255,
+        alpha: 1
+    )
+}
