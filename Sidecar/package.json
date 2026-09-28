@@ -1,0 +1,5 @@
+{
+  "name": "mongoexplorer-sidecar",
+  "private": true,
+  "type": "module"
+}
