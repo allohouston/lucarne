@@ -1,5 +1,8 @@
 {
   "name": "mongoexplorer-sidecar",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "mongodb": "^6.20.0"
+  }
 }

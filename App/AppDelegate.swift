@@ -21,8 +21,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         node.rpc.ping { [weak self] result in
             DispatchQueue.main.async {
                 switch result {
+                case .success(let text) where text == "pong":
+                    self?.window.ready(rpc: node.rpc)
                 case .success(let text):
-                    self?.window.showStatus(text, ok: true)
+                    self?.window.showStatus(text, ok: false)
                 case .failure(let error):
                     self?.window.showStatus(error.localizedDescription, ok: false)
                 }
