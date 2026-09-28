@@ -53,15 +53,19 @@ final class JsonSheetController: NSObject {
     private var panel: NSPanel?
     private var textView: NSTextView?
     private var onCommit: ((String) -> Void)?
+    private var accepts: ((String) -> Bool)?
 
     func show(
         on window: NSWindow,
         title: String,
         body: String,
         commitTitle: String?,
+        windowed: Bool = false,
+        accepts: ((String) -> Bool)? = nil,
         onCommit: ((String) -> Void)?
     ) {
         self.onCommit = onCommit
+        self.accepts = accepts
         let view = NSTextView()
         view.string = body
         view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -69,18 +73,21 @@ final class JsonSheetController: NSObject {
         view.isEditable = commitTitle != nil
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
-        view.autoresizingMask = [.width]
+        view.isVerticallyResizable = true
+        view.isHorizontallyResizable = false
+        view.textContainer?.widthTracksTextView = true
         textView = view
 
-        let scroll = NSScrollView(frame: NSRect(x: 12, y: 48, width: 616, height: 420))
+        let size = windowed ? NSSize(width: 760, height: 560) : NSSize(width: 640, height: 480)
+        let scroll = NSScrollView(frame: NSRect(x: 12, y: 48, width: size.width - 24, height: size.height - 60))
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
         scroll.autoresizingMask = [.width, .height]
         scroll.documentView = view
 
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
-            styleMask: [.titled, .closable, .resizable],
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .resizable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
@@ -89,22 +96,31 @@ final class JsonSheetController: NSObject {
 
         let cancel = NSButton(title: "Annuler", target: self, action: #selector(cancel(_:)))
         cancel.keyEquivalent = "\u{1b}"
-        cancel.frame = NSRect(x: 540, y: 12, width: 88, height: 28)
+        cancel.frame = NSRect(x: size.width - 100, y: 12, width: 88, height: 28)
         cancel.autoresizingMask = [.minXMargin]
         panel.contentView?.addSubview(cancel)
         if let commitTitle {
             let commit = NSButton(title: commitTitle, target: self, action: #selector(commit(_:)))
-            commit.frame = NSRect(x: 420, y: 12, width: 110, height: 28)
+            commit.keyEquivalent = "\r"
+            commit.keyEquivalentModifierMask = .command
+            commit.frame = NSRect(x: size.width - 230, y: 12, width: 120, height: 28)
             commit.autoresizingMask = [.minXMargin]
             panel.contentView?.addSubview(commit)
-            cancel.frame.origin.x = 540
         }
         self.panel = panel
-        window.beginSheet(panel, completionHandler: nil)
+        if windowed {
+            panel.hidesOnDeactivate = false
+            panel.center()
+            panel.makeKeyAndOrderFront(nil)
+            panel.makeFirstResponder(view)
+        } else {
+            window.beginSheet(panel, completionHandler: nil)
+        }
     }
 
     @objc private func commit(_ sender: Any?) {
         let text = textView?.string ?? ""
+        if let accepts, !accepts(text) { return }
         let callback = onCommit
         close()
         callback?(text)
@@ -119,6 +135,7 @@ final class JsonSheetController: NSObject {
         panel.sheetParent?.endSheet(panel)
         self.panel = nil
         onCommit = nil
+        accepts = nil
     }
 }
 
@@ -176,7 +193,7 @@ final class QueryBuilderView: NSView {
         translatesAutoresizingMaskIntoConstraints = false
         heightAnchor.constraint(equalToConstant: 34).isActive = true
 
-        placeholder.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        placeholder.font = .systemFont(ofSize: 12, weight: .regular)
         placeholder.textColor = .secondaryLabelColor
         placeholder.translatesAutoresizingMaskIntoConstraints = false
 

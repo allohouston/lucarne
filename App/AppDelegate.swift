@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let copy = menu.addItem(withTitle: "Copier la ligne", action: #selector(MainWindowController.copyRow(_:)), keyEquivalent: "c")
         copy.keyEquivalentModifierMask = [.command, .shift]
         menu.addItem(withTitle: "Enregistrer la ligne", action: #selector(MainWindowController.saveRow(_:)), keyEquivalent: "s")
+        menu.addItem(withTitle: "Document JSON", action: #selector(MainWindowController.editDocument(_:)), keyEquivalent: "j")
         menu.addItem(withTitle: "Nouvel onglet", action: #selector(MainWindowController.newResultTab(_:)), keyEquivalent: "t")
         resultItem.submenu = menu
         NSApp.mainMenu = main
