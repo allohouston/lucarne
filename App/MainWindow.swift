@@ -36,7 +36,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let limitField = queryField("Limite")
     private let pipelineField = queryField("Pipeline []")
     private let historyPopup = NSPopUpButton()
-    private let tabPopup = NSPopUpButton()
+    private let tabBar = CollectionTabBar()
     private let queryLog = QueryLog()
     private let jsonSheet = JsonSheetController()
     private var tabs = [ResultTab()]
@@ -140,15 +140,19 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         let documentButton = toolButton("Document", #selector(editDocument(_:)))
         let explainButton = toolButton("Explain", #selector(explainFind(_:)))
         let indexButton = toolButton("Index", #selector(showIndexes(_:)))
-        let newTabButton = toolButton("+", #selector(newResultTab(_:)))
-
         historyPopup.target = self
         historyPopup.action = #selector(historyChosen(_:))
         historyPopup.translatesAutoresizingMaskIntoConstraints = false
-        tabPopup.target = self
-        tabPopup.action = #selector(tabChosen(_:))
-        tabPopup.translatesAutoresizingMaskIntoConstraints = false
         reloadHistory()
+        tabBar.onSelect = { [weak self] index in
+            self?.selectTab(index)
+        }
+        tabBar.onClose = { [weak self] index in
+            self?.closeTab(index)
+        }
+        tabBar.onNew = { [weak self] in
+            self?.newResultTab(nil)
+        }
         reloadTabs()
 
         let queryRow = NSStackView(views: [filterField, executeButton, aggregateButton, historyPopup])
@@ -159,7 +163,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         optionRow.orientation = .horizontal
         optionRow.spacing = 6
         optionRow.translatesAutoresizingMaskIntoConstraints = false
-        let actionRow = NSStackView(views: [saveButton, deleteButton, insertButton, documentButton, explainButton, indexButton, tabPopup, newTabButton])
+        let actionRow = NSStackView(views: [saveButton, deleteButton, insertButton, documentButton, explainButton, indexButton])
         actionRow.orientation = .horizontal
         actionRow.spacing = 6
         actionRow.translatesAutoresizingMaskIntoConstraints = false
@@ -173,6 +177,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         let right = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 560))
         results.translatesAutoresizingMaskIntoConstraints = false
         right.addSubview(colorBar)
+        right.addSubview(tabBar)
         right.addSubview(queryRow)
         right.addSubview(optionRow)
         right.addSubview(queryBuilder)
@@ -185,7 +190,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             colorBar.leadingAnchor.constraint(equalTo: right.leadingAnchor),
             colorBar.trailingAnchor.constraint(equalTo: right.trailingAnchor),
             colorBar.heightAnchor.constraint(equalToConstant: 3),
-            queryRow.topAnchor.constraint(equalTo: colorBar.bottomAnchor, constant: 8),
+            tabBar.topAnchor.constraint(equalTo: colorBar.bottomAnchor),
+            tabBar.leadingAnchor.constraint(equalTo: right.leadingAnchor),
+            tabBar.trailingAnchor.constraint(equalTo: right.trailingAnchor),
+            tabBar.heightAnchor.constraint(equalToConstant: 32),
+            queryRow.topAnchor.constraint(equalTo: tabBar.bottomAnchor, constant: 8),
             queryRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
             queryRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
             optionRow.topAnchor.constraint(equalTo: queryRow.bottomAnchor, constant: 4),
@@ -264,6 +273,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         sidebar.onSelectCollection = { [weak self] id, database, collection in
             self?.focus(id)
             self?.browseCollection(database: database, collection: collection)
+        }
+        sidebar.onOpenCollection = { [weak self] id, database, collection in
+            self?.openCollectionTab(connection: id, database: database, collection: collection)
         }
         reloadSidebar()
         results.onOpenValue = { [weak self] row, key in
@@ -513,10 +525,49 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     @objc func newResultTab(_ sender: Any?) {
         storeFields()
         var tab = ResultTab(title: "Requête \(tabs.count + 1)")
+        tab.connectionId = activeId
         tab.database = selection?.database
         tab.collection = selection?.collection
         tabs.append(tab)
         tabIndex = tabs.count - 1
+        showCurrentTab()
+    }
+
+    private func openCollectionTab(connection: String, database: String, collection: String) {
+        guard sessions.contains(where: { $0.id == connection }) else { return }
+        storeFields()
+        if activeId != connection {
+            activeId = connection
+            findToken += 1
+            applyChrome()
+            reloadSidebar()
+            if databasesByConnection[connection] == nil { listDatabases(connection) }
+        }
+        var tab = ResultTab(title: collection)
+        tab.connectionId = connection
+        tab.database = database
+        tab.collection = collection
+        tabs.append(tab)
+        tabIndex = tabs.count - 1
+        showCurrentTab()
+        runFind(database: database, collection: collection, record: false)
+    }
+
+    private func selectTab(_ index: Int) {
+        guard tabs.indices.contains(index), index != tabIndex else { return }
+        storeFields()
+        tabIndex = index
+        showCurrentTab()
+    }
+
+    private func closeTab(_ index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        storeFields()
+        guard tabs.count > 1 else { return }
+        tabs.remove(at: index)
+        if tabIndex > index || tabIndex == tabs.count {
+            tabIndex -= 1
+        }
         showCurrentTab()
     }
 
@@ -855,6 +906,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func storeFields() {
         guard tabs.indices.contains(tabIndex) else { return }
+        tabs[tabIndex].connectionId = activeId
         tabs[tabIndex].filter = filterField.stringValue
         tabs[tabIndex].projection = projectionField.stringValue
         tabs[tabIndex].sort = sortField.stringValue
@@ -870,6 +922,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         guard tabs.indices.contains(tabIndex) else { return }
         tabs[tabIndex].documents = documents
         tabs[tabIndex].title = title
+        tabs[tabIndex].connectionId = activeId
         tabs[tabIndex].database = selection?.database
         tabs[tabIndex].collection = selection?.collection
         tabs[tabIndex].filter = filterField.stringValue
@@ -883,7 +936,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func showCurrentTab() {
         guard tabs.indices.contains(tabIndex) else { return }
+        findToken += 1
         let tab = tabs[tabIndex]
+        if let connection = tab.connectionId, connection != activeId, sessions.contains(where: { $0.id == connection }) {
+            activeId = connection
+            applyChrome()
+            if databasesByConnection[connection] == nil { listDatabases(connection) }
+            reloadSidebar()
+        }
         setFilter(tab.filter)
         projectionField.stringValue = tab.projection
         sortField.stringValue = tab.sort
@@ -898,15 +958,6 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         results.show(documents: tab.documents)
         updatePager(shown: tab.documents.count, paging: tab.database != nil)
         reloadTabs()
-    }
-
-    @objc private func tabChosen(_ sender: Any?) {
-        guard !suppressChrome else { return }
-        let index = tabPopup.indexOfSelectedItem
-        guard tabs.indices.contains(index), index != tabIndex else { return }
-        storeFields()
-        tabIndex = index
-        showCurrentTab()
     }
 
     @objc private func historyChosen(_ sender: Any?) {
@@ -940,15 +991,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     private func reloadTabs() {
-        suppressChrome = true
-        tabPopup.removeAllItems()
-        for tab in tabs {
-            tabPopup.addItem(withTitle: tab.title)
-        }
-        if tabs.indices.contains(tabIndex) {
-            tabPopup.selectItem(at: tabIndex)
-        }
-        suppressChrome = false
+        let selected = tabs.indices.contains(tabIndex) ? tabIndex : 0
+        tabBar.show(titles: tabs.map(\.title), selected: selected)
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
@@ -1106,6 +1150,95 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         button.bezelStyle = .rounded
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
+    }
+}
+
+final class CollectionTabBar: NSView {
+    var onSelect: (Int) -> Void = { _ in }
+    var onClose: (Int) -> Void = { _ in }
+    var onNew: () -> Void = {}
+
+    private let stack = NSStackView()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasHorizontalScroller = true
+        scroll.hasVerticalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 4
+        stack.edgeInsets = NSEdgeInsets(top: 2, left: 8, bottom: 2, right: 8)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        scroll.documentView = stack
+        addSubview(scroll)
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentView.bottomAnchor),
+            stack.heightAnchor.constraint(equalTo: scroll.contentView.heightAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func show(titles: [String], selected: Int) {
+        stack.arrangedSubviews.forEach {
+            stack.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+        for (index, title) in titles.enumerated() {
+            let name = NSButton(title: title, target: self, action: #selector(selectTab(_:)))
+            name.tag = index
+            name.isBordered = false
+            name.font = .systemFont(ofSize: 12, weight: index == selected ? .semibold : .regular)
+            name.contentTintColor = index == selected ? .labelColor : .secondaryLabelColor
+            name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            name.lineBreakMode = .byTruncatingTail
+            let close = NSButton(title: "×", target: self, action: #selector(closeTab(_:)))
+            close.tag = index
+            close.isBordered = false
+            close.font = .systemFont(ofSize: 12, weight: .medium)
+            close.contentTintColor = .tertiaryLabelColor
+            close.isHidden = titles.count < 2
+            let chip = NSStackView(views: [name, close])
+            chip.orientation = .horizontal
+            chip.alignment = .centerY
+            chip.spacing = 2
+            chip.edgeInsets = NSEdgeInsets(top: 2, left: 8, bottom: 2, right: 4)
+            chip.wantsLayer = true
+            chip.layer?.cornerRadius = 6
+            if index == selected {
+                chip.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor
+            }
+            stack.addArrangedSubview(chip)
+        }
+        let add = NSButton(title: "+", target: self, action: #selector(newTab(_:)))
+        add.isBordered = false
+        add.font = .systemFont(ofSize: 14, weight: .medium)
+        stack.addArrangedSubview(add)
+    }
+
+    @objc private func selectTab(_ sender: NSButton) {
+        onSelect(sender.tag)
+    }
+
+    @objc private func closeTab(_ sender: NSButton) {
+        onClose(sender.tag)
+    }
+
+    @objc private func newTab(_ sender: Any?) {
+        onNew()
     }
 }
 

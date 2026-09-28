@@ -40,6 +40,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
     var onNeedDatabases: (String) -> Void = { _ in }
     var onOpenDatabase: (String, String, @escaping ([String]?) -> Void) -> Void = { _, _, done in done([]) }
     var onSelectCollection: (String, String, String) -> Void = { _, _, _ in }
+    var onOpenCollection: (String, String, String) -> Void = { _, _, _ in }
 
     private let outline = NSOutlineView()
     private var roots: [SideNode] = []
@@ -49,6 +50,8 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
     private var seenOpen: Set<String> = []
     private var generation = 0
     private var suppressSelection = false
+    private var pendingClick: Timer?
+    private var openedCollectionAt: Date?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -61,6 +64,8 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         outline.dataSource = self
         outline.delegate = self
         outline.rowHeight = 24
+        outline.target = self
+        outline.doubleAction = #selector(collectionDoubleClicked)
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
@@ -195,14 +200,38 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
+        pendingClick?.invalidate()
         guard !suppressSelection, let node = outline.item(atRow: outline.selectedRow) as? SideNode else { return }
         switch node.kind {
         case .connection where openIds.contains(node.id):
             onSelectConnection(node.id)
         case .collection:
-            onSelectCollection(node.connectionId, node.database ?? "", node.name)
+            if let openedCollectionAt, Date().timeIntervalSince(openedCollectionAt) < 0.4 { break }
+            let connection = node.connectionId
+            let database = node.database ?? ""
+            let name = node.name
+            pendingClick = Timer.scheduledTimer(withTimeInterval: NSEvent.doubleClickInterval, repeats: false) { [weak self] _ in
+                self?.onSelectCollection(connection, database, name)
+            }
         default:
             break
+        }
+    }
+
+    @objc private func collectionDoubleClicked() {
+        pendingClick?.invalidate()
+        openedCollectionAt = Date()
+        let row = outline.clickedRow
+        guard row >= 0, let node = outline.item(atRow: row) as? SideNode else { return }
+        if node.kind == .collection {
+            onOpenCollection(node.connectionId, node.database ?? "", node.name)
+            return
+        }
+        guard outline.isExpandable(node) else { return }
+        if outline.isItemExpanded(node) {
+            outline.collapseItem(node)
+        } else {
+            outline.expandItem(node)
         }
     }
 

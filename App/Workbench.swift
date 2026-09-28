@@ -2,6 +2,7 @@ import AppKit
 
 struct ResultTab {
     var title: String = "Résultat"
+    var connectionId: String?
     var database: String?
     var collection: String?
     var documents: [[String: Any]] = []
