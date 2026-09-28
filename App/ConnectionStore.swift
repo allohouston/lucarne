@@ -30,6 +30,8 @@ struct Favorite: Codable, Equatable {
     var folderId: String?
     var color: String?
     var ssh: SSHTunnel?
+    var hasPassword: Bool = false
+    var hasSshPassword: Bool = false
 
     static func prefersReadOnly(uri: String) -> Bool {
         guard let host = URL(string: uri)?.host?.lowercased() else { return true }
@@ -48,9 +50,44 @@ struct ConnectionStoreError: LocalizedError {
     var errorDescription: String? { "Trousseau refusé (\(status))" }
 }
 
+extension Favorite {
+    private enum ExtraKeys: String, CodingKey {
+        case id, name, uri, user, readOnly, folderId, color, ssh, hasPassword, hasSshPassword
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: ExtraKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        uri = try container.decode(String.self, forKey: .uri)
+        user = try container.decodeIfPresent(String.self, forKey: .user) ?? ""
+        readOnly = try container.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
+        folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
+        color = try container.decodeIfPresent(String.self, forKey: .color)
+        ssh = try container.decodeIfPresent(SSHTunnel.self, forKey: .ssh)
+        hasPassword = try container.decodeIfPresent(Bool.self, forKey: .hasPassword) ?? false
+        hasSshPassword = try container.decodeIfPresent(Bool.self, forKey: .hasSshPassword) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: ExtraKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(uri, forKey: .uri)
+        try container.encode(user, forKey: .user)
+        try container.encode(readOnly, forKey: .readOnly)
+        try container.encodeIfPresent(folderId, forKey: .folderId)
+        try container.encodeIfPresent(color, forKey: .color)
+        try container.encodeIfPresent(ssh, forKey: .ssh)
+        try container.encode(hasPassword, forKey: .hasPassword)
+        try container.encode(hasSshPassword, forKey: .hasSshPassword)
+    }
+}
+
 final class ConnectionStore {
     private let directory: URL
     private var file = FavoriteFile(lastId: nil, folders: [], favorites: [])
+    private var memory: [String: String] = [:]
 
     init(directory: URL? = nil) {
         self.directory = directory ?? Self.defaultDirectory()
@@ -176,58 +213,56 @@ final class ConnectionStore {
     }
 
     func secret(_ id: String, kind: SecretKind) -> String? {
-        let query = itemQuery(account: account(id, kind))
+        let key = account(id, kind)
+        if let cached = memory[key] { return cached }
+        let query = itemQuery(account: key)
         var copy = query
         copy[kSecReturnData as String] = true
-        copy[kSecReturnRef as String] = true
         copy[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         let status = SecItemCopyMatching(copy as CFDictionary, &item)
-        guard status == errSecSuccess, let found = item as? NSDictionary else { return nil }
-        guard let data = found[kSecValueData] as? Data else { return nil }
-        if let ref = found[kSecValueRef] {
-            widenAccess(ref as CFTypeRef)
-        }
-        return String(data: data, encoding: .utf8)
+        guard status == errSecSuccess, let data = item as? Data else { return nil }
+        guard let text = String(data: data, encoding: .utf8) else { return nil }
+        memory[key] = text
+        if markPresent(id, kind) { try? persist() }
+        return text
     }
 
     func setSecret(_ id: String, kind: SecretKind, value: String?) throws {
         let query = itemQuery(account: account(id, kind))
         SecItemDelete(query as CFDictionary)
-        guard let value, !value.isEmpty else { return }
+        let key = account(id, kind)
+        guard let value, !value.isEmpty else {
+            memory.removeValue(forKey: key)
+            if markPresent(id, kind, present: false) { try? persist() }
+            return
+        }
+        memory[key] = value
         var add = query
         add[kSecValueData as String] = Data(value.utf8)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
-        if let access = unrestrictedAccess() {
-            add[kSecAttrAccess as String] = access
-        }
         let status = SecItemAdd(add as CFDictionary, nil)
         guard status == errSecSuccess else { throw ConnectionStoreError(status: status) }
+        if markPresent(id, kind, present: true) { try? persist() }
+    }
+
+    private func markPresent(_ id: String, _ kind: SecretKind, present: Bool = true) -> Bool {
+        guard let index = file.favorites.firstIndex(where: { $0.id == id }) else { return false }
+        switch kind {
+        case .password:
+            guard file.favorites[index].hasPassword != present else { return false }
+            file.favorites[index].hasPassword = present
+        case .sshPassword:
+            guard file.favorites[index].hasSshPassword != present else { return false }
+            file.favorites[index].hasSshPassword = present
+        case .passphrase:
+            return false
+        }
+        return true
     }
 
     private func account(_ id: String, _ kind: SecretKind) -> String {
         "\(id).\(kind.rawValue)"
-    }
-
-    private func unrestrictedAccess() -> SecAccess? {
-        var access: SecAccess?
-        guard SecAccessCreate("MongoExplorer" as CFString, nil, &access) == errSecSuccess, let access else {
-            return nil
-        }
-        var list: CFArray?
-        guard SecAccessCopyACLList(access, &list) == errSecSuccess, let list else { return access }
-        let prompt = SecKeychainPromptSelector(rawValue: 0x0020)
-        for index in 0..<CFArrayGetCount(list) {
-            guard let pointer = CFArrayGetValueAtIndex(list, index) else { continue }
-            let acl = Unmanaged<SecACL>.fromOpaque(pointer).takeUnretainedValue()
-            SecACLSetContents(acl, nil, "MongoExplorer" as CFString, prompt)
-        }
-        return access
-    }
-
-    private func widenAccess(_ ref: CFTypeRef) {
-        guard CFGetTypeID(ref) == SecKeychainItemGetTypeID(), let access = unrestrictedAccess() else { return }
-        SecKeychainItemSetAccess(ref as! SecKeychainItem, access)
     }
 
     private func itemQuery(account: String) -> [String: Any] {

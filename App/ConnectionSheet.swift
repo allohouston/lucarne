@@ -69,9 +69,13 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         fatalError("init(coder:) has not been implemented")
     }
 
+    var onDismiss: (() -> Void)?
+
     func present(on parent: NSWindow) {
         reloadTree(select: store.lastFavorite()?.id, folder: false)
-        parent.beginSheet(window!)
+        parent.beginSheet(window!) { [weak self] _ in
+            self?.onDismiss?()
+        }
     }
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
@@ -132,8 +136,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         readOnlyBox.action = #selector(readOnlyChanged(_:))
         sshBox.target = self
         sshBox.action = #selector(sshChanged(_:))
+        nameField.font = .systemFont(ofSize: 13, weight: .regular)
         let textFields = [
-            nameField, uriField, userField, sshHostField, sshUserField, sshMongoHostField, sshPortField,
+            uriField, userField, sshHostField, sshUserField, sshMongoHostField, sshPortField,
         ]
         for field in textFields {
             field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -258,7 +263,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         uriField.stringValue = favorite.uri
         userField.stringValue = favorite.user
         passwordField.stringValue = ""
-        passwordField.placeholderString = secretPlaceholder(favorite.id, .password)
+        passwordField.placeholderString = favorite.hasPassword ? "enregistré" : ""
         readOnlyBox.state = favorite.readOnly ? .on : .off
         fillPopups(folderId: favorite.folderId, color: favorite.color)
         sshBox.state = favorite.ssh == nil ? .off : .on
@@ -267,7 +272,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshMongoHostField.stringValue = favorite.ssh?.mongoHost ?? ""
         sshPortField.stringValue = favorite.ssh.map { String($0.mongoPort) } ?? "27017"
         sshPasswordField.stringValue = ""
-        sshPasswordField.placeholderString = secretPlaceholder(favorite.id, .sshPassword)
+        sshPasswordField.placeholderString = favorite.hasSshPassword ? "enregistré" : ""
         setDetailsEnabled(true)
     }
 
@@ -296,6 +301,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         }
         let folder = folderPopup.selectedItem?.representedObject as? String
         let color = colorPopup.selectedItem?.representedObject as? String
+        let previous = editingId.flatMap { id in store.favorites.first { $0.id == id } }
         return Favorite(
             id: editingId ?? UUID().uuidString,
             name: name,
@@ -304,7 +310,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             readOnly: readOnlyBox.state == .on,
             folderId: folder?.isEmpty == false ? folder : nil,
             color: color?.isEmpty == false ? color : nil,
-            ssh: ssh
+            ssh: ssh,
+            hasPassword: previous?.hasPassword ?? false,
+            hasSshPassword: previous?.hasSshPassword ?? false
         )
     }
 
@@ -388,10 +396,6 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         for control in [sshHostField, sshUserField, sshMongoHostField, sshPortField, sshPasswordField] {
             control.isEnabled = sshOn
         }
-    }
-
-    private func secretPlaceholder(_ id: String, _ kind: SecretKind) -> String {
-        store.secret(id, kind: kind) == nil ? "" : "enregistré"
     }
 
     private func trimmed(_ field: NSTextField) -> String {
