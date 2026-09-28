@@ -22,6 +22,17 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var popupWidth: NSLayoutConstraint?
     private let filterField = queryField("Filtre")
     private let queryBuilder = QueryBuilderView()
+    private let firstPageButton = pagerButton("«")
+    private let previousPageButton = pagerButton("‹")
+    private let nextPageButton = pagerButton("›")
+    private let lastPageButton = pagerButton("»")
+    private let pageField = queryField("Page")
+    private let rangeLabel = NSTextField(labelWithString: "")
+    private let selectionLabel = NSTextField(labelWithString: "")
+    private let countButton = NSButton(title: "Compter", target: nil, action: nil)
+    private var page = 1
+    private var knownCount: Int?
+    private var pagingEnabled = false
     private let projectionField = queryField("Projection")
     private let sortField = queryField("Tri")
     private let limitField = queryField("Limite")
@@ -85,13 +96,39 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
         status.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         status.textColor = .secondaryLabelColor
+        status.lineBreakMode = .byTruncatingTail
         status.translatesAutoresizingMaskIntoConstraints = false
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         filterField.delegate = self
         queryBuilder.onChange = { [weak self] text in
             self?.filterField.stringValue = text
+            self?.forgetCount()
         }
         setFilter("{}")
+        pageField.stringValue = "1"
+        pageField.alignment = .center
+        pageField.target = self
+        pageField.action = #selector(jumpToPage(_:))
+        pageField.widthAnchor.constraint(equalToConstant: 52).isActive = true
+        configurePager(firstPageButton, #selector(showFirstPage(_:)), "Première page")
+        configurePager(previousPageButton, #selector(showPreviousPage(_:)), "Page précédente")
+        configurePager(nextPageButton, #selector(showNextPage(_:)), "Page suivante")
+        configurePager(lastPageButton, #selector(showLastPage(_:)), "Dernière page")
+        rangeLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        rangeLabel.textColor = .secondaryLabelColor
+        rangeLabel.lineBreakMode = .byTruncatingTail
+        rangeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        selectionLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        selectionLabel.textColor = .secondaryLabelColor
+        selectionLabel.translatesAutoresizingMaskIntoConstraints = false
+        selectionLabel.setContentHuggingPriority(.required, for: .horizontal)
+        countButton.target = self
+        countButton.action = #selector(countCollection(_:))
+        countButton.bezelStyle = .rounded
+        countButton.toolTip = "Compter les documents"
+        countButton.translatesAutoresizingMaskIntoConstraints = false
+        countButton.setContentHuggingPriority(.required, for: .horizontal)
         limitField.stringValue = "50"
         limitField.setContentHuggingPriority(.required, for: .horizontal)
         limitField.widthAnchor.constraint(equalToConstant: 64).isActive = true
@@ -123,6 +160,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         actionRow.orientation = .horizontal
         actionRow.spacing = 6
         actionRow.translatesAutoresizingMaskIntoConstraints = false
+        let pagerRow = NSStackView(views: [
+            firstPageButton, previousPageButton, pageField, nextPageButton, lastPageButton, rangeLabel,
+        ])
+        pagerRow.orientation = .horizontal
+        pagerRow.spacing = 6
+        pagerRow.translatesAutoresizingMaskIntoConstraints = false
 
         let right = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 560))
         results.translatesAutoresizingMaskIntoConstraints = false
@@ -130,6 +173,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         right.addSubview(queryBuilder)
         right.addSubview(pipelineField)
         right.addSubview(actionRow)
+        right.addSubview(pagerRow)
         right.addSubview(results)
         NSLayoutConstraint.activate([
             queryRow.topAnchor.constraint(equalTo: right.topAnchor, constant: 8),
@@ -144,7 +188,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             actionRow.topAnchor.constraint(equalTo: pipelineField.bottomAnchor, constant: 6),
             actionRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
             actionRow.trailingAnchor.constraint(lessThanOrEqualTo: right.trailingAnchor, constant: -8),
-            results.topAnchor.constraint(equalTo: actionRow.bottomAnchor, constant: 6),
+            pagerRow.topAnchor.constraint(equalTo: actionRow.bottomAnchor, constant: 6),
+            pagerRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
+            pagerRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
+            results.topAnchor.constraint(equalTo: pagerRow.bottomAnchor, constant: 6),
             results.leadingAnchor.constraint(equalTo: right.leadingAnchor),
             results.trailingAnchor.constraint(equalTo: right.trailingAnchor),
             results.bottomAnchor.constraint(equalTo: right.bottomAnchor),
@@ -165,7 +212,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         content.addSubview(closeSessionButton)
         content.addSubview(connectionButton)
         content.addSubview(split)
+        content.addSubview(selectionLabel)
         content.addSubview(status)
+        content.addSubview(countButton)
         content.addSubview(reloadButton)
         window.contentView = content
 
@@ -191,8 +240,13 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             split.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             split.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             status.topAnchor.constraint(equalTo: split.bottomAnchor, constant: 6),
-            status.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            reloadButton.leadingAnchor.constraint(equalTo: status.trailingAnchor, constant: 8),
+            selectionLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            selectionLabel.centerYAnchor.constraint(equalTo: status.centerYAnchor),
+            status.leadingAnchor.constraint(equalTo: selectionLabel.trailingAnchor, constant: 12),
+            status.trailingAnchor.constraint(lessThanOrEqualTo: countButton.leadingAnchor, constant: -8),
+            countButton.leadingAnchor.constraint(greaterThanOrEqualTo: status.trailingAnchor, constant: 8),
+            countButton.trailingAnchor.constraint(equalTo: reloadButton.leadingAnchor, constant: -8),
+            countButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
             reloadButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
             reloadButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
             status.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -8),
@@ -207,6 +261,13 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         results.onOpenValue = { [weak self] row, key in
             self?.editValue(row: row, key: key)
         }
+        results.onSelection = { [weak self] count in
+            guard let self else { return }
+            self.selectionLabel.stringValue = count == 0
+                ? ""
+                : countText(count, one: "document sélectionné", many: "documents sélectionnés")
+        }
+        updatePager(shown: 0, paging: false)
 
         content.layoutSubtreeIfNeeded()
         split.setPosition(240, ofDividerAt: 0)
@@ -429,6 +490,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             showStatus("aucune collection", ok: false)
             return
         }
+        resetPage()
         runFind(database: selection.database, collection: selection.collection, record: true)
     }
 
@@ -508,6 +570,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         sortField.stringValue = ""
         limitField.stringValue = "50"
         pipelineField.stringValue = ""
+        resetPage()
         runFind(database: database, collection: collection, record: false)
     }
 
@@ -519,13 +582,15 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         let projection = optionalJSON(projectionField.stringValue, label: "projection")
         let sort = optionalJSON(sortField.stringValue, label: "tri")
         guard projection.ok, sort.ok else { return }
+        let limit = currentLimit()
         var params = baseParams(database: database, collection: collection)
-        params["limit"] = Int(limitField.stringValue) ?? 50
+        params["limit"] = limit
+        params["skip"] = (page - 1) * limit
         params["filter"] = filter
         if let value = projection.value { params["projection"] = value }
         if let value = sort.value { params["sort"] = value }
         if record { remember(kind: "find", database: database, collection: collection) }
-        runQuery(method: "documents.find", params: params, database: database, collection: collection)
+        runQuery(method: "documents.find", params: params, database: database, collection: collection, paging: true)
     }
 
     @objc private func runAggregate(_ sender: Any?) {
@@ -540,7 +605,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         var params = baseParams(database: selection.database, collection: selection.collection)
         params["pipeline"] = pipeline
         remember(kind: "aggregate", database: selection.database, collection: selection.collection)
-        runQuery(method: "aggregate.run", params: params, database: selection.database, collection: selection.collection)
+        runQuery(method: "aggregate.run", params: params, database: selection.database, collection: selection.collection, paging: false)
     }
 
     private func runAggregate(database: String, collection: String, record: Bool) {
@@ -551,10 +616,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         var params = baseParams(database: database, collection: collection)
         params["pipeline"] = pipeline
         if record { remember(kind: "aggregate", database: database, collection: collection) }
-        runQuery(method: "aggregate.run", params: params, database: database, collection: collection)
+        runQuery(method: "aggregate.run", params: params, database: database, collection: collection, paging: false)
     }
 
-    private func runQuery(method: String, params: [String: Any], database: String, collection: String) {
+    private func runQuery(method: String, params: [String: Any], database: String, collection: String, paging: Bool) {
         guard let rpc, let id = activeId else { return }
         findToken += 1
         let token = findToken
@@ -570,6 +635,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     let documents = documentList(value)
                     self.results.show(documents: documents)
                     self.rememberTab(documents: documents, title: collection)
+                    self.updatePager(shown: documents.count, paging: paging)
                     self.showStatus(
                         countText(documents.count, one: "document", many: "documents"),
                         ok: true,
@@ -770,6 +836,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         sortField.stringValue = ""
         limitField.stringValue = "50"
         pipelineField.stringValue = ""
+        resetPage()
+        selectionLabel.stringValue = ""
+        updatePager(shown: 0, paging: false)
         reloadTabs()
     }
 
@@ -783,6 +852,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         tabs[tabIndex].database = selection?.database
         tabs[tabIndex].collection = selection?.collection
         tabs[tabIndex].documents = results.snapshot()
+        tabs[tabIndex].page = page
     }
 
     private func rememberTab(documents: [[String: Any]], title: String) {
@@ -796,6 +866,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         tabs[tabIndex].sort = sortField.stringValue
         tabs[tabIndex].limit = limitField.stringValue
         tabs[tabIndex].pipeline = pipelineField.stringValue
+        tabs[tabIndex].page = page
         reloadTabs()
     }
 
@@ -811,7 +882,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             selection = (database, collection)
             reloadButton.isEnabled = true
         }
+        page = max(1, tab.page)
+        forgetCount()
         results.show(documents: tab.documents)
+        updatePager(shown: tab.documents.count, paging: tab.database != nil)
         reloadTabs()
     }
 
@@ -835,6 +909,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         limitField.stringValue = query.limit
         pipelineField.stringValue = query.pipeline
         guard !query.database.isEmpty, !query.collection.isEmpty else { return }
+        resetPage()
         if query.kind == "aggregate" {
             runAggregate(database: query.database, collection: query.collection, record: false)
         } else {
@@ -875,6 +950,146 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         queryBuilder.load(text: text)
     }
 
+    @objc private func showFirstPage(_ sender: Any?) {
+        guard pagingEnabled, page > 1 else { return }
+        page = 1
+        rerunPage()
+    }
+
+    @objc private func showPreviousPage(_ sender: Any?) {
+        guard pagingEnabled, page > 1 else { return }
+        page -= 1
+        rerunPage()
+    }
+
+    @objc private func showNextPage(_ sender: Any?) {
+        guard nextPageButton.isEnabled else { return }
+        page += 1
+        rerunPage()
+    }
+
+    @objc private func showLastPage(_ sender: Any?) {
+        guard lastPageButton.isEnabled else { return }
+        if let knownCount {
+            page = lastPageNumber(knownCount)
+            rerunPage()
+            return
+        }
+        countMatching { [weak self] count in
+            guard let self else { return }
+            self.knownCount = count
+            self.countButton.title = count.formatted()
+            self.page = self.lastPageNumber(count)
+            self.rerunPage()
+        }
+    }
+
+    @objc private func jumpToPage(_ sender: Any?) {
+        guard pagingEnabled, selection != nil else { return }
+        var next = max(1, Int(pageField.stringValue) ?? page)
+        if let knownCount {
+            next = min(next, lastPageNumber(knownCount))
+        }
+        page = next
+        rerunPage()
+    }
+
+    @objc private func countCollection(_ sender: Any?) {
+        countMatching { [weak self] count in
+            guard let self else { return }
+            self.knownCount = count
+            self.countButton.title = count.formatted()
+            self.updatePager(shown: self.results.snapshot().count, paging: self.pagingEnabled)
+        }
+    }
+
+    private func rerunPage() {
+        guard let selection else { return }
+        runFind(database: selection.database, collection: selection.collection, record: false)
+    }
+
+    private func resetPage() {
+        page = 1
+        forgetCount()
+    }
+
+    private func forgetCount() {
+        knownCount = nil
+        countButton.title = "Compter"
+    }
+
+    private func currentLimit() -> Int {
+        min(200, max(1, Int(limitField.stringValue) ?? 50))
+    }
+
+    private func lastPageNumber(_ count: Int) -> Int {
+        let limit = currentLimit()
+        if count <= 0 { return 1 }
+        return max(1, (count + limit - 1) / limit)
+    }
+
+    private func updatePager(shown: Int, paging: Bool) {
+        pagingEnabled = paging
+        let limit = currentLimit()
+        let start = shown == 0 ? 0 : (paging ? (page - 1) * limit + 1 : 1)
+        let end = (paging ? (page - 1) * limit : 0) + shown
+        if shown == 0 {
+            rangeLabel.stringValue = "Aucun document"
+        } else if let knownCount, paging {
+            rangeLabel.stringValue = "Documents \(start) à \(end) sur \(knownCount.formatted())"
+        } else {
+            rangeLabel.stringValue = "Documents \(start) à \(end)"
+        }
+        pageField.stringValue = paging ? "\(page)" : "1"
+        pageField.isEnabled = paging && selection != nil
+        let more = paging && (knownCount.map { end < $0 } ?? (shown >= limit && limit > 0))
+        firstPageButton.isEnabled = paging && page > 1
+        previousPageButton.isEnabled = paging && page > 1
+        nextPageButton.isEnabled = more
+        lastPageButton.isEnabled = more
+        countButton.isEnabled = selection != nil
+    }
+
+    private func countMatching(done: @escaping (Int) -> Void) {
+        guard let rpc, let id = activeId, let selection, var params = contextParams() else { return }
+        guard let filter = parseJSONObject(filterField.stringValue) else {
+            showStatus("filtre JSON invalide", ok: false)
+            return
+        }
+        let database = selection.database
+        let collection = selection.collection
+        params["filter"] = filter
+        let started = Date()
+        countButton.isEnabled = false
+        showStatus("comptage…", ok: true)
+        rpc.request(method: "documents.count", params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.activeId == id,
+                      self.selection?.database == database,
+                      self.selection?.collection == collection else { return }
+                self.countButton.isEnabled = true
+                switch result {
+                case .success(let value):
+                    let count = intValue((value as? [String: Any])?["count"]) ?? 0
+                    self.showStatus(
+                        countText(count, one: "document", many: "documents"),
+                        ok: true,
+                        elapsed: Date().timeIntervalSince(started)
+                    )
+                    done(count)
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
+                }
+            }
+        }
+    }
+
+    private func configurePager(_ button: NSButton, _ action: Selector, _ tip: String) {
+        button.target = self
+        button.action = action
+        button.toolTip = tip
+    }
+
     private func toolButton(_ title: String, _ action: Selector) -> NSButton {
         let button = NSButton(title: title, target: self, action: action)
         button.bezelStyle = .rounded
@@ -885,6 +1100,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
 func stringList(_ value: Any) -> [String] {
     (value as? [Any])?.compactMap { $0 as? String } ?? []
+}
+
+func intValue(_ value: Any?) -> Int? {
+    guard let number = value as? NSNumber else { return nil }
+    return Int(number.int64Value)
 }
 
 func documentList(_ value: Any) -> [[String: Any]] {

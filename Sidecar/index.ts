@@ -7,6 +7,7 @@ import {
   deleteDocument,
   disconnect,
   explainFind,
+  countDocuments,
   findDocuments,
   insertDocument,
   listCollections,
@@ -107,6 +108,16 @@ async function call(method: string, params: Record<string, unknown>) {
           optionalObject(params, "filter"),
           optionalObject(params, "projection"),
           optionalObject(params, "sort"),
+          typeof params.skip === "number" ? params.skip : 0,
+        ),
+      }
+    case "documents.count":
+      return {
+        count: await countDocuments(
+          required(params, "connection"),
+          required(params, "database"),
+          required(params, "collection"),
+          optionalObject(params, "filter"),
         ),
       }
     case "documents.insert":

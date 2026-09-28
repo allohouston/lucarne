@@ -10,6 +10,7 @@ struct ResultTab {
     var sort = ""
     var limit = "50"
     var pipeline = ""
+    var page = 1
 }
 
 struct SavedQuery: Codable, Equatable {
@@ -278,6 +279,14 @@ final class QueryBuilderView: NSView {
             chips.addArrangedSubview(chip)
         }
     }
+}
+
+func pagerButton(_ title: String) -> NSButton {
+    let button = NSButton(title: title, target: nil, action: nil)
+    button.bezelStyle = .rounded
+    button.translatesAutoresizingMaskIntoConstraints = false
+    button.setContentHuggingPriority(.required, for: .horizontal)
+    return button
 }
 
 func queryField(_ placeholder: String) -> NSTextField {

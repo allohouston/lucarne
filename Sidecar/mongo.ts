@@ -61,11 +61,12 @@ export async function findDocuments(
   filter?: Document,
   projection?: Document,
   sort?: Document,
+  skip = 0,
 ) {
   let cursor = requireSession(id).client.db(database).collection(collection).find(decodeDocument(filter))
   if (projection) cursor = cursor.project(decodeDocument(projection))
   if (sort) cursor = cursor.sort(decodeDocument(sort) as Record<string, 1 | -1>)
-  const documents = await cursor.limit(clampLimit(limit)).toArray()
+  const documents = await cursor.skip(clampSkip(skip)).limit(clampLimit(limit)).toArray()
   return EJSON.serialize(documents)
 }
 
@@ -139,6 +140,10 @@ export async function aggregateDocuments(id: string, database: string, collectio
   return EJSON.serialize(documents)
 }
 
+export async function countDocuments(id: string, database: string, collection: string, filter?: Document) {
+  return requireSession(id).client.db(database).collection(collection).countDocuments(decodeDocument(filter))
+}
+
 export async function listIndexes(id: string, database: string, collection: string) {
   const indexes = await requireSession(id).client.db(database).collection(collection).indexes()
   return EJSON.serialize(indexes)
@@ -178,6 +183,11 @@ function decodeValue(value: unknown) {
 function decodeDocument(value?: Document): Document {
   if (!value) return {}
   return EJSON.deserialize(value) as Document
+}
+
+function clampSkip(skip: number) {
+  if (!Number.isFinite(skip) || skip < 1) return 0
+  return Math.min(Math.floor(skip), 10_000_000)
 }
 
 function clampLimit(limit: number) {

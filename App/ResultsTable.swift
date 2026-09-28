@@ -8,6 +8,7 @@ struct DocumentUpdate {
 
 final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     var onOpenValue: ((Int, String) -> Void)?
+    var onSelection: ((Int) -> Void)?
     private let table = DragTable()
     private var documents: [[String: Any]] = []
     private var keys: [String] = []
@@ -51,6 +52,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             table.addTableColumn(column)
         }
         table.reloadData()
+        onSelection?(0)
     }
 
     func document(at row: Int) -> [String: Any]? {
@@ -101,6 +103,10 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     func numberOfRows(in tableView: NSTableView) -> Int {
         documents.count
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        onSelection?(table.selectedRowIndexes.count)
     }
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {

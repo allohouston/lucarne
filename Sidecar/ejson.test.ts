@@ -4,6 +4,7 @@ import {
   connect,
   disconnect,
   explainFind,
+  countDocuments,
   findDocuments,
   insertDocument,
   listIndexes,
@@ -72,6 +73,13 @@ check(JSON.stringify(indexes).includes("name_1"), "index")
 
 const explanation = await explainFind("t", dbName, "types", 10, { name: "remplace" })
 check(JSON.stringify(explanation).includes("name_1"), "explain")
+
+await insertDocument("t", dbName, "types", { name: "page-a" })
+await insertDocument("t", dbName, "types", { name: "page-b" })
+const skipped = (await findDocuments("t", dbName, "types", 1, {}, undefined, { name: 1 }, 1)) as unknown[]
+check(skipped.length === 1, "skip")
+const total = await countDocuments("t", dbName, "types", {})
+check(total === 3, "count " + total)
 
 await connect("ro", uri, undefined, true)
 let rejected = false
