@@ -8,7 +8,7 @@ struct DocumentUpdate {
 
 final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     var onOpenValue: ((Int, String) -> Void)?
-    private let table = NSTableView()
+    private let table = DragTable()
     private var documents: [[String: Any]] = []
     private var keys: [String] = []
     private var edits: [String: String] = [:]
@@ -23,6 +23,8 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.rowHeight = 22
         table.style = .fullWidth
+        table.verticalMotionCanBeginDrag = true
+        table.setDraggingSourceOperationMask(.copy, forLocal: true)
 
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
@@ -101,6 +103,30 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         documents.count
     }
 
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        let column = (tableView as? DragTable)?.pressedColumn ?? -1
+        guard column >= 0, column < tableView.tableColumns.count else { return nil }
+        let key = tableView.tableColumns[column].identifier.rawValue
+        return fieldPasteboardItem(key: key, value: document(at: row)?[key] ?? NSNull())
+    }
+
+    func tableView(
+        _ tableView: NSTableView,
+        draggingSession session: NSDraggingSession,
+        willBeginAt screenPoint: NSPoint,
+        forRowIndexes rowIndexes: IndexSet
+    ) {
+        guard let row = rowIndexes.first else { return }
+        let column = (tableView as? DragTable)?.pressedColumn ?? -1
+        guard column >= 0, column < tableView.tableColumns.count else { return }
+        let key = tableView.tableColumns[column].identifier.rawValue
+        let label = "\(key) = \(cellText(document(at: row)?[key], truncate: true))"
+        let image = fieldDragImage(label)
+        session.enumerateDraggingItems(options: [], for: nil, classes: [NSPasteboardItem.self], searchOptions: [:]) { item, _, _ in
+            item.setDraggingFrame(NSRect(origin: .zero, size: image.size), contents: image)
+        }
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let key = tableColumn?.identifier.rawValue, let document = document(at: row) else { return nil }
         let cell = resultCell(in: tableView)
@@ -166,6 +192,16 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             field.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         return cell
+    }
+}
+
+private final class DragTable: NSTableView {
+    var pressedColumn = -1
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        pressedColumn = column(at: point)
+        super.mouseDown(with: event)
     }
 }
 

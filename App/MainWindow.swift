@@ -1,6 +1,6 @@
 import AppKit
 
-final class MainWindowController: NSWindowController {
+final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let colorBar = NSView()
     private let sessionPopup = NSPopUpButton()
     private let connectionLabel = NSTextField(labelWithString: "Aucune connexion")
@@ -21,6 +21,7 @@ final class MainWindowController: NSWindowController {
     private var suppressChrome = false
     private var popupWidth: NSLayoutConstraint?
     private let filterField = queryField("Filtre")
+    private let queryBuilder = QueryBuilderView()
     private let projectionField = queryField("Projection")
     private let sortField = queryField("Tri")
     private let limitField = queryField("Limite")
@@ -86,7 +87,11 @@ final class MainWindowController: NSWindowController {
         status.textColor = .secondaryLabelColor
         status.translatesAutoresizingMaskIntoConstraints = false
 
-        filterField.stringValue = "{}"
+        filterField.delegate = self
+        queryBuilder.onChange = { [weak self] text in
+            self?.filterField.stringValue = text
+        }
+        setFilter("{}")
         limitField.stringValue = "50"
         limitField.setContentHuggingPriority(.required, for: .horizontal)
         limitField.widthAnchor.constraint(equalToConstant: 64).isActive = true
@@ -122,6 +127,7 @@ final class MainWindowController: NSWindowController {
         let right = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 560))
         results.translatesAutoresizingMaskIntoConstraints = false
         right.addSubview(queryRow)
+        right.addSubview(queryBuilder)
         right.addSubview(pipelineField)
         right.addSubview(actionRow)
         right.addSubview(results)
@@ -129,7 +135,10 @@ final class MainWindowController: NSWindowController {
             queryRow.topAnchor.constraint(equalTo: right.topAnchor, constant: 8),
             queryRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
             queryRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
-            pipelineField.topAnchor.constraint(equalTo: queryRow.bottomAnchor, constant: 6),
+            queryBuilder.topAnchor.constraint(equalTo: queryRow.bottomAnchor, constant: 6),
+            queryBuilder.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
+            queryBuilder.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
+            pipelineField.topAnchor.constraint(equalTo: queryBuilder.bottomAnchor, constant: 6),
             pipelineField.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
             pipelineField.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
             actionRow.topAnchor.constraint(equalTo: pipelineField.bottomAnchor, constant: 6),
@@ -494,7 +503,7 @@ final class MainWindowController: NSWindowController {
     }
 
     private func browseCollection(database: String, collection: String) {
-        filterField.stringValue = "{}"
+        setFilter("{}")
         projectionField.stringValue = ""
         sortField.stringValue = ""
         limitField.stringValue = "50"
@@ -756,7 +765,7 @@ final class MainWindowController: NSWindowController {
         results.show(documents: [])
         tabs = [ResultTab()]
         tabIndex = 0
-        filterField.stringValue = "{}"
+        setFilter("{}")
         projectionField.stringValue = ""
         sortField.stringValue = ""
         limitField.stringValue = "50"
@@ -793,7 +802,7 @@ final class MainWindowController: NSWindowController {
     private func showCurrentTab() {
         guard tabs.indices.contains(tabIndex) else { return }
         let tab = tabs[tabIndex]
-        filterField.stringValue = tab.filter
+        setFilter(tab.filter)
         projectionField.stringValue = tab.projection
         sortField.stringValue = tab.sort
         limitField.stringValue = tab.limit
@@ -820,7 +829,7 @@ final class MainWindowController: NSWindowController {
         let index = historyPopup.indexOfSelectedItem - 1
         guard queryLog.items.indices.contains(index) else { return }
         let query = queryLog.items[index]
-        filterField.stringValue = query.filter
+        setFilter(query.filter)
         projectionField.stringValue = query.projection
         sortField.stringValue = query.sort
         limitField.stringValue = query.limit
@@ -854,6 +863,16 @@ final class MainWindowController: NSWindowController {
             tabPopup.selectItem(at: tabIndex)
         }
         suppressChrome = false
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        guard let field = obj.object as? NSTextField, field === filterField else { return }
+        queryBuilder.load(text: field.stringValue)
+    }
+
+    private func setFilter(_ text: String) {
+        filterField.stringValue = text
+        queryBuilder.load(text: text)
     }
 
     private func toolButton(_ title: String, _ action: Selector) -> NSButton {
