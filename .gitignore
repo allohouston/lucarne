@@ -4,3 +4,4 @@ build/
 Sidecar/node_modules/
 xcuserdata/
 *.xcuserstate
+*.uri

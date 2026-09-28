@@ -11,6 +11,7 @@ export type SSHRequest = {
   mongoPort: number
   password?: string
   passphrase?: string
+  identityFile?: string
 }
 
 export type ResolvedHost = {
@@ -74,7 +75,8 @@ export async function openTunnel(request: SSHRequest) {
     } else {
       target = await openClient(targetHost, request)
     }
-    return await listen(target, jump, request.mongoHost, request.mongoPort)
+    const mongoHost = request.mongoHost == "localhost" || request.mongoHost == "::1" ? "127.0.0.1" : request.mongoHost
+    return await listen(target, jump, mongoHost, request.mongoPort)
   } catch (error) {
     target?.end()
     jump?.end()
@@ -129,7 +131,8 @@ function connectConfig(resolved: ResolvedHost, request: SSHRequest): ConnectConf
     username: resolved.user,
     readyTimeout: 15000,
   }
-  const identity = resolved.identityFiles.find((file) => existsSync(file))
+  const requested = request.identityFile ? expandHome(request.identityFile) : undefined
+  const identity = [requested, ...resolved.identityFiles].find((file) => file && existsSync(file))
   if (identity) {
     try {
       options.privateKey = readFileSync(identity)
@@ -161,7 +164,9 @@ function listen(target: Client, jump: Client | undefined, mongoHost: string, mon
     socket.on("close", () => sockets.delete(socket))
     target.forwardOut("127.0.0.1", 0, mongoHost, mongoPort, (error, stream) => {
       if (error || !stream) {
-        socket.end()
+        const message = error instanceof Error ? error.message : "forward SSH refusé"
+        process.stderr.write(`tunnel: ${message}\n`)
+        socket.destroy()
         return
       }
       socket.on("error", () => stream.end())

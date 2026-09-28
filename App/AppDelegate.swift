@@ -5,6 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var node: NodeProcess?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        installMenus()
         window = MainWindowController()
         window.showWindow(nil)
         NSApp.activate()
@@ -38,6 +39,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         node?.stop()
+    }
+
+    private func installMenus() {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        main.addItem(appItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quitter MongoExplorer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+
+        let resultItem = NSMenuItem()
+        main.addItem(resultItem)
+        let menu = NSMenu(title: "Résultat")
+        menu.addItem(withTitle: "Recharger", action: #selector(MainWindowController.reloadPage(_:)), keyEquivalent: "r")
+        let execute = menu.addItem(withTitle: "Exécuter", action: #selector(MainWindowController.executeQuery(_:)), keyEquivalent: "\r")
+        execute.keyEquivalentModifierMask = .command
+        let copy = menu.addItem(withTitle: "Copier la ligne", action: #selector(MainWindowController.copyRow(_:)), keyEquivalent: "c")
+        copy.keyEquivalentModifierMask = [.command, .shift]
+        menu.addItem(withTitle: "Enregistrer la ligne", action: #selector(MainWindowController.saveRow(_:)), keyEquivalent: "s")
+        menu.addItem(withTitle: "Nouvel onglet", action: #selector(MainWindowController.newResultTab(_:)), keyEquivalent: "t")
+        resultItem.submenu = menu
+        NSApp.mainMenu = main
     }
 }
 

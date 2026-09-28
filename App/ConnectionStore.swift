@@ -12,6 +12,7 @@ struct SSHTunnel: Codable, Equatable {
     var user: String
     var mongoHost: String
     var mongoPort: Int
+    var identityFile: String? = nil
 }
 
 struct FavoriteFolder: Codable, Equatable {
@@ -70,13 +71,13 @@ final class ConnectionStore {
         file.favorites.contains { $0.id == id }
     }
 
-    func upsert(_ favorite: Favorite) throws {
+    func upsert(_ favorite: Favorite, makeLast: Bool = true) throws {
         if let index = file.favorites.firstIndex(where: { $0.id == favorite.id }) {
             file.favorites[index] = favorite
         } else {
             file.favorites.append(favorite)
         }
-        file.lastId = favorite.id
+        if makeLast { file.lastId = favorite.id }
         try persist()
     }
 
@@ -121,14 +122,72 @@ final class ConnectionStore {
         try persist()
     }
 
+    func importConnections(_ items: [Studio3TConnection]) throws -> Int {
+        var byPath: [String: String] = [:]
+        for folder in file.folders {
+            byPath[folderPath(folder.id)] = folder.id
+        }
+        for item in items {
+            var parent: String?
+            var built = ""
+            for name in item.folderPath {
+                built = built.isEmpty ? name : built + "\u{1e}" + name
+                if let existing = byPath[built] {
+                    parent = existing
+                    continue
+                }
+                let folder = try addFolder(name: name, parentId: parent)
+                byPath[built] = folder.id
+                parent = folder.id
+            }
+            var favorite = file.favorites.first { $0.name == item.name && $0.folderId == parent }
+                ?? Favorite(
+                    id: UUID().uuidString,
+                    name: item.name,
+                    uri: item.uri,
+                    user: item.user,
+                    readOnly: item.readOnly
+                )
+            favorite.name = item.name
+            favorite.uri = item.uri
+            favorite.user = item.user
+            favorite.readOnly = item.readOnly
+            favorite.folderId = parent
+            favorite.color = item.color
+            favorite.ssh = item.ssh
+            try upsert(favorite, makeLast: false)
+            if !item.password.isEmpty {
+                try setSecret(favorite.id, kind: .password, value: item.password)
+            }
+        }
+        return items.count
+    }
+
+    private func folderPath(_ id: String) -> String {
+        var names: [String] = []
+        var current: String? = id
+        var guardCount = 0
+        while let folderId = current, guardCount < 20, let folder = file.folders.first(where: { $0.id == folderId }) {
+            names.insert(folder.name, at: 0)
+            current = folder.parentId
+            guardCount += 1
+        }
+        return names.joined(separator: "\u{1e}")
+    }
+
     func secret(_ id: String, kind: SecretKind) -> String? {
         let query = itemQuery(account: account(id, kind))
         var copy = query
         copy[kSecReturnData as String] = true
+        copy[kSecReturnRef as String] = true
         copy[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         let status = SecItemCopyMatching(copy as CFDictionary, &item)
-        guard status == errSecSuccess, let data = item as? Data else { return nil }
+        guard status == errSecSuccess, let found = item as? NSDictionary else { return nil }
+        guard let data = found[kSecValueData] as? Data else { return nil }
+        if let ref = found[kSecValueRef] {
+            widenAccess(ref as CFTypeRef)
+        }
         return String(data: data, encoding: .utf8)
     }
 
@@ -139,12 +198,36 @@ final class ConnectionStore {
         var add = query
         add[kSecValueData as String] = Data(value.utf8)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+        if let access = unrestrictedAccess() {
+            add[kSecAttrAccess as String] = access
+        }
         let status = SecItemAdd(add as CFDictionary, nil)
         guard status == errSecSuccess else { throw ConnectionStoreError(status: status) }
     }
 
     private func account(_ id: String, _ kind: SecretKind) -> String {
         "\(id).\(kind.rawValue)"
+    }
+
+    private func unrestrictedAccess() -> SecAccess? {
+        var access: SecAccess?
+        guard SecAccessCreate("MongoExplorer" as CFString, nil, &access) == errSecSuccess, let access else {
+            return nil
+        }
+        var list: CFArray?
+        guard SecAccessCopyACLList(access, &list) == errSecSuccess, let list else { return access }
+        let prompt = SecKeychainPromptSelector(rawValue: 0x0020)
+        for index in 0..<CFArrayGetCount(list) {
+            guard let pointer = CFArrayGetValueAtIndex(list, index) else { continue }
+            let acl = Unmanaged<SecACL>.fromOpaque(pointer).takeUnretainedValue()
+            SecACLSetContents(acl, nil, "MongoExplorer" as CFString, prompt)
+        }
+        return access
+    }
+
+    private func widenAccess(_ ref: CFTypeRef) {
+        guard CFGetTypeID(ref) == SecKeychainItemGetTypeID(), let access = unrestrictedAccess() else { return }
+        SecKeychainItemSetAccess(ref as! SecKeychainItem, access)
     }
 
     private func itemQuery(account: String) -> [String: Any] {

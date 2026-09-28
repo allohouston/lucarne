@@ -16,6 +16,7 @@
 		AA000000000000000000001E /* ConnectionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001D /* ConnectionStore.swift */; };
 		AA0000000000000000000020 /* ConnectionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001F /* ConnectionSheet.swift */; };
 		AA0000000000000000000022 /* Studio3T.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000021 /* Studio3T.swift */; };
+		AA0000000000000000000024 /* Workbench.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000023 /* Workbench.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,6 +29,7 @@
 		AA000000000000000000001D /* ConnectionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionStore.swift; sourceTree = "<group>"; };
 		AA000000000000000000001F /* ConnectionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSheet.swift; sourceTree = "<group>"; };
 		AA0000000000000000000021 /* Studio3T.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Studio3T.swift; sourceTree = "<group>"; };
+		AA0000000000000000000023 /* Workbench.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workbench.swift; sourceTree = "<group>"; };
 		AA0000000000000000000008 /* MongoExplorer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MongoExplorer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -54,6 +56,7 @@
 				AA000000000000000000001D /* ConnectionStore.swift */,
 				AA000000000000000000001F /* ConnectionSheet.swift */,
 				AA0000000000000000000021 /* Studio3T.swift */,
+				AA0000000000000000000023 /* Workbench.swift */,
 				AA0000000000000000000012 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -131,6 +134,7 @@
 				AA000000000000000000001E /* ConnectionStore.swift in Sources */,
 				AA0000000000000000000020 /* ConnectionSheet.swift in Sources */,
 				AA0000000000000000000022 /* Studio3T.swift in Sources */,
+				AA0000000000000000000024 /* Workbench.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -18,10 +18,12 @@ export async function connect(
   auth: { user: string; password: string } | undefined,
   nextReadOnly: boolean,
   closeTunnel?: () => Promise<void>,
+  tunneled = false,
 ) {
   await disconnect(id)
   const next = new MongoClient(uri, {
-    serverSelectionTimeoutMS: 4000,
+    serverSelectionTimeoutMS: tunneled ? 20000 : 4000,
+    directConnection: tunneled ? true : undefined,
     auth: auth ? { username: auth.user, password: auth.password } : undefined,
   })
   try {
@@ -51,13 +53,19 @@ export async function listCollections(id: string, database: string): Promise<str
   return collections.map((collection) => collection.name).sort()
 }
 
-export async function findDocuments(id: string, database: string, collection: string, limit: number) {
-  const documents = await requireSession(id)
-    .client.db(database)
-    .collection(collection)
-    .find({})
-    .limit(clampLimit(limit))
-    .toArray()
+export async function findDocuments(
+  id: string,
+  database: string,
+  collection: string,
+  limit: number,
+  filter?: Document,
+  projection?: Document,
+  sort?: Document,
+) {
+  let cursor = requireSession(id).client.db(database).collection(collection).find(decodeDocument(filter))
+  if (projection) cursor = cursor.project(decodeDocument(projection))
+  if (sort) cursor = cursor.sort(decodeDocument(sort) as Record<string, 1 | -1>)
+  const documents = await cursor.limit(clampLimit(limit)).toArray()
   return EJSON.serialize(documents)
 }
 
@@ -102,6 +110,56 @@ export async function deleteDocument(id: string, database: string, collection: s
   return { deletedCount: result.deletedCount }
 }
 
+export async function replaceDocument(
+  id: string,
+  database: string,
+  collection: string,
+  documentId: unknown,
+  document: Document,
+) {
+  const session = requireSession(id)
+  assertWritable(session)
+  const replacement = decodeDocument(document)
+  delete replacement._id
+  const result = await session.client
+    .db(database)
+    .collection(collection)
+    .replaceOne({ _id: decodeValue(documentId) }, replacement)
+  return { matchedCount: result.matchedCount, modifiedCount: result.modifiedCount }
+}
+
+export async function aggregateDocuments(id: string, database: string, collection: string, pipeline: Document[]) {
+  const stages = pipeline.map((stage) => decodeDocument(stage))
+  stages.push({ $limit: maxLimit })
+  const documents = await requireSession(id)
+    .client.db(database)
+    .collection(collection)
+    .aggregate(stages)
+    .toArray()
+  return EJSON.serialize(documents)
+}
+
+export async function listIndexes(id: string, database: string, collection: string) {
+  const indexes = await requireSession(id).client.db(database).collection(collection).indexes()
+  return EJSON.serialize(indexes)
+}
+
+export async function explainFind(
+  id: string,
+  database: string,
+  collection: string,
+  limit: number,
+  filter?: Document,
+) {
+  const explanation = await requireSession(id)
+    .client.db(database)
+    .collection(collection)
+    .find(decodeDocument(filter))
+    .limit(clampLimit(limit))
+    .explain("executionStats")
+  return EJSON.serialize(explanation)
+}
+
 function requireSession(id: string) {
   const session = sessions.get(id)
   if (!session) throw new Error("aucune connexion")
@@ -115,6 +173,11 @@ function assertWritable(session: Session) {
 function decodeValue(value: unknown) {
   if (value && typeof value === "object") return EJSON.deserialize(value as Document)
   return value
+}
+
+function decodeDocument(value?: Document): Document {
+  if (!value) return {}
+  return EJSON.deserialize(value) as Document
 }
 
 function clampLimit(limit: number) {

@@ -1,14 +1,24 @@
 import AppKit
 
-final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate {
+struct DocumentUpdate {
+    var id: Any
+    var set: [String: Any]
+    var unset: [String: String]
+}
+
+final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+    var onOpenValue: ((Int, String) -> Void)?
     private let table = NSTableView()
     private var documents: [[String: Any]] = []
     private var keys: [String] = []
+    private var edits: [String: String] = [:]
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         table.dataSource = self
         table.delegate = self
+        table.target = self
+        table.doubleAction = #selector(openClicked)
         table.usesAlternatingRowBackgroundColors = true
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.rowHeight = 22
@@ -28,6 +38,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     func show(documents: [[String: Any]]) {
         self.documents = documents
+        edits = [:]
         keys = columnKeys(in: documents)
         table.tableColumns.forEach { table.removeTableColumn($0) }
         for key in keys {
@@ -40,14 +51,120 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate {
         table.reloadData()
     }
 
+    func document(at row: Int) -> [String: Any]? {
+        documents.indices.contains(row) ? documents[row] : nil
+    }
+
+    func selectedDocument() -> [String: Any]? {
+        document(at: table.selectedRow)
+    }
+
+    func snapshot() -> [[String: Any]] {
+        documents
+    }
+
+    func pendingUpdate() -> DocumentUpdate? {
+        var rows = Set<Int>()
+        for key in edits.keys {
+            let head = key.split(separator: "\u{1e}", maxSplits: 1).first.map(String.init) ?? ""
+            if let row = Int(head) { rows.insert(row) }
+        }
+        let selected = table.selectedRow
+        guard let row = rows.contains(selected) ? selected : rows.sorted().first,
+              let document = document(at: row),
+              let id = document["_id"] else { return nil }
+        var set: [String: Any] = [:]
+        var unset: [String: String] = [:]
+        for (key, text) in edits where key.hasPrefix("\(row)\u{1e}") {
+            let field = String(key.dropFirst("\(row)\u{1e}".count))
+            guard field != "_id" else { continue }
+            if text.isEmpty {
+                unset[field] = ""
+            } else {
+                set[field] = parsedEdit(text, original: document[field])
+            }
+        }
+        if set.isEmpty && unset.isEmpty { return nil }
+        return DocumentUpdate(id: id, set: set, unset: unset)
+    }
+
+    func copySelectedRow() -> Bool {
+        guard let document = selectedDocument() else { return false }
+        let text = prettyJSON(document)
+        guard !text.isEmpty else { return false }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        return true
+    }
+
     func numberOfRows(in tableView: NSTableView) -> Int {
         documents.count
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard let key = tableColumn?.identifier.rawValue, documents.indices.contains(row) else { return nil }
-        let cell = reusedCell(in: tableView, identifier: key)
-        cell.textField?.stringValue = cellText(documents[row][key])
+        guard let key = tableColumn?.identifier.rawValue, let document = document(at: row) else { return nil }
+        let cell = resultCell(in: tableView)
+        let editKey = "\(row)\u{1e}\(key)"
+        let value = document[key]
+        cell.textField?.stringValue = edits[editKey] ?? cellText(value, truncate: false)
+        cell.textField?.isEditable = key != "_id" && isScalar(value)
+        cell.textField?.isSelectable = true
+        cell.textField?.identifier = NSUserInterfaceItemIdentifier(editKey)
+        return cell
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField,
+              let raw = field.identifier?.rawValue else { return }
+        let parts = raw.split(separator: "\u{1e}", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let row = Int(parts[0]), let document = document(at: row) else { return }
+        if NSApp.currentEvent?.keyCode == 53 {
+            edits.removeValue(forKey: raw)
+            field.stringValue = cellText(document[parts[1]], truncate: false)
+            return
+        }
+        let original = cellText(document[parts[1]], truncate: false)
+        if field.stringValue == original {
+            edits.removeValue(forKey: raw)
+        } else {
+            edits[raw] = field.stringValue
+        }
+    }
+
+    @objc private func openClicked() {
+        let row = table.clickedRow
+        let column = table.clickedColumn
+        guard row >= 0, column >= 0, column < table.tableColumns.count else { return }
+        let key = table.tableColumns[column].identifier.rawValue
+        guard key != "_id", let value = document(at: row)?[key] else { return }
+        if isScalar(value) {
+            table.editColumn(column, row: row, with: nil, select: true)
+            return
+        }
+        onOpenValue?(row, key)
+    }
+
+    private func resultCell(in tableView: NSTableView) -> NSTableCellView {
+        let id = NSUserInterfaceItemIdentifier("result")
+        if let cell = tableView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView {
+            return cell
+        }
+        let cell = NSTableCellView()
+        cell.identifier = id
+        let field = NSTextField()
+        field.isBordered = false
+        field.drawsBackground = false
+        field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        field.lineBreakMode = .byTruncatingTail
+        field.delegate = self
+        field.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(field)
+        cell.textField = field
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
+            field.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
+            field.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
         return cell
     }
 }
@@ -76,7 +193,14 @@ func columnKeys(in documents: [[String: Any]]) -> [String] {
     return ordered
 }
 
-func cellText(_ value: Any?) -> String {
+func isScalar(_ value: Any?) -> Bool {
+    if value == nil || value is NSNull || value is String || value is NSNumber { return true }
+    guard let object = value as? [String: Any], object.count == 1 else { return false }
+    return object["$oid"] != nil || object["$date"] != nil || object["$numberLong"] != nil
+        || object["$numberDecimal"] != nil || object["$binary"] != nil
+}
+
+func cellText(_ value: Any?, truncate: Bool = true) -> String {
     guard let value else { return "" }
     if value is NSNull { return "null" }
     if let text = value as? String { return text }
@@ -89,6 +213,27 @@ func cellText(_ value: Any?) -> String {
     guard JSONSerialization.isValidJSONObject(value),
           let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
           let text = String(data: data, encoding: .utf8) else { return "" }
-    if text.count <= 80 { return text }
+    if !truncate || isScalar(value) || text.count <= 80 { return text }
     return String(text.prefix(77)) + "…"
+}
+
+func parsedEdit(_ text: String, original: Any?) -> Any {
+    if original is String { return text }
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed == "null" { return NSNull() }
+    if let number = original as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() {
+        return trimmed == "true"
+    }
+    if original is NSNumber || original == nil || original is NSNull {
+        if trimmed == "true" { return true }
+        if trimmed == "false" { return false }
+        if let int = Int(trimmed), String(int) == trimmed { return int }
+        if let double = Double(trimmed) { return double }
+        return text
+    }
+    if let data = trimmed.data(using: .utf8),
+       let parsed = try? JSONSerialization.jsonObject(with: data) {
+        return parsed
+    }
+    return text
 }

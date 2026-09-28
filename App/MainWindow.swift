@@ -18,7 +18,19 @@ final class MainWindowController: NSWindowController {
     private var selection: (database: String, collection: String)?
     private var findToken = 0
     private var suppressPopup = false
+    private var suppressChrome = false
     private var popupWidth: NSLayoutConstraint?
+    private let filterField = queryField("Filtre")
+    private let projectionField = queryField("Projection")
+    private let sortField = queryField("Tri")
+    private let limitField = queryField("Limite")
+    private let pipelineField = queryField("Pipeline []")
+    private let historyPopup = NSPopUpButton()
+    private let tabPopup = NSPopUpButton()
+    private let queryLog = QueryLog()
+    private let jsonSheet = JsonSheetController()
+    private var tabs = [ResultTab()]
+    private var tabIndex = 0
 
     init() {
         let window = NSWindow(
@@ -74,14 +86,68 @@ final class MainWindowController: NSWindowController {
         status.textColor = .secondaryLabelColor
         status.translatesAutoresizingMaskIntoConstraints = false
 
+        filterField.stringValue = "{}"
+        limitField.stringValue = "50"
+        limitField.setContentHuggingPriority(.required, for: .horizontal)
+        limitField.widthAnchor.constraint(equalToConstant: 64).isActive = true
+
+        let executeButton = toolButton("Exécuter", #selector(executeQuery(_:)))
+        let aggregateButton = toolButton("Agréger", #selector(runAggregate(_:)))
+        let saveButton = toolButton("Enregistrer", #selector(saveRow(_:)))
+        let deleteButton = toolButton("Supprimer", #selector(deleteRow(_:)))
+        let insertButton = toolButton("Insérer", #selector(insertDocument(_:)))
+        let documentButton = toolButton("Document", #selector(editDocument(_:)))
+        let explainButton = toolButton("Explain", #selector(explainFind(_:)))
+        let indexButton = toolButton("Index", #selector(showIndexes(_:)))
+        let newTabButton = toolButton("+", #selector(newResultTab(_:)))
+
+        historyPopup.target = self
+        historyPopup.action = #selector(historyChosen(_:))
+        historyPopup.translatesAutoresizingMaskIntoConstraints = false
+        tabPopup.target = self
+        tabPopup.action = #selector(tabChosen(_:))
+        tabPopup.translatesAutoresizingMaskIntoConstraints = false
+        reloadHistory()
+        reloadTabs()
+
+        let queryRow = NSStackView(views: [filterField, projectionField, sortField, limitField, executeButton, aggregateButton, historyPopup])
+        queryRow.orientation = .horizontal
+        queryRow.spacing = 6
+        queryRow.translatesAutoresizingMaskIntoConstraints = false
+        let actionRow = NSStackView(views: [saveButton, deleteButton, insertButton, documentButton, explainButton, indexButton, tabPopup, newTabButton])
+        actionRow.orientation = .horizontal
+        actionRow.spacing = 6
+        actionRow.translatesAutoresizingMaskIntoConstraints = false
+
+        let right = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 560))
+        results.translatesAutoresizingMaskIntoConstraints = false
+        right.addSubview(queryRow)
+        right.addSubview(pipelineField)
+        right.addSubview(actionRow)
+        right.addSubview(results)
+        NSLayoutConstraint.activate([
+            queryRow.topAnchor.constraint(equalTo: right.topAnchor, constant: 8),
+            queryRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
+            queryRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
+            pipelineField.topAnchor.constraint(equalTo: queryRow.bottomAnchor, constant: 6),
+            pipelineField.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
+            pipelineField.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
+            actionRow.topAnchor.constraint(equalTo: pipelineField.bottomAnchor, constant: 6),
+            actionRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
+            actionRow.trailingAnchor.constraint(lessThanOrEqualTo: right.trailingAnchor, constant: -8),
+            results.topAnchor.constraint(equalTo: actionRow.bottomAnchor, constant: 6),
+            results.leadingAnchor.constraint(equalTo: right.leadingAnchor),
+            results.trailingAnchor.constraint(equalTo: right.trailingAnchor),
+            results.bottomAnchor.constraint(equalTo: right.bottomAnchor),
+        ])
+
         let split = NSSplitView()
         split.isVertical = true
         split.dividerStyle = .thin
         split.translatesAutoresizingMaskIntoConstraints = false
         sidebar.frame = NSRect(x: 0, y: 0, width: 240, height: 560)
-        results.frame = NSRect(x: 0, y: 0, width: 720, height: 560)
         split.addSubview(sidebar)
-        split.addSubview(results)
+        split.addSubview(right)
 
         let content = NSView()
         content.addSubview(colorBar)
@@ -127,7 +193,10 @@ final class MainWindowController: NSWindowController {
             self?.loadCollections(database: name, done: done)
         }
         sidebar.onSelectCollection = { [weak self] database, collection in
-            self?.loadDocuments(database: database, collection: collection)
+            self?.browseCollection(database: database, collection: collection)
+        }
+        results.onOpenValue = { [weak self] row, key in
+            self?.editValue(row: row, key: key)
         }
 
         content.layoutSubtreeIfNeeded()
@@ -144,7 +213,7 @@ final class MainWindowController: NSWindowController {
         if let favorite = store.lastFavorite() {
             connect(favorite, secrets: ConnectSecrets(
                 password: store.secret(favorite.id, kind: .password) ?? "",
-                passphrase: store.secret(favorite.id, kind: .passphrase) ?? "",
+                passphrase: "",
                 sshPassword: store.secret(favorite.id, kind: .sshPassword) ?? ""
             ))
         } else {
@@ -152,8 +221,9 @@ final class MainWindowController: NSWindowController {
         }
     }
 
-    func showStatus(_ text: String, ok: Bool) {
-        status.stringValue = text
+    func showStatus(_ text: String, ok: Bool, elapsed: TimeInterval? = nil) {
+        let timing = elapsed.map { " · \(max(0, Int($0 * 1000))) ms" } ?? ""
+        status.stringValue = "\(connectionLabel.stringValue) · \(text)\(timing)"
         status.textColor = ok ? .labelColor : .systemRed
     }
 
@@ -167,9 +237,7 @@ final class MainWindowController: NSWindowController {
         guard let id = sessionPopup.selectedItem?.representedObject as? String, id != activeId else { return }
         activeId = id
         findToken += 1
-        selection = nil
-        reloadButton.isEnabled = false
-        results.show(documents: [])
+        clearResults()
         applyChrome()
         listDatabases()
     }
@@ -183,9 +251,7 @@ final class MainWindowController: NSWindowController {
                 if self.activeId == id {
                     self.activeId = self.sessions.last?.id
                     self.findToken += 1
-                    self.selection = nil
-                    self.results.show(documents: [])
-                    self.reloadButton.isEnabled = false
+                    self.clearResults()
                     self.sidebar.setDatabases([])
                 }
                 self.refreshSessions()
@@ -200,8 +266,45 @@ final class MainWindowController: NSWindowController {
         }
     }
 
-    private func connect(_ favorite: Favorite, secrets: ConnectSecrets) {
+    private func needsKeyPassphrase(_ favorite: Favorite, _ secrets: ConnectSecrets) -> Bool {
+        guard let ssh = favorite.ssh else { return false }
+        if let file = ssh.identityFile, !file.isEmpty { return true }
+        return secrets.sshPassword.isEmpty
+    }
+
+    private func askPassphrase(for favorite: Favorite, done: @escaping (String?) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "Passphrase de la clé SSH"
+        alert.informativeText = "\(favorite.name). Laisser vide si la clé n’en a pas. Elle n’est pas enregistrée."
+        alert.addButton(withTitle: "Connecter")
+        alert.addButton(withTitle: "Annuler")
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard let window else {
+            done(nil)
+            return
+        }
+        alert.beginSheetModal(for: window) { response in
+            done(response == .alertFirstButtonReturn ? field.stringValue : nil)
+        }
+    }
+
+    private func connect(_ favorite: Favorite, secrets: ConnectSecrets, ask: Bool = true) {
         guard let rpc else { return }
+        if ask, needsKeyPassphrase(favorite, secrets) {
+            askPassphrase(for: favorite) { [weak self] passphrase in
+                guard let self else { return }
+                guard let passphrase else {
+                    if self.sessions.isEmpty { self.showStatus("sidecar prêt", ok: true) }
+                    return
+                }
+                var next = secrets
+                next.passphrase = passphrase
+                self.connect(favorite, secrets: next, ask: false)
+            }
+            return
+        }
         if let index = sessions.firstIndex(where: { $0.id == favorite.id }) {
             sessions[index] = favorite
         } else {
@@ -209,9 +312,7 @@ final class MainWindowController: NSWindowController {
         }
         activeId = favorite.id
         findToken += 1
-        selection = nil
-        reloadButton.isEnabled = false
-        results.show(documents: [])
+        clearResults()
         sidebar.setDatabases([])
         refreshSessions()
         showStatus("connexion…", ok: true)
@@ -231,6 +332,7 @@ final class MainWindowController: NSWindowController {
                 "mongoPort": ssh.mongoPort,
             ]
             if !ssh.user.isEmpty { tunnel["user"] = ssh.user }
+            if let identity = ssh.identityFile, !identity.isEmpty { tunnel["identityFile"] = identity }
             if !secrets.passphrase.isEmpty { tunnel["passphrase"] = secrets.passphrase }
             if !secrets.sshPassword.isEmpty { tunnel["password"] = secrets.sshPassword }
             params["ssh"] = tunnel
@@ -308,9 +410,47 @@ final class MainWindowController: NSWindowController {
         window?.title = favorite.name
     }
 
-    @objc private func reloadPage(_ sender: Any?) {
+    @objc func reloadPage(_ sender: Any?) {
         guard let selection else { return }
-        loadDocuments(database: selection.database, collection: selection.collection)
+        runFind(database: selection.database, collection: selection.collection, record: false)
+    }
+
+    @objc func executeQuery(_ sender: Any?) {
+        guard let selection else {
+            showStatus("aucune collection", ok: false)
+            return
+        }
+        runFind(database: selection.database, collection: selection.collection, record: true)
+    }
+
+    @objc func copyRow(_ sender: Any?) {
+        if results.copySelectedRow() {
+            showStatus("ligne copiée", ok: true)
+        } else {
+            showStatus("aucune ligne", ok: false)
+        }
+    }
+
+    @objc func saveRow(_ sender: Any?) {
+        guard let update = results.pendingUpdate() else {
+            showStatus("aucune modification", ok: true)
+            return
+        }
+        guard var params = contextParams() else { return }
+        params["id"] = update.id
+        if !update.set.isEmpty { params["set"] = update.set }
+        if !update.unset.isEmpty { params["unset"] = update.unset }
+        mutate("documents.update", params)
+    }
+
+    @objc func newResultTab(_ sender: Any?) {
+        storeFields()
+        var tab = ResultTab(title: "Requête \(tabs.count + 1)")
+        tab.database = selection?.database
+        tab.collection = selection?.collection
+        tabs.append(tab)
+        tabIndex = tabs.count - 1
+        showCurrentTab()
     }
 
     private func listDatabases() {
@@ -321,9 +461,7 @@ final class MainWindowController: NSWindowController {
                 switch result {
                 case .success(let value):
                     let names = stringList(value)
-                    self.selection = nil
-                    self.reloadButton.isEnabled = false
-                    self.results.show(documents: [])
+                    self.clearResults()
                     self.sidebar.setDatabases(names)
                     self.showStatus(countText(names.count, one: "base", many: "bases"), ok: true)
                 case .failure(let error):
@@ -355,29 +493,374 @@ final class MainWindowController: NSWindowController {
         }
     }
 
-    private func loadDocuments(database: String, collection: String) {
+    private func browseCollection(database: String, collection: String) {
+        filterField.stringValue = "{}"
+        projectionField.stringValue = ""
+        sortField.stringValue = ""
+        limitField.stringValue = "50"
+        pipelineField.stringValue = ""
+        runFind(database: database, collection: collection, record: false)
+    }
+
+    private func runFind(database: String, collection: String, record: Bool) {
+        guard let filter = parseJSONObject(filterField.stringValue) else {
+            showStatus("filtre JSON invalide", ok: false)
+            return
+        }
+        let projection = optionalJSON(projectionField.stringValue, label: "projection")
+        let sort = optionalJSON(sortField.stringValue, label: "tri")
+        guard projection.ok, sort.ok else { return }
+        var params = baseParams(database: database, collection: collection)
+        params["limit"] = Int(limitField.stringValue) ?? 50
+        params["filter"] = filter
+        if let value = projection.value { params["projection"] = value }
+        if let value = sort.value { params["sort"] = value }
+        if record { remember(kind: "find", database: database, collection: collection) }
+        runQuery(method: "documents.find", params: params, database: database, collection: collection)
+    }
+
+    @objc private func runAggregate(_ sender: Any?) {
+        guard let selection else {
+            showStatus("aucune collection", ok: false)
+            return
+        }
+        guard let pipeline = parseJSONArray(pipelineField.stringValue) else {
+            showStatus("pipeline JSON invalide", ok: false)
+            return
+        }
+        var params = baseParams(database: selection.database, collection: selection.collection)
+        params["pipeline"] = pipeline
+        remember(kind: "aggregate", database: selection.database, collection: selection.collection)
+        runQuery(method: "aggregate.run", params: params, database: selection.database, collection: selection.collection)
+    }
+
+    private func runAggregate(database: String, collection: String, record: Bool) {
+        guard let pipeline = parseJSONArray(pipelineField.stringValue) else {
+            showStatus("pipeline JSON invalide", ok: false)
+            return
+        }
+        var params = baseParams(database: database, collection: collection)
+        params["pipeline"] = pipeline
+        if record { remember(kind: "aggregate", database: database, collection: collection) }
+        runQuery(method: "aggregate.run", params: params, database: database, collection: collection)
+    }
+
+    private func runQuery(method: String, params: [String: Any], database: String, collection: String) {
         guard let rpc, let id = activeId else { return }
         findToken += 1
         let token = findToken
         selection = (database, collection)
         reloadButton.isEnabled = true
+        let started = Date()
         showStatus("lecture…", ok: true)
-        rpc.request(
-            method: "documents.find",
-            params: ["connection": id, "database": database, "collection": collection, "limit": 50]
-        ) { [weak self] result in
+        rpc.request(method: method, params: params) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.findToken == token, self.activeId == id else { return }
                 switch result {
                 case .success(let value):
                     let documents = documentList(value)
                     self.results.show(documents: documents)
-                    self.showStatus(countText(documents.count, one: "document", many: "documents"), ok: true)
+                    self.rememberTab(documents: documents, title: collection)
+                    self.showStatus(
+                        countText(documents.count, one: "document", many: "documents"),
+                        ok: true,
+                        elapsed: Date().timeIntervalSince(started)
+                    )
                 case .failure(let error):
-                    self.showStatus(error.localizedDescription, ok: false)
+                    self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
                 }
             }
         }
+    }
+
+    @objc private func deleteRow(_ sender: Any?) {
+        guard let document = results.selectedDocument(), let id = document["_id"] else {
+            showStatus("aucune ligne", ok: false)
+            return
+        }
+        confirm("Supprimer ce document ?", action: "Supprimer") { [weak self] in
+            guard let self, var params = self.contextParams() else { return }
+            params["id"] = id
+            self.mutate("documents.delete", params)
+        }
+    }
+
+    @objc private func insertDocument(_ sender: Any?) {
+        guard let window, contextParams() != nil else { return }
+        jsonSheet.show(on: window, title: "Nouveau document", body: "{\n\n}", commitTitle: "Insérer") { [weak self] text in
+            guard let self else { return }
+            guard let document = parseJSONObject(text) else {
+                self.showStatus("document JSON invalide", ok: false)
+                return
+            }
+            guard var params = self.contextParams() else { return }
+            params["document"] = document
+            self.mutate("documents.insert", params)
+        }
+    }
+
+    @objc private func editDocument(_ sender: Any?) {
+        guard let window, let document = results.selectedDocument(), let id = document["_id"] else {
+            showStatus("aucune ligne", ok: false)
+            return
+        }
+        jsonSheet.show(on: window, title: "Document", body: prettyJSON(document), commitTitle: "Remplacer") { [weak self] text in
+            guard let self else { return }
+            guard let replacement = parseJSONObject(text) else {
+                self.showStatus("document JSON invalide", ok: false)
+                return
+            }
+            DispatchQueue.main.async {
+                self.confirmReplace(id: id, replacement: replacement)
+            }
+        }
+    }
+
+    private func confirmReplace(id: Any, replacement: [String: Any]) {
+        confirm("Remplacer le document entier ?", action: "Remplacer") { [weak self] in
+            guard let self, var params = self.contextParams() else { return }
+            params["id"] = id
+            params["document"] = replacement
+            self.mutate("documents.replace", params)
+        }
+    }
+
+    @objc private func explainFind(_ sender: Any?) {
+        guard let rpc, let id = activeId, var params = contextParams() else { return }
+        guard let filter = parseJSONObject(filterField.stringValue) else {
+            showStatus("filtre JSON invalide", ok: false)
+            return
+        }
+        params["filter"] = filter
+        params["limit"] = Int(limitField.stringValue) ?? 50
+        let started = Date()
+        rpc.request(method: "explain.find", params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.activeId == id, let window = self.window else { return }
+                switch result {
+                case .success(let value):
+                    let explain = (value as? [String: Any])?["explain"] ?? value
+                    let index = winningIndex(explain) ?? "aucun index"
+                    self.showStatus("explain · \(index)", ok: true, elapsed: Date().timeIntervalSince(started))
+                    self.jsonSheet.show(on: window, title: "Explain", body: prettyJSON(explain), commitTitle: nil, onCommit: nil)
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
+                }
+            }
+        }
+    }
+
+    @objc private func showIndexes(_ sender: Any?) {
+        guard let rpc, let id = activeId, let params = contextParams() else { return }
+        let started = Date()
+        rpc.request(method: "indexes.list", params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.activeId == id, let window = self.window else { return }
+                switch result {
+                case .success(let value):
+                    let indexes = (value as? [String: Any])?["indexes"] ?? value
+                    let count = (indexes as? [Any])?.count ?? 0
+                    self.showStatus(countText(count, one: "index", many: "index"), ok: true, elapsed: Date().timeIntervalSince(started))
+                    self.jsonSheet.show(on: window, title: "Index", body: prettyJSON(indexes), commitTitle: nil, onCommit: nil)
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
+                }
+            }
+        }
+    }
+
+    private func editValue(row: Int, key: String) {
+        guard let window, let document = results.document(at: row), let id = document["_id"] else { return }
+        jsonSheet.show(on: window, title: key, body: prettyJSON(document[key] ?? NSNull()), commitTitle: "Enregistrer") { [weak self] text in
+            guard let self else { return }
+            guard let value = parseJSONValue(text) else {
+                self.showStatus("JSON invalide", ok: false)
+                return
+            }
+            guard var params = self.contextParams() else { return }
+            params["id"] = id
+            params["set"] = [key: value]
+            self.mutate("documents.update", params)
+        }
+    }
+
+    private func mutate(_ method: String, _ params: [String: Any]) {
+        guard let rpc, let id = activeId else { return }
+        let started = Date()
+        rpc.request(method: method, params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.activeId == id else { return }
+                switch result {
+                case .success:
+                    if let selection = self.selection {
+                        self.runFind(database: selection.database, collection: selection.collection, record: false)
+                    }
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
+                }
+            }
+        }
+    }
+
+    private func confirm(_ message: String, action: String, done: @escaping () -> Void) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: action)
+        alert.addButton(withTitle: "Annuler")
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { done() }
+        }
+    }
+
+    private func contextParams() -> [String: Any]? {
+        guard let id = activeId, let selection else { return nil }
+        return baseParams(database: selection.database, collection: selection.collection, connection: id)
+    }
+
+    private func baseParams(database: String, collection: String, connection: String? = nil) -> [String: Any] {
+        [
+            "connection": connection ?? activeId ?? "",
+            "database": database,
+            "collection": collection,
+        ]
+    }
+
+    private func optionalJSON(_ text: String, label: String) -> (ok: Bool, value: [String: Any]?) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return (true, nil) }
+        guard let object = parseJSONObject(trimmed) else {
+            showStatus("\(label) JSON invalide", ok: false)
+            return (false, nil)
+        }
+        return (true, object)
+    }
+
+    private func remember(kind: String, database: String, collection: String) {
+        queryLog.remember(SavedQuery(
+            kind: kind,
+            database: database,
+            collection: collection,
+            filter: filterField.stringValue,
+            projection: projectionField.stringValue,
+            sort: sortField.stringValue,
+            limit: limitField.stringValue,
+            pipeline: pipelineField.stringValue
+        ))
+        reloadHistory()
+    }
+
+    private func clearResults() {
+        selection = nil
+        reloadButton.isEnabled = false
+        results.show(documents: [])
+        tabs = [ResultTab()]
+        tabIndex = 0
+        filterField.stringValue = "{}"
+        projectionField.stringValue = ""
+        sortField.stringValue = ""
+        limitField.stringValue = "50"
+        pipelineField.stringValue = ""
+        reloadTabs()
+    }
+
+    private func storeFields() {
+        guard tabs.indices.contains(tabIndex) else { return }
+        tabs[tabIndex].filter = filterField.stringValue
+        tabs[tabIndex].projection = projectionField.stringValue
+        tabs[tabIndex].sort = sortField.stringValue
+        tabs[tabIndex].limit = limitField.stringValue
+        tabs[tabIndex].pipeline = pipelineField.stringValue
+        tabs[tabIndex].database = selection?.database
+        tabs[tabIndex].collection = selection?.collection
+        tabs[tabIndex].documents = results.snapshot()
+    }
+
+    private func rememberTab(documents: [[String: Any]], title: String) {
+        guard tabs.indices.contains(tabIndex) else { return }
+        tabs[tabIndex].documents = documents
+        tabs[tabIndex].title = title
+        tabs[tabIndex].database = selection?.database
+        tabs[tabIndex].collection = selection?.collection
+        tabs[tabIndex].filter = filterField.stringValue
+        tabs[tabIndex].projection = projectionField.stringValue
+        tabs[tabIndex].sort = sortField.stringValue
+        tabs[tabIndex].limit = limitField.stringValue
+        tabs[tabIndex].pipeline = pipelineField.stringValue
+        reloadTabs()
+    }
+
+    private func showCurrentTab() {
+        guard tabs.indices.contains(tabIndex) else { return }
+        let tab = tabs[tabIndex]
+        filterField.stringValue = tab.filter
+        projectionField.stringValue = tab.projection
+        sortField.stringValue = tab.sort
+        limitField.stringValue = tab.limit
+        pipelineField.stringValue = tab.pipeline
+        if let database = tab.database, let collection = tab.collection {
+            selection = (database, collection)
+            reloadButton.isEnabled = true
+        }
+        results.show(documents: tab.documents)
+        reloadTabs()
+    }
+
+    @objc private func tabChosen(_ sender: Any?) {
+        guard !suppressChrome else { return }
+        let index = tabPopup.indexOfSelectedItem
+        guard tabs.indices.contains(index), index != tabIndex else { return }
+        storeFields()
+        tabIndex = index
+        showCurrentTab()
+    }
+
+    @objc private func historyChosen(_ sender: Any?) {
+        guard !suppressChrome else { return }
+        let index = historyPopup.indexOfSelectedItem - 1
+        guard queryLog.items.indices.contains(index) else { return }
+        let query = queryLog.items[index]
+        filterField.stringValue = query.filter
+        projectionField.stringValue = query.projection
+        sortField.stringValue = query.sort
+        limitField.stringValue = query.limit
+        pipelineField.stringValue = query.pipeline
+        guard !query.database.isEmpty, !query.collection.isEmpty else { return }
+        if query.kind == "aggregate" {
+            runAggregate(database: query.database, collection: query.collection, record: false)
+        } else {
+            runFind(database: query.database, collection: query.collection, record: false)
+        }
+    }
+
+    private func reloadHistory() {
+        suppressChrome = true
+        historyPopup.removeAllItems()
+        historyPopup.addItem(withTitle: "Récents")
+        for query in queryLog.items {
+            let detail = query.kind == "aggregate" ? query.pipeline : query.filter
+            historyPopup.addItem(withTitle: String("\(query.collection) \(detail)".prefix(80)))
+        }
+        suppressChrome = false
+    }
+
+    private func reloadTabs() {
+        suppressChrome = true
+        tabPopup.removeAllItems()
+        for tab in tabs {
+            tabPopup.addItem(withTitle: tab.title)
+        }
+        if tabs.indices.contains(tabIndex) {
+            tabPopup.selectItem(at: tabIndex)
+        }
+        suppressChrome = false
+    }
+
+    private func toolButton(_ title: String, _ action: Selector) -> NSButton {
+        let button = NSButton(title: title, target: self, action: action)
+        button.bezelStyle = .rounded
+        button.translatesAutoresizingMaskIntoConstraints = false
+        return button
     }
 }
 

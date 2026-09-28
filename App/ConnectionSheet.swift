@@ -44,7 +44,6 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private let sshUserField = NSTextField()
     private let sshMongoHostField = NSTextField()
     private let sshPortField = NSTextField(string: "27017")
-    private let passphraseField = NSSecureTextField()
     private let sshPasswordField = NSSecureTextField()
     private var connectButton: NSButton?
     private var nodes: [String: FavoriteNode] = [:]
@@ -140,7 +139,6 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         }
         passwordField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        passphraseField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         sshPasswordField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
 
         let grid = NSGridView(views: [
@@ -156,7 +154,6 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             [label("Utilisateur SSH"), sshUserField],
             [label("Hôte Mongo"), sshMongoHostField],
             [label("Port Mongo"), sshPortField],
-            [label("Passphrase"), passphraseField],
             [label("Mot de passe SSH"), sshPasswordField],
         ])
         grid.rowSpacing = 8
@@ -248,7 +245,6 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         nameField.isEnabled = true
         nameField.stringValue = store.folders.first { $0.id == id }?.name ?? ""
         passwordField.stringValue = ""
-        passphraseField.stringValue = ""
         sshPasswordField.stringValue = ""
         setDetailsEnabled(false)
     }
@@ -270,9 +266,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshUserField.stringValue = favorite.ssh?.user ?? ""
         sshMongoHostField.stringValue = favorite.ssh?.mongoHost ?? ""
         sshPortField.stringValue = favorite.ssh.map { String($0.mongoPort) } ?? "27017"
-        passphraseField.stringValue = ""
         sshPasswordField.stringValue = ""
-        passphraseField.placeholderString = secretPlaceholder(favorite.id, .passphrase)
         sshPasswordField.placeholderString = secretPlaceholder(favorite.id, .sshPassword)
         setDetailsEnabled(true)
     }
@@ -291,7 +285,14 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             guard let port = Int(trimmed(sshPortField)), (1...65535).contains(port) else {
                 throw SheetError(message: "Port Mongo invalide.")
             }
-            ssh = SSHTunnel(host: host, user: trimmed(sshUserField), mongoHost: mongoHost, mongoPort: port)
+            let identity = editingId.flatMap { id in store.favorites.first { $0.id == id }?.ssh?.identityFile }
+            ssh = SSHTunnel(
+                host: host,
+                user: trimmed(sshUserField),
+                mongoHost: mongoHost,
+                mongoPort: port,
+                identityFile: identity
+            )
         }
         let folder = folderPopup.selectedItem?.representedObject as? String
         let color = colorPopup.selectedItem?.representedObject as? String
@@ -310,7 +311,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private func resolvedSecrets(for id: String) -> ConnectSecrets {
         ConnectSecrets(
             password: typedOrStored(passwordField, id, .password),
-            passphrase: typedOrStored(passphraseField, id, .passphrase),
+            passphrase: "",
             sshPassword: typedOrStored(sshPasswordField, id, .sshPassword)
         )
     }
@@ -323,9 +324,6 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private func writeSecrets(_ id: String) throws {
         if !passwordField.stringValue.isEmpty {
             try store.setSecret(id, kind: .password, value: passwordField.stringValue)
-        }
-        if !passphraseField.stringValue.isEmpty {
-            try store.setSecret(id, kind: .passphrase, value: passphraseField.stringValue)
         }
         if !sshPasswordField.stringValue.isEmpty {
             try store.setSecret(id, kind: .sshPassword, value: sshPasswordField.stringValue)
@@ -345,6 +343,10 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         for preset in favoriteColorPresets {
             colorPopup.addItem(withTitle: preset.title)
             colorPopup.lastItem?.representedObject = preset.hex ?? ""
+        }
+        if let color, !color.isEmpty, !favoriteColorPresets.contains(where: { $0.hex?.caseInsensitiveCompare(color) == .orderedSame }) {
+            colorPopup.addItem(withTitle: "Importée")
+            colorPopup.lastItem?.representedObject = color
         }
         select(colorPopup, value: color)
     }
@@ -383,7 +385,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshBox.isEnabled = enabled
         connectButton?.isEnabled = enabled
         let sshOn = enabled && sshBox.state == .on
-        for control in [sshHostField, sshUserField, sshMongoHostField, sshPortField, passphraseField, sshPasswordField] {
+        for control in [sshHostField, sshUserField, sshMongoHostField, sshPortField, sshPasswordField] {
             control.isEnabled = sshOn
         }
     }
@@ -439,8 +441,6 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         userField.stringValue = ""
         passwordField.stringValue = ""
         passwordField.placeholderString = ""
-        passphraseField.stringValue = ""
-        passphraseField.placeholderString = ""
         sshPasswordField.stringValue = ""
         sshPasswordField.placeholderString = ""
         readOnlyBox.state = .off
@@ -514,10 +514,30 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     }
 
     @objc private func importStudio(_ sender: Any?) {
-        do {
-            try Studio3TImport.check()
-        } catch {
-            alert(error)
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Choisir un export URI Studio 3T"
+        panel.prompt = "Importer"
+        guard let window else { return }
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let self, let url = panel.url else { return }
+            do {
+                let text = try String(contentsOf: url, encoding: .utf8)
+                let items = Studio3TImport.parse(text)
+                if items.isEmpty { throw Studio3TImportError.empty }
+                let count = try self.store.importConnections(items)
+                if let folder = self.store.folders.first {
+                    self.reloadTree(select: folder.id, folder: true)
+                } else {
+                    self.reloadTree(select: nil, folder: false)
+                }
+                let label = count > 1 ? "connexions importées" : "connexion importée"
+                self.alert(message: "\(count) \(label).")
+            } catch {
+                self.alert(error)
+            }
         }
     }
 

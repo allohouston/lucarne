@@ -1,13 +1,18 @@
 import readline from "node:readline"
 import { stdin, stdout, stderr } from "node:process"
+import type { Document } from "mongodb"
 import {
+  aggregateDocuments,
   connect,
   deleteDocument,
   disconnect,
+  explainFind,
   findDocuments,
   insertDocument,
   listCollections,
   listDatabases,
+  listIndexes,
+  replaceDocument,
   updateDocument,
 } from "./mongo.ts"
 import { localUri, openTunnel, type SSHRequest } from "./tunnel.ts"
@@ -99,6 +104,9 @@ async function call(method: string, params: Record<string, unknown>) {
           required(params, "database"),
           required(params, "collection"),
           typeof params.limit === "number" ? params.limit : 50,
+          optionalObject(params, "filter"),
+          optionalObject(params, "projection"),
+          optionalObject(params, "sort"),
         ),
       }
     case "documents.insert":
@@ -124,6 +132,41 @@ async function call(method: string, params: Record<string, unknown>) {
         required(params, "collection"),
         requiredValue(params, "id"),
       )
+    case "documents.replace":
+      return await replaceDocument(
+        required(params, "connection"),
+        required(params, "database"),
+        required(params, "collection"),
+        requiredValue(params, "id"),
+        objectParam(params, "document"),
+      )
+    case "aggregate.run":
+      return {
+        documents: await aggregateDocuments(
+          required(params, "connection"),
+          required(params, "database"),
+          required(params, "collection"),
+          arrayParam(params, "pipeline"),
+        ),
+      }
+    case "indexes.list":
+      return {
+        indexes: await listIndexes(
+          required(params, "connection"),
+          required(params, "database"),
+          required(params, "collection"),
+        ),
+      }
+    case "explain.find":
+      return {
+        explain: await explainFind(
+          required(params, "connection"),
+          required(params, "database"),
+          required(params, "collection"),
+          typeof params.limit === "number" ? params.limit : 50,
+          optionalObject(params, "filter"),
+        ),
+      }
     default:
       throw new Error(`methode inconnue: ${method}`)
   }
@@ -146,7 +189,7 @@ async function connectSession(params: Record<string, unknown>) {
     }
   }
   try {
-    await connect(id, uri, authFrom(params), params.readOnly === true, closeTunnel)
+    await connect(id, uri, authFrom(params), params.readOnly === true, closeTunnel, ssh !== undefined)
   } catch (error) {
     await closeTunnel?.()
     throw error
@@ -179,6 +222,12 @@ function objectParam(params: Record<string, unknown>, key: string) {
   return value
 }
 
+function arrayParam(params: Record<string, unknown>, key: string): Document[] {
+  const value = params[key]
+  if (!Array.isArray(value)) throw new Error(`${key} requis`)
+  return value as Document[]
+}
+
 function optionalObject(params: Record<string, unknown>, key: string) {
   const value = params[key]
   if (value === undefined) return undefined
@@ -208,5 +257,6 @@ function sshFrom(params: Record<string, unknown>): SSHRequest | undefined {
     mongoPort: port,
     password: typeof ssh.password === "string" && ssh.password ? ssh.password : undefined,
     passphrase: typeof ssh.passphrase === "string" && ssh.passphrase ? ssh.passphrase : undefined,
+    identityFile: typeof ssh.identityFile === "string" && ssh.identityFile ? ssh.identityFile : undefined,
   }
 }
