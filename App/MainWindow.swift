@@ -2,7 +2,6 @@ import AppKit
 
 final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let colorBar = NSView()
-    private let sessionPopup = NSPopUpButton()
     private let connectionLabel = NSTextField(labelWithString: "Aucune connexion")
     private let closeSessionButton = NSButton(title: "Déconnecter", target: nil, action: nil)
     private let connectionButton = NSButton(title: "Connexion…", target: nil, action: nil)
@@ -17,9 +16,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var activeId: String?
     private var selection: (database: String, collection: String)?
     private var findToken = 0
-    private var suppressPopup = false
+    private var databasesByConnection: [String: [String]] = [:]
     private var suppressChrome = false
-    private var popupWidth: NSLayoutConstraint?
     private let filterField = queryField("Filtre")
     private let queryBuilder = QueryBuilderView()
     private let firstPageButton = pagerButton("«")
@@ -60,13 +58,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         colorBar.wantsLayer = true
         colorBar.translatesAutoresizingMaskIntoConstraints = false
 
-        sessionPopup.target = self
-        sessionPopup.action = #selector(sessionChanged(_:))
-        sessionPopup.translatesAutoresizingMaskIntoConstraints = false
-        sessionPopup.isHidden = true
-        sessionPopup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-        connectionLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        connectionLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         connectionLabel.lineBreakMode = .byTruncatingTail
         connectionLabel.translatesAutoresizingMaskIntoConstraints = false
         connectionLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -86,6 +78,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         sheet.onConnect = { [weak self] favorite, secrets in
             self?.connect(favorite, secrets: secrets)
         }
+        sheet.onDismiss = { [weak self] in
+            self?.reloadSidebar()
+        }
         connectionSheet = sheet
 
         reloadButton.target = self
@@ -94,7 +89,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         reloadButton.isEnabled = false
         reloadButton.translatesAutoresizingMaskIntoConstraints = false
 
-        status.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        status.font = .systemFont(ofSize: 12, weight: .regular)
         status.textColor = .secondaryLabelColor
         status.lineBreakMode = .byTruncatingTail
         status.translatesAutoresizingMaskIntoConstraints = false
@@ -106,6 +101,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             self?.forgetCount()
         }
         setFilter("{}")
+        pageField.font = .systemFont(ofSize: 12, weight: .regular)
         pageField.stringValue = "1"
         pageField.alignment = .center
         pageField.target = self
@@ -115,11 +111,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         configurePager(previousPageButton, #selector(showPreviousPage(_:)), "Page précédente")
         configurePager(nextPageButton, #selector(showNextPage(_:)), "Page suivante")
         configurePager(lastPageButton, #selector(showLastPage(_:)), "Dernière page")
-        rangeLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        rangeLabel.font = .systemFont(ofSize: 12, weight: .regular)
         rangeLabel.textColor = .secondaryLabelColor
         rangeLabel.lineBreakMode = .byTruncatingTail
         rangeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        selectionLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        selectionLabel.font = .systemFont(ofSize: 12, weight: .regular)
         selectionLabel.textColor = .secondaryLabelColor
         selectionLabel.translatesAutoresizingMaskIntoConstraints = false
         selectionLabel.setContentHuggingPriority(.required, for: .horizontal)
@@ -129,6 +125,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         countButton.toolTip = "Compter les documents"
         countButton.translatesAutoresizingMaskIntoConstraints = false
         countButton.setContentHuggingPriority(.required, for: .horizontal)
+        projectionField.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        sortField.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        limitField.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         limitField.stringValue = "50"
         limitField.setContentHuggingPriority(.required, for: .horizontal)
         limitField.widthAnchor.constraint(equalToConstant: 64).isActive = true
@@ -152,10 +151,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         reloadHistory()
         reloadTabs()
 
-        let queryRow = NSStackView(views: [filterField, projectionField, sortField, limitField, executeButton, aggregateButton, historyPopup])
+        let queryRow = NSStackView(views: [filterField, executeButton, aggregateButton, historyPopup])
         queryRow.orientation = .horizontal
         queryRow.spacing = 6
         queryRow.translatesAutoresizingMaskIntoConstraints = false
+        let optionRow = NSStackView(views: [projectionField, sortField, limitField])
+        optionRow.orientation = .horizontal
+        optionRow.spacing = 6
+        optionRow.translatesAutoresizingMaskIntoConstraints = false
         let actionRow = NSStackView(views: [saveButton, deleteButton, insertButton, documentButton, explainButton, indexButton, tabPopup, newTabButton])
         actionRow.orientation = .horizontal
         actionRow.spacing = 6
@@ -169,17 +172,26 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
         let right = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 560))
         results.translatesAutoresizingMaskIntoConstraints = false
+        right.addSubview(colorBar)
         right.addSubview(queryRow)
+        right.addSubview(optionRow)
         right.addSubview(queryBuilder)
         right.addSubview(pipelineField)
         right.addSubview(actionRow)
         right.addSubview(pagerRow)
         right.addSubview(results)
         NSLayoutConstraint.activate([
-            queryRow.topAnchor.constraint(equalTo: right.topAnchor, constant: 8),
+            colorBar.topAnchor.constraint(equalTo: right.topAnchor),
+            colorBar.leadingAnchor.constraint(equalTo: right.leadingAnchor),
+            colorBar.trailingAnchor.constraint(equalTo: right.trailingAnchor),
+            colorBar.heightAnchor.constraint(equalToConstant: 3),
+            queryRow.topAnchor.constraint(equalTo: colorBar.bottomAnchor, constant: 8),
             queryRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
             queryRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
-            queryBuilder.topAnchor.constraint(equalTo: queryRow.bottomAnchor, constant: 6),
+            optionRow.topAnchor.constraint(equalTo: queryRow.bottomAnchor, constant: 4),
+            optionRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
+            optionRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
+            queryBuilder.topAnchor.constraint(equalTo: optionRow.bottomAnchor, constant: 6),
             queryBuilder.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
             queryBuilder.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
             pipelineField.topAnchor.constraint(equalTo: queryBuilder.bottomAnchor, constant: 6),
@@ -206,8 +218,6 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         split.addSubview(right)
 
         let content = NSView()
-        content.addSubview(colorBar)
-        content.addSubview(sessionPopup)
         content.addSubview(connectionLabel)
         content.addSubview(closeSessionButton)
         content.addSubview(connectionButton)
@@ -218,24 +228,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         content.addSubview(reloadButton)
         window.contentView = content
 
-        let width = sessionPopup.widthAnchor.constraint(equalToConstant: 0)
-        popupWidth = width
         NSLayoutConstraint.activate([
-            colorBar.topAnchor.constraint(equalTo: content.topAnchor),
-            colorBar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            colorBar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            colorBar.heightAnchor.constraint(equalToConstant: 5),
-            sessionPopup.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            sessionPopup.topAnchor.constraint(equalTo: colorBar.bottomAnchor, constant: 8),
-            width,
-            connectionLabel.leadingAnchor.constraint(equalTo: sessionPopup.trailingAnchor, constant: 8),
-            connectionLabel.centerYAnchor.constraint(equalTo: sessionPopup.centerYAnchor),
+            connectionLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            connectionLabel.centerYAnchor.constraint(equalTo: connectionButton.centerYAnchor),
             connectionLabel.trailingAnchor.constraint(lessThanOrEqualTo: closeSessionButton.leadingAnchor, constant: -8),
-            closeSessionButton.centerYAnchor.constraint(equalTo: sessionPopup.centerYAnchor),
+            closeSessionButton.centerYAnchor.constraint(equalTo: connectionButton.centerYAnchor),
             closeSessionButton.trailingAnchor.constraint(equalTo: connectionButton.leadingAnchor, constant: -8),
-            connectionButton.topAnchor.constraint(equalTo: colorBar.bottomAnchor, constant: 8),
+            connectionButton.topAnchor.constraint(equalTo: content.topAnchor, constant: 8),
             connectionButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            connectionButton.centerYAnchor.constraint(equalTo: sessionPopup.centerYAnchor),
             split.topAnchor.constraint(equalTo: connectionButton.bottomAnchor, constant: 8),
             split.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             split.trailingAnchor.constraint(equalTo: content.trailingAnchor),
@@ -252,12 +252,20 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             status.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -8),
         ])
 
-        sidebar.onOpenDatabase = { [weak self] name, done in
-            self?.loadCollections(database: name, done: done)
+        sidebar.onSelectConnection = { [weak self] id in
+            self?.focus(id)
         }
-        sidebar.onSelectCollection = { [weak self] database, collection in
+        sidebar.onNeedDatabases = { [weak self] id in
+            self?.ensureDatabases(id)
+        }
+        sidebar.onOpenDatabase = { [weak self] id, name, done in
+            self?.loadCollections(connection: id, database: name, done: done)
+        }
+        sidebar.onSelectCollection = { [weak self] id, database, collection in
+            self?.focus(id)
             self?.browseCollection(database: database, collection: collection)
         }
+        reloadSidebar()
         results.onOpenValue = { [weak self] row, key in
             self?.editValue(row: row, key: key)
         }
@@ -280,15 +288,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     func ready(rpc: RpcClient) {
         self.rpc = rpc
-        if let favorite = store.lastFavorite() {
-            connect(favorite, secrets: ConnectSecrets(
-                password: store.secret(favorite.id, kind: .password) ?? "",
-                passphrase: "",
-                sshPassword: store.secret(favorite.id, kind: .sshPassword) ?? ""
-            ))
-        } else {
-            showStatus("sidecar prêt", ok: true)
-        }
+        showStatus("sidecar prêt", ok: true)
     }
 
     func showStatus(_ text: String, ok: Bool, elapsed: TimeInterval? = nil) {
@@ -302,35 +302,25 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         connectionSheet?.present(on: window)
     }
 
-    @objc private func sessionChanged(_ sender: Any?) {
-        guard !suppressPopup else { return }
-        guard let id = sessionPopup.selectedItem?.representedObject as? String, id != activeId else { return }
-        activeId = id
-        findToken += 1
-        clearResults()
-        applyChrome()
-        listDatabases()
-    }
-
     @objc private func closeSession(_ sender: Any?) {
         guard let rpc, let id = activeId else { return }
         rpc.request(method: "connections.disconnect", params: ["connection": id]) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.sessions.removeAll { $0.id == id }
+                self.databasesByConnection[id] = nil
                 if self.activeId == id {
                     self.activeId = self.sessions.last?.id
                     self.findToken += 1
                     self.clearResults()
-                    self.sidebar.setDatabases([])
                 }
-                self.refreshSessions()
+                self.reloadSidebar()
                 if case .failure(let error) = result {
                     self.showStatus(error.localizedDescription, ok: false)
                     return
                 }
-                if self.activeId != nil {
-                    self.listDatabases()
+                if let activeId = self.activeId, self.databasesByConnection[activeId] == nil {
+                    self.listDatabases(activeId)
                 }
             }
         }
@@ -383,8 +373,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         activeId = favorite.id
         findToken += 1
         clearResults()
-        sidebar.setDatabases([])
-        refreshSessions()
+        databasesByConnection[favorite.id] = nil
+        reloadSidebar()
         showStatus("connexion…", ok: true)
         var params: [String: Any] = [
             "connection": favorite.id,
@@ -416,53 +406,59 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     if self.store.contains(favorite.id) {
                         try? self.store.markLast(favorite.id)
                     }
-                    guard self.activeId == requested else { return }
-                    self.findToken += 1
-                    self.listDatabases()
+                    guard self.sessions.contains(where: { $0.id == requested }) else { return }
+                    self.listDatabases(requested)
                 case .failure(let error):
                     self.sessions.removeAll { $0.id == requested }
+                    self.databasesByConnection[requested] = nil
                     if self.activeId == requested {
                         self.activeId = self.sessions.last?.id
-                        self.sidebar.setDatabases([])
+                        self.findToken += 1
+                        self.clearResults()
                     }
-                    self.refreshSessions()
+                    self.reloadSidebar()
                     self.showStatus(error.localizedDescription, ok: false)
-                    if self.activeId != nil {
-                        self.listDatabases()
+                    if let activeId = self.activeId, self.databasesByConnection[activeId] == nil {
+                        self.listDatabases(activeId)
                     }
                 }
             }
         }
     }
 
-    private func refreshSessions() {
-        suppressPopup = true
-        sessionPopup.removeAllItems()
-        if sessions.count > 1 {
-            for favorite in sessions {
-                let title = favorite.readOnly ? "\(favorite.name) · lecture seule" : favorite.name
-                let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-                if let color = favoriteColor(favorite.color) {
-                    item.attributedTitle = NSAttributedString(
-                        string: title,
-                        attributes: [.foregroundColor: color]
-                    )
-                }
-                item.representedObject = favorite.id
-                sessionPopup.menu?.addItem(item)
-            }
-            if let activeId, let item = sessionPopup.itemArray.first(where: { $0.representedObject as? String == activeId }) {
-                sessionPopup.select(item)
-            }
-            sessionPopup.isHidden = false
-            popupWidth?.constant = 220
-        } else {
-            sessionPopup.isHidden = true
-            popupWidth?.constant = 0
-        }
-        suppressPopup = false
+    private func reloadSidebar() {
+        sidebar.show(
+            folders: store.folders,
+            favorites: store.favorites,
+            openIds: Set(sessions.map(\.id)),
+            databases: databasesByConnection
+        )
         closeSessionButton.isEnabled = activeId != nil
         applyChrome()
+    }
+
+    private func focus(_ id: String) {
+        guard sessions.contains(where: { $0.id == id }) else { return }
+        guard id != activeId else {
+            applyChrome()
+            return
+        }
+        activeId = id
+        findToken += 1
+        clearResults()
+        reloadSidebar()
+        if databasesByConnection[id] == nil {
+            listDatabases(id)
+        }
+    }
+
+    private func ensureDatabases(_ id: String) {
+        guard sessions.contains(where: { $0.id == id }) else { return }
+        if databasesByConnection[id] != nil {
+            reloadSidebar()
+            return
+        }
+        listDatabases(id)
     }
 
     private func applyChrome() {
@@ -524,32 +520,36 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         showCurrentTab()
     }
 
-    private func listDatabases() {
-        guard let rpc, let id = activeId else { return }
+    private func listDatabases(_ id: String) {
+        guard let rpc, sessions.contains(where: { $0.id == id }) else { return }
         rpc.request(method: "databases.list", params: ["connection": id]) { [weak self] result in
             DispatchQueue.main.async {
-                guard let self, self.activeId == id else { return }
+                guard let self, self.sessions.contains(where: { $0.id == id }) else { return }
                 switch result {
                 case .success(let value):
                     let names = stringList(value)
-                    self.clearResults()
-                    self.sidebar.setDatabases(names)
-                    self.showStatus(countText(names.count, one: "base", many: "bases"), ok: true)
+                    self.databasesByConnection[id] = names
+                    self.reloadSidebar()
+                    if self.activeId == id {
+                        self.showStatus(countText(names.count, one: "base", many: "bases"), ok: true)
+                    }
                 case .failure(let error):
-                    self.showStatus(error.localizedDescription, ok: false)
+                    if self.activeId == id {
+                        self.showStatus(error.localizedDescription, ok: false)
+                    }
                 }
             }
         }
     }
 
-    private func loadCollections(database: String, done: @escaping ([String]?) -> Void) {
-        guard let rpc, let id = activeId else {
+    private func loadCollections(connection id: String, database: String, done: @escaping ([String]?) -> Void) {
+        guard let rpc, sessions.contains(where: { $0.id == id }) else {
             done(nil)
             return
         }
         rpc.request(method: "collections.list", params: ["connection": id, "database": database]) { [weak self] result in
             DispatchQueue.main.async {
-                guard let self, self.activeId == id else {
+                guard let self, self.sessions.contains(where: { $0.id == id }) else {
                     done(nil)
                     return
                 }
@@ -557,7 +557,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 case .success(let value):
                     done(stringList(value))
                 case .failure(let error):
-                    self.showStatus(error.localizedDescription, ok: false)
+                    if self.activeId == id {
+                        self.showStatus(error.localizedDescription, ok: false)
+                    }
                     done(nil)
                 }
             }
@@ -674,17 +676,26 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
-    @objc private func editDocument(_ sender: Any?) {
+    @objc func editDocument(_ sender: Any?) {
         guard let window, let document = results.selectedDocument(), let id = document["_id"] else {
             showStatus("aucune ligne", ok: false)
             return
         }
-        jsonSheet.show(on: window, title: "Document", body: prettyJSON(document), commitTitle: "Remplacer") { [weak self] text in
-            guard let self else { return }
-            guard let replacement = parseJSONObject(text) else {
-                self.showStatus("document JSON invalide", ok: false)
-                return
+        jsonSheet.show(
+            on: window,
+            title: "Document",
+            body: prettyJSON(document),
+            commitTitle: "Mettre à jour",
+            windowed: true,
+            accepts: { [weak self] text in
+                guard parseJSONObject(text) != nil else {
+                    self?.showStatus("document JSON invalide", ok: false)
+                    return false
+                }
+                return true
             }
+        ) { [weak self] text in
+            guard let self, let replacement = parseJSONObject(text) else { return }
             DispatchQueue.main.async {
                 self.confirmReplace(id: id, replacement: replacement)
             }
