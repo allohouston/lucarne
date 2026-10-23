@@ -5,7 +5,15 @@ struct RpcFailure: LocalizedError {
     var errorDescription: String? { message }
 }
 
-final class RpcClient {
+protocol Engine: AnyObject {
+    func request(
+        method: String,
+        params: [String: Any]?,
+        completion: @escaping (Result<Any, Error>) -> Void
+    )
+}
+
+final class RpcClient: Engine {
     private let stdin: FileHandle
     private let stdout: FileHandle
     private let queue = DispatchQueue(label: "mongoexplorer.rpc")

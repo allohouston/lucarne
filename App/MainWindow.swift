@@ -11,7 +11,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let sidebar = SidebarView()
     private let results = ResultsTable()
     private let status = NSTextField(labelWithString: "connexion au sidecar…")
-    private var rpc: RpcClient?
+    private var rpc: Engine?
     private var sessions: [Favorite] = []
     private var activeId: String?
     private var selection: (database: String, collection: String)?
@@ -313,7 +313,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func ready(rpc: RpcClient) {
+    func ready(rpc: Engine) {
         self.rpc = rpc
         showStatus("sidecar prêt", ok: true)
     }
