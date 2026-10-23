@@ -491,6 +491,7 @@ final class QueryBuilderView: NSView {
             remove.identifier = NSUserInterfaceItemIdentifier(match.key)
             remove.isBordered = false
             remove.font = .systemFont(ofSize: 12, weight: .medium)
+            remove.setAccessibilityLabel("Retirer le filtre \(match.key)")
             let chip = NSStackView(views: [label, remove])
             chip.orientation = .horizontal
             chip.spacing = 2

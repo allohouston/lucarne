@@ -1217,6 +1217,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         button.target = self
         button.action = action
         button.toolTip = tip
+        button.setAccessibilityLabel(tip)
     }
 
     private func toolButton(_ title: String, _ action: Selector) -> NSButton {
@@ -1363,6 +1364,7 @@ final class CollectionTabBar: NSView {
             close.isBordered = false
             close.font = .systemFont(ofSize: 12, weight: .medium)
             close.contentTintColor = .tertiaryLabelColor
+            close.setAccessibilityLabel("Fermer l’onglet \(title)")
             close.isHidden = titles.count < 2
             let chip = NSStackView(views: [name, close])
             chip.orientation = .horizontal
@@ -1379,6 +1381,7 @@ final class CollectionTabBar: NSView {
         let add = NSButton(title: "+", target: self, action: #selector(newTab(_:)))
         add.isBordered = false
         add.font = .systemFont(ofSize: 14, weight: .medium)
+        add.setAccessibilityLabel("Nouvel onglet")
         stack.addArrangedSubview(add)
     }
 

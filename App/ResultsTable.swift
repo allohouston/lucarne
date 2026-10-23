@@ -149,6 +149,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         cell.field.isSelectable = true
         cell.field.identifier = NSUserInterfaceItemIdentifier(editKey)
         cell.icon.image = valueSymbol(value).flatMap { typeIcon($0, pointSize: 10) }
+        let spoken = cell.field.stringValue
+        cell.setAccessibilityElement(true)
+        cell.setAccessibilityRole(.cell)
+        cell.setAccessibilityLabel("\(key), \(spoken)")
+        cell.field.setAccessibilityLabel("\(key), \(spoken)")
         return cell
     }
 
@@ -212,6 +217,7 @@ private final class ResultCell: NSTableCellView {
         addSubview(icon)
         addSubview(field)
         textField = field
+        icon.setAccessibilityElement(false)
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),

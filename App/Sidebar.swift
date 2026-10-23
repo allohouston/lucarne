@@ -178,7 +178,24 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
             cell.icon.contentTintColor = .tertiaryLabelColor
             cell.dot.isHidden = true
         }
+        cell.setAccessibilityElement(true)
+        cell.setAccessibilityRole(.row)
+        cell.setAccessibilityLabel(sideAccessibilityLabel(node))
         return cell
+    }
+
+    private func sideAccessibilityLabel(_ node: SideNode) -> String {
+        switch node.kind {
+        case .folder:
+            return "Dossier, \(node.name)"
+        case .connection:
+            let state = openIds.contains(node.id) ? "ouverte" : "fermée"
+            return "Connexion \(node.name), \(state)"
+        case .database:
+            return "Base de données, \(node.name)"
+        case .collection:
+            return "Collection, \(node.name)"
+        }
     }
 
     func outlineViewItemWillExpand(_ notification: Notification) {
@@ -335,6 +352,9 @@ private final class TreeCell: NSTableCellView {
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         textField = label
+        icon.setAccessibilityElement(false)
+        dot.setAccessibilityElement(false)
+        label.setAccessibilityElement(false)
         NSLayoutConstraint.activate([
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
