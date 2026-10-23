@@ -9,10 +9,25 @@ final class ConnectionTests: XCTestCase {
 
     func testHandlesConnectionMethods() {
         let engine = SwiftEngine()
-        for method in ["ping", "connections.connect", "connections.disconnect", "databases.list", "collections.list"] {
+        for method in [
+            "ping", "connections.connect", "connections.disconnect", "databases.list", "collections.list",
+            "documents.find", "documents.count",
+        ] {
             XCTAssertTrue(engine.handles(method), method)
         }
-        XCTAssertFalse(engine.handles("documents.find"))
+        XCTAssertFalse(engine.handles("documents.insert"))
+    }
+
+    func testFindCountMissingParams() async {
+        let engine = SwiftEngine()
+        for method in ["documents.find", "documents.count"] {
+            await assertFailure(engine, method, [:], "connection manquant")
+            await assertFailure(engine, method, ["connection": "a"], "database manquant")
+            await assertFailure(engine, method, ["connection": "a", "database": "d"], "collection manquant")
+            await assertFailure(
+                engine, method, ["connection": "a", "database": "d", "collection": "c"], "aucune connexion"
+            )
+        }
     }
 
     func testConnectMissingParams() async {
@@ -75,6 +90,59 @@ final class ConnectionTests: XCTestCase {
         let closed = try await call(engine, "connections.disconnect", ["connection": "a"])
         XCTAssertEqual((closed as? [String: Any])?["ok"] as? Bool, true)
         await assertFailure(engine, "databases.list", ["connection": "a"], "aucune connexion")
+    }
+
+    func testFindAndCount() async throws {
+        let uri = try testURI()
+        let engine = SwiftEngine()
+        _ = try await call(engine, "connections.connect", ["connection": "a", "uri": uri])
+        let name = "mongoexplorer_test_\(UUID().uuidString.prefix(8))"
+        let cluster = try await MongoCluster(connectingTo: ConnectionSettings(uri))
+        func find(_ extra: [String: Any]) async throws -> [[String: Any]] {
+            var params: [String: Any] = ["connection": "a", "database": name, "collection": "c"]
+            params.merge(extra) { $1 }
+            let result = try await call(engine, "documents.find", params) as? [String: Any]
+            return result?["documents"] as? [[String: Any]] ?? []
+        }
+        do {
+            for index in 0 ..< 60 { try await cluster[name]["c"].insert(["n": index, "even": index % 2 == 0]) }
+
+            // Default limit is 50, a limit above 200 is capped, a limit below 1 falls back to 50.
+            let page = try await find([:])
+            XCTAssertEqual(page.count, 50)
+            let capped = try await find(["limit": 500])
+            XCTAssertEqual(capped.count, 60)
+            let fallback = try await find(["limit": 0])
+            XCTAssertEqual(fallback.count, 50)
+
+            let sorted = try await find(["sort": ["n": -1], "skip": 5, "limit": 3, "projection": ["n": 1, "_id": 0]])
+            XCTAssertEqual(sorted.map { $0["n"] as? Int }, [54, 53, 52])
+            XCTAssertEqual(Set(sorted[0].keys), ["n"])
+
+            let evens = try await find(["filter": ["even": true], "limit": 100])
+            XCTAssertEqual(evens.count, 30)
+            let byID = try await find(["filter": ["_id": evens[0]["_id"] as Any]])
+            XCTAssertEqual(byID.count, 1)
+
+            let total = try await call(engine, "documents.count", ["connection": "a", "database": name, "collection": "c"])
+            XCTAssertEqual((total as? [String: Any])?["count"] as? Int, 60)
+            let counted = try await call(
+                engine, "documents.count",
+                ["connection": "a", "database": name, "collection": "c", "filter": ["even": true]]
+            )
+            XCTAssertEqual((counted as? [String: Any])?["count"] as? Int, 30)
+
+            await assertFailure(
+                engine, "documents.find",
+                ["connection": "a", "database": name, "collection": "c", "filter": "x"], "filter illisible"
+            )
+            try await cluster[name].drop()
+        } catch {
+            try? await cluster[name].drop()
+            await cluster.disconnect()
+            throw error
+        }
+        await cluster.disconnect()
     }
 
     func testConnectFailsOnUnreachableHost() async throws {

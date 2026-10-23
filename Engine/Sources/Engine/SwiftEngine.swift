@@ -10,7 +10,8 @@ public final class SwiftEngine {
 
     public func handles(_ method: String) -> Bool {
         switch method {
-        case "ping", "connections.connect", "connections.disconnect", "databases.list", "collections.list":
+        case "ping", "connections.connect", "connections.disconnect", "databases.list", "collections.list",
+            "documents.find", "documents.count":
             return true
         default:
             return false
@@ -48,6 +49,34 @@ public final class SwiftEngine {
                 let database = try Self.required(params, "database")
                 let cluster = try self.cluster(id)
                 return try await cluster[database].listCollections().map(\.name).sorted()
+            }
+        case "documents.find":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let cluster = try self.cluster(id)
+                var query = cluster[database][collection].find(try Self.optionalDocument(params, "filter"))
+                if params["projection"] != nil {
+                    query = query.project(try Self.optionalDocument(params, "projection"))
+                }
+                if params["sort"] != nil {
+                    query = query.sort(try Self.optionalDocument(params, "sort"))
+                }
+                let documents = try await query
+                    .skip(Self.clampSkip(Self.number(params["skip"]) ?? 0))
+                    .limit(Self.clampLimit(Self.number(params["limit"]) ?? Double(Self.pageLimit)))
+                    .drain()
+                return ["documents": documents.map(EJSON.object(from:))]
+            }
+        case "documents.count":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let cluster = try self.cluster(id)
+                let filter = try Self.optionalDocument(params, "filter")
+                return ["count": try await cluster[database][collection].count(filter)]
             }
         default:
             completion(.failure(SwiftEngineError.unknownMethod(method)))
@@ -114,6 +143,33 @@ public final class SwiftEngine {
             throw SwiftEngineError.failure("\(key) manquant")
         }
         return value
+    }
+
+    private static let pageLimit = 50
+    private static let maxLimit = 200
+
+    private static func optionalDocument(_ params: [String: Any], _ key: String) throws -> Document {
+        guard let value = params[key] else { return Document() }
+        guard let object = value as? [String: Any] else {
+            throw SwiftEngineError.failure("\(key) illisible")
+        }
+        return try EJSON.document(from: object)
+    }
+
+    private static func number(_ value: Any?) -> Double? {
+        // Like JSON `typeof === "number"`: booleans are not numbers.
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return number.doubleValue
+    }
+
+    private static func clampSkip(_ skip: Double) -> Int {
+        guard skip.isFinite, skip >= 1 else { return 0 }
+        return Int(min(skip.rounded(.down), 10_000_000))
+    }
+
+    private static func clampLimit(_ limit: Double) -> Int {
+        guard limit.isFinite, limit >= 1 else { return pageLimit }
+        return Int(min(limit.rounded(.down), Double(maxLimit)))
     }
 
     private static func message(for error: Error) -> String {

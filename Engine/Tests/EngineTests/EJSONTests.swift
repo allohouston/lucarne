@@ -1,4 +1,6 @@
 import BSON
+import MongoClient
+import MongoKitten
 import XCTest
 @testable import Engine
 
@@ -125,20 +127,23 @@ final class EJSONTests: XCTestCase {
         )
     }
 
-    func testSkip() throws {
-        try XCTSkipIf(true, "needs the direct Mongo connection (P1-05)")
-        try XCTSkipIf(
-            ProcessInfo.processInfo.environment["MONGO_TEST_URI"] == nil,
-            "MONGO_TEST_URI not set"
-        )
+    func testSkip() async throws {
+        try await withSeededCollection { engine, database in
+            let result = try await self.call(engine, "documents.find", [
+                "connection": "t", "database": database, "collection": "types",
+                "limit": 1, "sort": ["name": 1], "skip": 1,
+            ]) as? [String: Any]
+            XCTAssertEqual((result?["documents"] as? [Any])?.count, 1)
+        }
     }
 
-    func testCount() throws {
-        try XCTSkipIf(true, "needs the direct Mongo connection (P1-05)")
-        try XCTSkipIf(
-            ProcessInfo.processInfo.environment["MONGO_TEST_URI"] == nil,
-            "MONGO_TEST_URI not set"
-        )
+    func testCount() async throws {
+        try await withSeededCollection { engine, database in
+            let result = try await self.call(engine, "documents.count", [
+                "connection": "t", "database": database, "collection": "types", "filter": [:] as [String: Any],
+            ]) as? [String: Any]
+            XCTAssertEqual(result?["count"] as? Int, 3)
+        }
     }
 
     func testReadonly() throws {
@@ -147,6 +152,40 @@ final class EJSONTests: XCTestCase {
             ProcessInfo.processInfo.environment["MONGO_TEST_URI"] == nil,
             "MONGO_TEST_URI not set"
         )
+    }
+
+    // MARK: - Live helpers
+
+    /// Connects an engine as "t", seeds `types` with three documents, runs `body`, then drops the database.
+    private func withSeededCollection(_ body: (SwiftEngine, String) async throws -> Void) async throws {
+        guard let uri = ProcessInfo.processInfo.environment["MONGO_TEST_URI"] else {
+            throw XCTSkip("MONGO_TEST_URI not set")
+        }
+        let database = "mongoexplorer_test_\(UUID().uuidString.prefix(8))"
+        let cluster = try await MongoCluster(connectingTo: ConnectionSettings(uri))
+        let engine = SwiftEngine()
+        do {
+            _ = try await call(engine, "connections.connect", ["connection": "t", "uri": uri])
+            let types = cluster[database]["types"]
+            try await types.insert(typesFixtureDocument(name: "apres"))
+            try await types.insert(["name": "page-a"])
+            try await types.insert(["name": "page-b"])
+            try await body(engine, database)
+        } catch {
+            try? await cluster[database].drop()
+            await cluster.disconnect()
+            _ = try? await call(engine, "connections.disconnect", ["connection": "t"])
+            throw error
+        }
+        try await cluster[database].drop()
+        await cluster.disconnect()
+        _ = try await call(engine, "connections.disconnect", ["connection": "t"])
+    }
+
+    private func call(_ engine: SwiftEngine, _ method: String, _ params: [String: Any]) async throws -> Any {
+        try await withCheckedThrowingContinuation { continuation in
+            engine.request(method: method, params: params) { continuation.resume(with: $0) }
+        }
     }
 
     // MARK: - Fixtures
