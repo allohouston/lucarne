@@ -16,6 +16,7 @@ struct ResultTab {
 
 struct SavedQuery: Codable, Equatable {
     var kind: String
+    var connection: String
     var database: String
     var collection: String
     var filter: String
@@ -23,6 +24,49 @@ struct SavedQuery: Codable, Equatable {
     var sort: String
     var limit: String
     var pipeline: String
+    var name: String?
+
+    enum CodingKeys: String, CodingKey {
+        case kind, connection, database, collection, filter, projection, sort, limit, pipeline, name
+    }
+
+    init(
+        kind: String,
+        connection: String = "",
+        database: String,
+        collection: String,
+        filter: String,
+        projection: String,
+        sort: String,
+        limit: String,
+        pipeline: String,
+        name: String? = nil
+    ) {
+        self.kind = kind
+        self.connection = connection
+        self.database = database
+        self.collection = collection
+        self.filter = filter
+        self.projection = projection
+        self.sort = sort
+        self.limit = limit
+        self.pipeline = pipeline
+        self.name = name
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try container.decode(String.self, forKey: .kind)
+        connection = try container.decodeIfPresent(String.self, forKey: .connection) ?? ""
+        database = try container.decode(String.self, forKey: .database)
+        collection = try container.decode(String.self, forKey: .collection)
+        filter = try container.decode(String.self, forKey: .filter)
+        projection = try container.decode(String.self, forKey: .projection)
+        sort = try container.decode(String.self, forKey: .sort)
+        limit = try container.decode(String.self, forKey: .limit)
+        pipeline = try container.decode(String.self, forKey: .pipeline)
+        name = try container.decodeIfPresent(String.self, forKey: .name)
+    }
 }
 
 final class QueryLog {
@@ -42,8 +86,36 @@ final class QueryLog {
     }
 
     func remember(_ query: SavedQuery) {
-        items.removeAll { $0 == query }
-        items.insert(query, at: 0)
+        var entry = query
+        entry.name = nil
+        items.removeAll { $0 == entry }
+        items.insert(entry, at: 0)
+        persist()
+    }
+
+    func saveNamed(_ query: SavedQuery, name: String) {
+        var entry = query
+        entry.name = name
+        items.removeAll {
+            $0.name == name
+                && $0.connection == entry.connection
+                && $0.database == entry.database
+                && $0.collection == entry.collection
+        }
+        items.removeAll { $0 == entry }
+        items.insert(entry, at: 0)
+        persist()
+    }
+
+    func scoped(connection: String, database: String, collection: String) -> [SavedQuery] {
+        items.filter { query in
+            (query.connection.isEmpty || query.connection == connection)
+                && query.database == database
+                && query.collection == collection
+        }
+    }
+
+    private func persist() {
         if items.count > 100 { items = Array(items.prefix(100)) }
         guard let data = try? JSONEncoder().encode(items) else { return }
         try? data.write(to: url, options: .atomic)

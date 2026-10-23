@@ -38,6 +38,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let historyPopup = NSPopUpButton()
     private let tabBar = CollectionTabBar()
     private let queryLog = QueryLog()
+    private var historyMenuQueries: [SavedQuery] = []
     private let jsonSheet = JsonSheetController()
     private var tabs = [ResultTab()]
     private var tabIndex = 0
@@ -146,6 +147,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
         let executeButton = toolButton("Exécuter", #selector(executeQuery(_:)))
         let aggregateButton = toolButton("Agréger", #selector(runAggregate(_:)))
+        let saveQueryButton = toolButton("Enregistrer sous…", #selector(saveQueryAs(_:)))
         let saveButton = toolButton("Enregistrer", #selector(saveRow(_:)))
         let deleteButton = toolButton("Supprimer", #selector(deleteRow(_:)))
         let insertButton = toolButton("Insérer", #selector(insertDocument(_:)))
@@ -168,7 +170,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
         reloadTabs()
 
-        let queryRow = NSStackView(views: [filterField, executeButton, aggregateButton, historyPopup])
+        let queryRow = NSStackView(views: [filterField, executeButton, aggregateButton, saveQueryButton, historyPopup])
         queryRow.orientation = .horizontal
         queryRow.spacing = 6
         queryRow.translatesAutoresizingMaskIntoConstraints = false
@@ -693,6 +695,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         let token = findToken
         selection = (database, collection)
         reloadButton.isEnabled = true
+        reloadHistory()
         let started = Date()
         showStatus("lecture…", ok: true)
         rpc.request(method: method, params: params) { [weak self] result in
@@ -882,6 +885,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private func remember(kind: String, database: String, collection: String) {
         queryLog.remember(SavedQuery(
             kind: kind,
+            connection: activeId ?? "",
             database: database,
             collection: collection,
             filter: filterField.stringValue,
@@ -891,6 +895,45 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             pipeline: pipelineField.stringValue
         ))
         reloadHistory()
+    }
+
+    @objc private func saveQueryAs(_ sender: Any?) {
+        guard let connection = activeId, let selection else {
+            showStatus("aucune collection", ok: false)
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Enregistrer la requête"
+        alert.informativeText = "\(selection.database).\(selection.collection)"
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.placeholderString = "Nom"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Enregistrer")
+        alert.addButton(withTitle: "Annuler")
+        guard let window else { return }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self else { return }
+            let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return }
+            let pipeline = self.pipelineField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let kind = pipeline.isEmpty ? "find" : "aggregate"
+            self.queryLog.saveNamed(
+                SavedQuery(
+                    kind: kind,
+                    connection: connection,
+                    database: selection.database,
+                    collection: selection.collection,
+                    filter: self.filterField.stringValue,
+                    projection: self.projectionField.stringValue,
+                    sort: self.sortField.stringValue,
+                    limit: self.limitField.stringValue,
+                    pipeline: self.pipelineField.stringValue
+                ),
+                name: name
+            )
+            self.reloadHistory()
+            self.showStatus("requête « \(name) » enregistrée", ok: true)
+        }
     }
 
     private func clearResults() {
@@ -908,6 +951,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         selectionLabel.stringValue = ""
         updatePager(shown: 0, paging: false)
         reloadTabs()
+        reloadHistory()
     }
 
     private func storeFields() {
@@ -964,13 +1008,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         results.show(documents: tab.documents)
         updatePager(shown: tab.documents.count, paging: tab.database != nil)
         reloadTabs()
+        reloadHistory()
     }
 
     @objc private func historyChosen(_ sender: Any?) {
         guard !suppressChrome else { return }
         let index = historyPopup.indexOfSelectedItem - 1
-        guard queryLog.items.indices.contains(index) else { return }
-        let query = queryLog.items[index]
+        guard historyMenuQueries.indices.contains(index) else { return }
+        let query = historyMenuQueries[index]
         setFilter(query.filter)
         projectionField.stringValue = query.projection
         sortField.stringValue = query.sort
@@ -989,9 +1034,24 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         suppressChrome = true
         historyPopup.removeAllItems()
         historyPopup.addItem(withTitle: "Récents")
-        for query in queryLog.items {
-            let detail = query.kind == "aggregate" ? query.pipeline : query.filter
-            historyPopup.addItem(withTitle: String("\(query.collection) \(detail)".prefix(80)))
+        historyMenuQueries = []
+        if let connection = activeId, let selection {
+            let scoped = queryLog.scoped(
+                connection: connection,
+                database: selection.database,
+                collection: selection.collection
+            )
+            let named = scoped.filter { !($0.name?.isEmpty ?? true) }
+            let recent = scoped.filter { $0.name?.isEmpty ?? true }
+            for query in named {
+                historyMenuQueries.append(query)
+                historyPopup.addItem(withTitle: query.name ?? "")
+            }
+            for query in recent {
+                historyMenuQueries.append(query)
+                let detail = query.kind == "aggregate" ? query.pipeline : query.filter
+                historyPopup.addItem(withTitle: String(detail.prefix(80)))
+            }
         }
         suppressChrome = false
     }
