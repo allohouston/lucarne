@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# Local release script: archive, Developer ID export, notarization, DMG.
+# Reads its settings from the environment. No secret is stored in the repository.
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/release.sh [--appstore] [--help]
+
+Builds a Release archive of the app and produces a notarized, stapled .dmg
+(Developer ID distribution). All outputs go to build/release/.
+
+Environment variables:
+  TEAM_ID         Apple Developer team ID (required, e.g. ABCDE12345).
+  NOTARY_PROFILE  Keychain profile created with `xcrun notarytool store-credentials`
+                  (required unless --appstore is used).
+  SCHEME          Xcode scheme to archive (default: MongoExplorer).
+  APP_NAME        Name of the .app and .dmg, without extension
+                  (default: read from the archive).
+
+Default flow (Developer ID):
+  1. xcodebuild archive (Release)
+  2. export with method developer-id
+  3. notarytool submit --wait, then stapler staple on the .app
+  4. hdiutil create the .dmg, sign it, notarize it and staple it
+
+Options:
+  --appstore  App Store Connect flow instead of Developer ID: archive, then
+              `xcodebuild -exportArchive` with method app-store-connect and
+              destination upload, which sends the build to App Store Connect
+              (TestFlight). Uses the Apple account signed in to Xcode. No
+              notarization and no .dmg. NOTARY_PROFILE is not needed.
+  --help      Show this help.
+
+One-time setup of the notarization profile (prompts for the credentials,
+stores them in the login keychain):
+  xcrun notarytool store-credentials "<profile-name>" \
+      --apple-id "<apple-id>" --team-id "<TEAM_ID>"
+
+Example:
+  TEAM_ID=ABCDE12345 NOTARY_PROFILE=my-notary scripts/release.sh
+  TEAM_ID=ABCDE12345 scripts/release.sh --appstore
+EOF
+}
+
+die() {
+  echo "error: $*" >&2
+  exit 1
+}
+
+log() {
+  echo "==> $*"
+}
+
+APPSTORE=0
+for arg in "$@"; do
+  case "$arg" in
+    --appstore) APPSTORE=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; die "unknown argument: $arg" ;;
+  esac
+done
+
+# --- Preflight: stop early with a clear message --------------------------------
+
+if [ -z "${TEAM_ID:-}" ]; then
+  die "TEAM_ID is not set.
+Set it to your Apple Developer team ID (Apple Developer account > Membership), e.g.:
+  TEAM_ID=ABCDE12345 NOTARY_PROFILE=<profile> scripts/release.sh"
+fi
+
+SCHEME="${SCHEME:-MongoExplorer}"
+APP_NAME="${APP_NAME:-}"
+
+command -v xcodebuild >/dev/null 2>&1 || die "xcodebuild not found. Install Xcode and run: xcode-select --switch /Applications/Xcode.app"
+
+if [ "$APPSTORE" -eq 0 ]; then
+  if [ -z "${NOTARY_PROFILE:-}" ]; then
+    die "NOTARY_PROFILE is not set.
+Create a notarytool keychain profile once with:
+  xcrun notarytool store-credentials \"<profile-name>\" --apple-id \"<apple-id>\" --team-id \"$TEAM_ID\"
+then run: NOTARY_PROFILE=<profile-name> TEAM_ID=$TEAM_ID scripts/release.sh"
+  fi
+  if ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
+    die "notarytool profile \"$NOTARY_PROFILE\" is missing or invalid.
+Create it with:
+  xcrun notarytool store-credentials \"$NOTARY_PROFILE\" --apple-id \"<apple-id>\" --team-id \"$TEAM_ID\"
+(it prompts for an app-specific password, generated at appleid.apple.com)"
+  fi
+fi
+
+# --- Paths -----------------------------------------------------------------------
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+PROJECT="App/MongoExplorer.xcodeproj"
+OUT="$ROOT/build/release"
+ARCHIVE="$OUT/$SCHEME.xcarchive"
+EXPORT_DIR="$OUT/export"
+
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/release.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+
+mkdir -p "$OUT"
+rm -rf "$ARCHIVE" "$EXPORT_DIR"
+
+# --- Helpers -----------------------------------------------------------------------
+
+# write_export_options <method> <destination>
+write_export_options() {
+  cat > "$TMP/ExportOptions.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>method</key>
+  <string>$1</string>
+  <key>destination</key>
+  <string>$2</string>
+  <key>teamID</key>
+  <string>$TEAM_ID</string>
+  <key>signingStyle</key>
+  <string>automatic</string>
+</dict>
+</plist>
+EOF
+}
+
+# notarize <file>: submit, wait, fail unless Accepted.
+notarize() {
+  local file="$1" result="$TMP/notary.txt" id
+  log "Notarizing $(basename "$file") (this can take several minutes)"
+  xcrun notarytool submit "$file" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1 | tee "$result"
+  if ! grep -q "status: Accepted" "$result"; then
+    id="$(awk '/^ *id:/ { print $2; exit }' "$result")"
+    die "notarization of $(basename "$file") was not accepted.
+Inspect the log with: xcrun notarytool log ${id:-<submission-id>} --keychain-profile \"$NOTARY_PROFILE\""
+  fi
+}
+
+# staple <path>: attach the notarization ticket and check it.
+staple() {
+  log "Stapling $(basename "$1")"
+  xcrun stapler staple "$1"
+  xcrun stapler validate "$1"
+}
+
+# --- Archive -----------------------------------------------------------------------
+
+log "Archiving scheme $SCHEME (Release)"
+xcodebuild archive \
+  -project "$PROJECT" \
+  -scheme "$SCHEME" \
+  -configuration Release \
+  -destination "generic/platform=macOS" \
+  -archivePath "$ARCHIVE" \
+  DEVELOPMENT_TEAM="$TEAM_ID"
+
+# --- App Store Connect -------------------------------------------------------------
+
+if [ "$APPSTORE" -eq 1 ]; then
+  write_export_options "app-store-connect" "upload"
+  log "Exporting and uploading to App Store Connect"
+  xcodebuild -exportArchive \
+    -archivePath "$ARCHIVE" \
+    -exportOptionsPlist "$TMP/ExportOptions.plist" \
+    -exportPath "$EXPORT_DIR"
+  log "Upload sent. Check the build in App Store Connect > TestFlight."
+  exit 0
+fi
+
+# --- Developer ID export -------------------------------------------------------------
+
+write_export_options "developer-id" "export"
+log "Exporting with Developer ID"
+xcodebuild -exportArchive \
+  -archivePath "$ARCHIVE" \
+  -exportOptionsPlist "$TMP/ExportOptions.plist" \
+  -exportPath "$EXPORT_DIR"
+
+if [ -z "$APP_NAME" ]; then
+  APP_PATH="$(find "$EXPORT_DIR" -maxdepth 1 -name '*.app' | head -n 1)"
+  [ -n "$APP_PATH" ] || die "no .app found in $EXPORT_DIR"
+  APP_NAME="$(basename "$APP_PATH" .app)"
+else
+  APP_PATH="$EXPORT_DIR/$APP_NAME.app"
+  [ -d "$APP_PATH" ] || die "$APP_PATH not found. Check APP_NAME (the .app in $EXPORT_DIR is named differently)."
+fi
+
+# --- Notarize the app ----------------------------------------------------------------
+
+ditto -c -k --keepParent "$APP_PATH" "$TMP/$APP_NAME.zip"
+notarize "$TMP/$APP_NAME.zip"
+# The zip is only the upload container: the ticket is stapled to the .app itself.
+staple "$APP_PATH"
+spctl --assess --type execute --verbose "$APP_PATH"
+
+# --- DMG -----------------------------------------------------------------------------
+
+DMG="$OUT/$APP_NAME.dmg"
+rm -f "$DMG"
+STAGE="$TMP/dmg"
+mkdir -p "$STAGE"
+ditto "$APP_PATH" "$STAGE/$APP_NAME.app"
+ln -s /Applications "$STAGE/Applications"
+
+log "Creating $DMG"
+hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+
+IDENTITY="$(security find-identity -v -p codesigning | awk -v team="($TEAM_ID)" '/Developer ID Application/ && index($0, team) { print $2; exit }')"
+[ -n "$IDENTITY" ] || die "no \"Developer ID Application\" certificate for team $TEAM_ID in the keychain, cannot sign the .dmg."
+codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+
+notarize "$DMG"
+staple "$DMG"
+
+log "Done: $DMG"
