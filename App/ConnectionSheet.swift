@@ -569,6 +569,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private func button(_ title: String, _ action: Selector) -> NSButton {
         let button = NSButton(title: title, target: self, action: action)
         button.bezelStyle = .rounded
+        button.font = .systemFont(ofSize: 12, weight: .regular)
         return button
     }
 }

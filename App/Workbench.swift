@@ -50,11 +50,13 @@ final class QueryLog {
     }
 }
 
-final class JsonSheetController: NSObject {
+final class JsonSheetController: NSObject, NSTextViewDelegate {
     private var panel: NSPanel?
     private var textView: NSTextView?
     private var onCommit: ((String) -> Void)?
-    private var accepts: ((String) -> Bool)?
+    private var accepts: ((String) -> String?)?
+    private var errorLabel: NSTextField?
+    private var coloring = false
 
     func show(
         on window: NSWindow,
@@ -62,24 +64,29 @@ final class JsonSheetController: NSObject {
         body: String,
         commitTitle: String?,
         windowed: Bool = false,
-        accepts: ((String) -> Bool)? = nil,
+        accepts: ((String) -> String?)? = nil,
         onCommit: ((String) -> Void)?
     ) {
         self.onCommit = onCommit
         self.accepts = accepts
-        let view = NSTextView()
-        view.string = body
-        view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        view.isRichText = false
+        let size = windowed ? NSSize(width: 760, height: 560) : NSSize(width: 640, height: 480)
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: size.width - 24, height: size.height - 60))
+        view.font = jsonFont
+        view.isRichText = true
         view.isEditable = commitTitle != nil
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
         view.isVerticallyResizable = true
         view.isHorizontallyResizable = false
+        view.autoresizingMask = [.width]
+        view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         view.textContainer?.widthTracksTextView = true
+        view.textContainer?.containerSize = NSSize(width: size.width - 24, height: CGFloat.greatestFiniteMagnitude)
+        view.delegate = self
+        view.string = body
         textView = view
+        highlightJSON(view)
 
-        let size = windowed ? NSSize(width: 760, height: 560) : NSSize(width: 640, height: 480)
         let scroll = NSScrollView(frame: NSRect(x: 12, y: 48, width: size.width - 24, height: size.height - 60))
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
@@ -100,6 +107,14 @@ final class JsonSheetController: NSObject {
         cancel.frame = NSRect(x: size.width - 100, y: 12, width: 88, height: 28)
         cancel.autoresizingMask = [.minXMargin]
         panel.contentView?.addSubview(cancel)
+        let error = NSTextField(labelWithString: "")
+        error.textColor = .systemRed
+        error.font = .systemFont(ofSize: 12, weight: .regular)
+        error.lineBreakMode = .byTruncatingTail
+        error.frame = NSRect(x: 12, y: 16, width: max(120, size.width - 270), height: 18)
+        error.autoresizingMask = [.width]
+        panel.contentView?.addSubview(error)
+        errorLabel = error
         if let commitTitle {
             let commit = NSButton(title: commitTitle, target: self, action: #selector(commit(_:)))
             commit.keyEquivalent = "\r"
@@ -119,9 +134,20 @@ final class JsonSheetController: NSObject {
         }
     }
 
+    func textDidChange(_ notification: Notification) {
+        guard !coloring, let view = notification.object as? NSTextView else { return }
+        coloring = true
+        highlightJSON(view)
+        coloring = false
+        showIssue(accepts?(view.string))
+    }
+
     @objc private func commit(_ sender: Any?) {
         let text = textView?.string ?? ""
-        if let accepts, !accepts(text) { return }
+        if let message = accepts?(text) {
+            showIssue(message)
+            return
+        }
         let callback = onCommit
         close()
         callback?(text)
@@ -133,11 +159,117 @@ final class JsonSheetController: NSObject {
 
     private func close() {
         guard let panel else { return }
-        panel.sheetParent?.endSheet(panel)
+        if let parent = panel.sheetParent {
+            parent.endSheet(panel)
+        } else {
+            panel.close()
+        }
         self.panel = nil
+        errorLabel = nil
         onCommit = nil
         accepts = nil
     }
+
+    private func showIssue(_ message: String?) {
+        errorLabel?.stringValue = message ?? ""
+        errorLabel?.isHidden = message == nil
+    }
+}
+
+private let jsonFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+
+private let jsonStringColor = NSColor(name: nil, dynamicProvider: { appearance in
+    if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+        return NSColor(srgbRed: 0.62, green: 0.72, blue: 0.60, alpha: 1)
+    }
+    return NSColor(srgbRed: 0.09, green: 0.34, blue: 0.20, alpha: 1)
+})
+
+private func highlightJSON(_ view: NSTextView) {
+    guard let storage = view.textStorage else { return }
+    let text = storage.string as NSString
+    let full = NSRange(location: 0, length: text.length)
+    storage.beginEditing()
+    storage.setAttributes([
+        .font: jsonFont,
+        .foregroundColor: NSColor.labelColor,
+    ], range: full)
+    var index = 0
+    while index < text.length {
+        let scalar = character(text, index)
+        if scalar == "\"" {
+            let start = index
+            index += 1
+            while index < text.length {
+                let current = character(text, index)
+                index += 1
+                if current == "\\" , index < text.length {
+                    index += 1
+                    continue
+                }
+                if current == "\"" { break }
+            }
+            var look = index
+            while look < text.length, character(text, look).isWhitespace { look += 1 }
+            let isKey = look < text.length && character(text, look) == ":"
+            storage.addAttribute(
+                .foregroundColor,
+                value: isKey ? NSColor.systemBlue : jsonStringColor,
+                range: NSRange(location: start, length: index - start)
+            )
+            continue
+        }
+        if scalar == "-" || scalar.isNumber {
+            let start = index
+            index += 1
+            while index < text.length, "0123456789eE+-.".contains(character(text, index)) {
+                index += 1
+            }
+            if scalar != "-" || index > start + 1 {
+                storage.addAttribute(
+                    .foregroundColor,
+                    value: NSColor.systemPurple,
+                    range: NSRange(location: start, length: index - start)
+                )
+            }
+            continue
+        }
+        if let length = jsonWord(text, index) {
+            storage.addAttribute(
+                .foregroundColor,
+                value: NSColor.systemOrange,
+                range: NSRange(location: index, length: length)
+            )
+            index += length
+            continue
+        }
+        if "{}[],:".contains(scalar) {
+            storage.addAttribute(
+                .foregroundColor,
+                value: NSColor.secondaryLabelColor,
+                range: NSRange(location: index, length: 1)
+            )
+        }
+        index += 1
+    }
+    storage.endEditing()
+}
+
+private func character(_ text: NSString, _ index: Int) -> Character {
+    guard let scalar = UnicodeScalar(text.character(at: index)) else { return " " }
+    return Character(scalar)
+}
+
+private func jsonWord(_ text: NSString, _ index: Int) -> Int? {
+    for word in ["true", "false", "null"] {
+        let length = (word as NSString).length
+        guard index + length <= text.length, text.substring(with: NSRange(location: index, length: length)) == word else { continue }
+        let before = index > 0 ? character(text, index - 1) : " "
+        let after = index + length < text.length ? character(text, index + length) : " "
+        if before.isLetter || before.isNumber || after.isLetter || after.isNumber { continue }
+        return length
+    }
+    return nil
 }
 
 let fieldDragType = NSPasteboard.PasteboardType("local.mongoexplorer.field")
@@ -302,6 +434,7 @@ final class QueryBuilderView: NSView {
 func pagerButton(_ title: String) -> NSButton {
     let button = NSButton(title: title, target: nil, action: nil)
     button.bezelStyle = .rounded
+    button.font = .systemFont(ofSize: 12, weight: .regular)
     button.translatesAutoresizingMaskIntoConstraints = false
     button.setContentHuggingPriority(.required, for: .horizontal)
     return button
@@ -330,6 +463,19 @@ func parseJSONObject(_ text: String) -> [String: Any]? {
     if trimmed.isEmpty { return [:] }
     guard let data = trimmed.data(using: .utf8) else { return nil }
     return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+}
+
+func jsonObjectError(_ text: String) -> String? {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return "JSON vide." }
+    guard let data = trimmed.data(using: .utf8) else { return "JSON illisible." }
+    do {
+        let value = try JSONSerialization.jsonObject(with: data)
+        if value is [String: Any] { return nil }
+        return "Le JSON doit être un objet {…}."
+    } catch {
+        return "JSON invalide."
+    }
 }
 
 func parseJSONArray(_ text: String) -> [Any]? {

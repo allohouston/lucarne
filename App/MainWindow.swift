@@ -50,9 +50,17 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             defer: false
         )
         window.title = "MongoExplorer"
-        window.minSize = NSSize(width: 640, height: 400)
+        window.minSize = NSSize(width: 800, height: 560)
         window.setFrameAutosaveName("MainWindow")
-        window.center()
+        let contentHeight = window.contentRect(forFrameRect: window.frame).height
+        if contentHeight < 560 {
+            var frame = window.frame
+            frame.origin.y -= 640 - contentHeight
+            frame.size.height += 640 - contentHeight
+            if frame.size.width < 960 { frame.size.width = 960 }
+            window.setFrame(frame, display: false)
+            window.center()
+        }
         super.init(window: window)
 
         colorBar.wantsLayer = true
@@ -66,12 +74,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         closeSessionButton.target = self
         closeSessionButton.action = #selector(closeSession(_:))
         closeSessionButton.bezelStyle = .rounded
+        closeSessionButton.font = .systemFont(ofSize: 12, weight: .regular)
         closeSessionButton.isEnabled = false
         closeSessionButton.translatesAutoresizingMaskIntoConstraints = false
 
         connectionButton.target = self
         connectionButton.action = #selector(showConnectionSheet(_:))
         connectionButton.bezelStyle = .rounded
+        connectionButton.font = .systemFont(ofSize: 12, weight: .regular)
         connectionButton.translatesAutoresizingMaskIntoConstraints = false
 
         let sheet = ConnectionSheetController(store: store)
@@ -86,6 +96,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         reloadButton.target = self
         reloadButton.action = #selector(reloadPage(_:))
         reloadButton.bezelStyle = .rounded
+        reloadButton.font = .systemFont(ofSize: 12, weight: .regular)
         reloadButton.isEnabled = false
         reloadButton.translatesAutoresizingMaskIntoConstraints = false
 
@@ -122,6 +133,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         countButton.target = self
         countButton.action = #selector(countCollection(_:))
         countButton.bezelStyle = .rounded
+        countButton.font = .systemFont(ofSize: 12, weight: .regular)
         countButton.toolTip = "Compter les documents"
         countButton.translatesAutoresizingMaskIntoConstraints = false
         countButton.setContentHuggingPriority(.required, for: .horizontal)
@@ -142,6 +154,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         let indexButton = toolButton("Index", #selector(showIndexes(_:)))
         historyPopup.target = self
         historyPopup.action = #selector(historyChosen(_:))
+        historyPopup.font = .systemFont(ofSize: 12, weight: .regular)
         historyPopup.translatesAutoresizingMaskIntoConstraints = false
         reloadHistory()
         tabBar.onSelect = { [weak self] index in
@@ -176,6 +189,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
         let right = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 560))
         results.translatesAutoresizingMaskIntoConstraints = false
+        tabBar.translatesAutoresizingMaskIntoConstraints = false
         right.addSubview(colorBar)
         right.addSubview(tabBar)
         right.addSubview(queryRow)
@@ -212,6 +226,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             pagerRow.topAnchor.constraint(equalTo: actionRow.bottomAnchor, constant: 6),
             pagerRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
             pagerRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
+            results.heightAnchor.constraint(greaterThanOrEqualToConstant: 160),
             results.topAnchor.constraint(equalTo: pagerRow.bottomAnchor, constant: 6),
             results.leadingAnchor.constraint(equalTo: right.leadingAnchor),
             results.trailingAnchor.constraint(equalTo: right.trailingAnchor),
@@ -728,7 +743,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     @objc func editDocument(_ sender: Any?) {
-        guard let window, let document = results.selectedDocument(), let id = document["_id"] else {
+        guard let window,
+              let document = results.selectedDocument(),
+              let id = document["_id"],
+              let database = selection?.database,
+              let collection = selection?.collection,
+              let connection = activeId else {
             showStatus("aucune ligne", ok: false)
             return
         }
@@ -738,24 +758,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             body: prettyJSON(document),
             commitTitle: "Mettre à jour",
             windowed: true,
-            accepts: { [weak self] text in
-                guard parseJSONObject(text) != nil else {
-                    self?.showStatus("document JSON invalide", ok: false)
-                    return false
-                }
-                return true
-            }
+            accepts: { jsonObjectError($0) }
         ) { [weak self] text in
             guard let self, let replacement = parseJSONObject(text) else { return }
-            DispatchQueue.main.async {
-                self.confirmReplace(id: id, replacement: replacement)
-            }
-        }
-    }
-
-    private func confirmReplace(id: Any, replacement: [String: Any]) {
-        confirm("Remplacer le document entier ?", action: "Remplacer") { [weak self] in
-            guard let self, var params = self.contextParams() else { return }
+            var params = self.baseParams(database: database, collection: collection, connection: connection)
             params["id"] = id
             params["document"] = replacement
             self.mutate("documents.replace", params)
@@ -1148,6 +1154,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private func toolButton(_ title: String, _ action: Selector) -> NSButton {
         let button = NSButton(title: title, target: self, action: action)
         button.bezelStyle = .rounded
+        button.font = .systemFont(ofSize: 12, weight: .regular)
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }
@@ -1183,7 +1190,6 @@ final class CollectionTabBar: NSView {
             stack.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
             stack.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
             stack.bottomAnchor.constraint(equalTo: scroll.contentView.bottomAnchor),
-            stack.heightAnchor.constraint(equalTo: scroll.contentView.heightAnchor),
         ])
     }
 
