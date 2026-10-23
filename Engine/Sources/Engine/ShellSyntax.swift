@@ -1,11 +1,281 @@
 import Foundation
 
+/// Parses MongoDB shell syntax (unquoted keys, single quotes, regex literals,
+/// `ObjectId(...)`, `ISODate(...)`, ...) into an EJSON relaxed dictionary.
 public enum ShellSyntax {
     public enum Error: Swift.Error, Equatable {
-        case notImplemented
+        case syntax(String, position: Int)
     }
 
+    /// A top-level object is returned as is. A bare `ObjectId("...")` becomes `{ _id: ... }`.
     public static func parse(_ text: String) throws -> [String: Any] {
-        throw Error.notImplemented
+        var parser = Parser(Array(text))
+        parser.skipWhitespace()
+        let startsWithObjectId = parser.hasPrefix("ObjectId")
+        let value = try parser.parseValue()
+        parser.skipWhitespace()
+        guard parser.atEnd else { throw parser.fail("unexpected trailing characters") }
+        if startsWithObjectId { return ["_id": value] }
+        if let object = value as? [String: Any] { return object }
+        throw parser.fail("expected an object", at: 0)
+    }
+}
+
+private struct Parser {
+    private let chars: [Character]
+    private var index = 0
+
+    init(_ chars: [Character]) {
+        self.chars = chars
+    }
+
+    var atEnd: Bool { index >= chars.count }
+
+    func fail(_ message: String, at position: Int? = nil) -> ShellSyntax.Error {
+        .syntax(message, position: position ?? index)
+    }
+
+    func hasPrefix(_ prefix: String) -> Bool {
+        let expected = Array(prefix)
+        return index + expected.count <= chars.count && Array(chars[index..<index + expected.count]) == expected
+    }
+
+    mutating func skipWhitespace() {
+        while index < chars.count, chars[index].isWhitespace { index += 1 }
+    }
+
+    private mutating func consume(_ char: Character) throws {
+        skipWhitespace()
+        guard index < chars.count, chars[index] == char else { throw fail("expected '\(char)'") }
+        index += 1
+    }
+
+    private mutating func consumeIf(_ char: Character) -> Bool {
+        skipWhitespace()
+        guard index < chars.count, chars[index] == char else { return false }
+        index += 1
+        return true
+    }
+
+    // MARK: - Values
+
+    mutating func parseValue() throws -> Any {
+        skipWhitespace()
+        guard let char = chars[safe: index] else { throw fail("unexpected end of input") }
+        switch char {
+        case "{": return try parseObject()
+        case "[": return try parseArray()
+        case "\"", "'": return try parseString()
+        case "/": return try parseRegex()
+        case "-", "0"..."9": return try parseNumber()
+        default: return try parseWord()
+        }
+    }
+
+    private mutating func parseObject() throws -> [String: Any] {
+        try consume("{")
+        var object: [String: Any] = [:]
+        if consumeIf("}") { return object }
+        while true {
+            let key = try parseKey()
+            try consume(":")
+            object[key] = try parseValue()
+            if consumeIf("}") { return object }
+            try consume(",")
+            if consumeIf("}") { return object }  // trailing comma
+        }
+    }
+
+    private mutating func parseArray() throws -> [Any] {
+        try consume("[")
+        var array: [Any] = []
+        if consumeIf("]") { return array }
+        while true {
+            array.append(try parseValue())
+            if consumeIf("]") { return array }
+            try consume(",")
+            if consumeIf("]") { return array }  // trailing comma
+        }
+    }
+
+    private mutating func parseKey() throws -> String {
+        skipWhitespace()
+        guard let char = chars[safe: index] else { throw fail("unexpected end of input") }
+        if char == "\"" || char == "'" { return try parseString() }
+        let word = readIdentifier()
+        guard !word.isEmpty else { throw fail("expected a key") }
+        return word
+    }
+
+    private mutating func readIdentifier() -> String {
+        let start = index
+        while index < chars.count, chars[index].isLetter || chars[index].isNumber || chars[index] == "_" || chars[index] == "$" {
+            index += 1
+        }
+        return String(chars[start..<index])
+    }
+
+    private mutating func parseString() throws -> String {
+        let start = index
+        let quote = chars[index]
+        index += 1
+        var result = ""
+        while index < chars.count {
+            let char = chars[index]
+            index += 1
+            if char == quote { return result }
+            guard char == "\\" else {
+                result.append(char)
+                continue
+            }
+            guard let escaped = chars[safe: index] else { break }
+            index += 1
+            switch escaped {
+            case "n": result.append("\n")
+            case "t": result.append("\t")
+            case "r": result.append("\r")
+            case "b": result.append("\u{08}")
+            case "f": result.append("\u{0C}")
+            case "u":
+                guard index + 4 <= chars.count,
+                      let code = UInt32(String(chars[index..<index + 4]), radix: 16),
+                      let scalar = Unicode.Scalar(code) else { throw fail("invalid \\u escape") }
+                result.unicodeScalars.append(scalar)
+                index += 4
+            default: result.append(escaped)
+            }
+        }
+        throw fail("unterminated string", at: start)
+    }
+
+    private mutating func parseNumber() throws -> Any {
+        let start = index
+        if chars[index] == "-" { index += 1 }
+        while index < chars.count, chars[index].isNumber || "+-.eE".contains(chars[index]) { index += 1 }
+        let text = String(chars[start..<index])
+        if let int = Int(text) { return int }
+        if let double = Double(text), double.isFinite { return double }
+        throw fail("invalid number '\(text)'", at: start)
+    }
+
+    private mutating func parseRegex() throws -> [String: Any] {
+        let start = index
+        index += 1
+        var pattern = ""
+        var inClass = false
+        while index < chars.count {
+            let char = chars[index]
+            index += 1
+            if char == "/" && !inClass {
+                let options = readIdentifier()
+                guard options.allSatisfy({ "gimsuy".contains($0) }) else { throw fail("invalid regex options '\(options)'") }
+                return ["$regularExpression": ["pattern": pattern, "options": options]]
+            }
+            if char == "[" { inClass = true }
+            if char == "]" { inClass = false }
+            pattern.append(char)
+            if char == "\\", let next = chars[safe: index] {
+                pattern.append(next)
+                index += 1
+            }
+        }
+        throw fail("unterminated regex", at: start)
+    }
+
+    // MARK: - Words: literals and helper calls
+
+    private mutating func parseWord() throws -> Any {
+        let start = index
+        var name = readIdentifier()
+        guard !name.isEmpty else { throw fail("unexpected character '\(chars[index])'") }
+        switch name {
+        case "true": return true
+        case "false": return false
+        case "null": return NSNull()
+        case "new":
+            skipWhitespace()
+            name = readIdentifier()
+        default: break
+        }
+        guard consumeIf("(") else { throw fail("unknown identifier '\(name)'", at: start) }
+        let argument = try parseCallArgument()
+        try consume(")")
+        return try makeHelper(name, argument: argument, at: start)
+    }
+
+    /// Helpers take zero or one argument (a string or a number).
+    private mutating func parseCallArgument() throws -> Any? {
+        skipWhitespace()
+        if chars[safe: index] == ")" { return nil }
+        return try parseValue()
+    }
+
+    private func makeHelper(_ name: String, argument: Any?, at position: Int) throws -> Any {
+        switch name {
+        case "ObjectId":
+            guard let hex = argument as? String, hex.count == 24, hex.allSatisfy(\.isHexDigit) else {
+                throw fail("ObjectId expects 24 hex characters", at: position)
+            }
+            return ["$oid": hex]
+        case "ISODate", "Date":
+            return ["$date": try isoDate(argument, at: position)]
+        case "NumberLong":
+            guard let text = integerText(argument), Int64(text) != nil else {
+                throw fail("NumberLong expects a 64-bit integer", at: position)
+            }
+            return ["$numberLong": text]
+        case "NumberInt":
+            guard let text = integerText(argument), Int32(text) != nil else {
+                throw fail("NumberInt expects a 32-bit integer", at: position)
+            }
+            return ["$numberInt": text]
+        case "NumberDecimal":
+            guard let text = argument as? String, Double(text) != nil else {
+                throw fail("NumberDecimal expects a numeric string", at: position)
+            }
+            return ["$numberDecimal": text]
+        case "UUID":
+            guard let text = argument as? String, UUID(uuidString: text) != nil else {
+                throw fail("UUID expects a valid UUID string", at: position)
+            }
+            return ["$uuid": text.lowercased()]
+        default:
+            throw fail("unknown function '\(name)'", at: position)
+        }
+    }
+
+    private func integerText(_ argument: Any?) -> String? {
+        if let text = argument as? String { return text }
+        if let int = argument as? Int { return String(int) }
+        return nil
+    }
+
+    private func isoDate(_ argument: Any?, at position: Int) throws -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let date: Date?
+        switch argument {
+        case let milliseconds as Int:
+            date = Date(timeIntervalSince1970: Double(milliseconds) / 1000)
+        case let text as String:
+            date = formatter.date(from: text) ?? {
+                formatter.formatOptions = [.withInternetDateTime]
+                return formatter.date(from: text)
+            }() ?? {
+                formatter.formatOptions = [.withFullDate]
+                return formatter.date(from: text)
+            }()
+        default:
+            date = nil
+        }
+        guard let date else { throw fail("invalid date", at: position) }
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: date)
+    }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
     }
 }
