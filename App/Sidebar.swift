@@ -91,6 +91,13 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         seenOpen.formIntersection(openIds)
         for id in openIds where !seenOpen.contains(id) {
             expanded.insert("c:\(id)")
+            var folder = favorites.first { $0.id == id }?.folderId
+            var guardCount = 0
+            while let folderId = folder, guardCount < 20 {
+                expanded.insert("f:\(folderId)")
+                folder = folders.first { $0.id == folderId }?.parentId
+                guardCount += 1
+            }
             seenOpen.insert(id)
         }
         generation += 1
@@ -145,14 +152,17 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         case .connection:
             cell.label.font = .systemFont(ofSize: 13, weight: .semibold)
             cell.icon.image = symbol("server.rack", pointSize: 13)
+            let open = openIds.contains(node.id)
             if let tint = favoriteColor(node.color) {
-                cell.label.textColor = tint
-                cell.icon.contentTintColor = tint
+                cell.label.textColor = open ? tint : tint.withAlphaComponent(0.55)
+                cell.icon.contentTintColor = open ? tint : tint.withAlphaComponent(0.55)
                 cell.dot.isHidden = false
-                cell.dot.layer?.backgroundColor = tint.cgColor
+                cell.dot.layer?.backgroundColor = open ? tint.cgColor : NSColor.clear.cgColor
+                cell.dot.layer?.borderColor = tint.cgColor
+                cell.dot.layer?.borderWidth = open ? 0 : 1
             } else {
-                cell.label.textColor = .labelColor
-                cell.icon.contentTintColor = .secondaryLabelColor
+                cell.label.textColor = open ? .labelColor : .secondaryLabelColor
+                cell.icon.contentTintColor = open ? .secondaryLabelColor : .tertiaryLabelColor
                 cell.dot.isHidden = true
             }
         case .database:
@@ -204,6 +214,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         guard !suppressSelection, let node = outline.item(atRow: outline.selectedRow) as? SideNode else { return }
         switch node.kind {
         case .connection where openIds.contains(node.id):
+            outline.expandItem(node)
             onSelectConnection(node.id)
         case .collection:
             if let openedCollectionAt, Date().timeIntervalSince(openedCollectionAt) < 0.4 { break }
@@ -244,13 +255,12 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         var rows: [SideNode] = []
         for folder in folders.filter({ $0.parentId == parent }).sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) {
             let children = nodes(parent: folder.id, folders: folders, favorites: favorites, databases: databases)
-            guard !children.isEmpty else { continue }
             let node = SideNode(kind: .folder, id: folder.id, name: folder.name, connectionId: "")
             node.children = children
             rows.append(node)
         }
         let here = favorites
-            .filter { $0.folderId == parent && openIds.contains($0.id) }
+            .filter { $0.folderId == parent }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         for favorite in here {
             let node = SideNode(kind: .connection, id: favorite.id, name: favorite.name, connectionId: favorite.id, color: favorite.color)
