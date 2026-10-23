@@ -1,4 +1,9 @@
 import AppKit
+import Engine
+
+private struct QuerySyntaxError: Error {
+    let message: String
+}
 
 final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let colorBar = NSView()
@@ -653,10 +658,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     private func runFind(database: String, collection: String, record: Bool) {
-        guard let filter = parseJSONObject(filterField.stringValue) else {
-            showStatus("filtre JSON invalide", ok: false)
-            return
-        }
+        guard let filter = parseFilter() else { return }
         let projection = optionalJSON(projectionField.stringValue, label: "projection")
         let sort = optionalJSON(sortField.stringValue, label: "tri")
         guard projection.ok, sort.ok else { return }
@@ -781,10 +783,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     @objc func explainFind(_ sender: Any?) {
         guard let rpc, let id = activeId, var params = contextParams() else { return }
-        guard let filter = parseJSONObject(filterField.stringValue) else {
-            showStatus("filtre JSON invalide", ok: false)
-            return
-        }
+        guard let filter = parseFilter() else { return }
         params["filter"] = filter
         params["limit"] = Int(limitField.stringValue) ?? 50
         let started = Date()
@@ -883,11 +882,37 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private func optionalJSON(_ text: String, label: String) -> (ok: Bool, value: [String: Any]?) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return (true, nil) }
-        guard let object = parseJSONObject(trimmed) else {
-            showStatus("\(label) JSON invalide", ok: false)
+        switch parseQueryObject(trimmed) {
+        case .success(let object):
+            return (true, object)
+        case .failure(let error):
+            showStatus("\(label) invalide : \(error.message)", ok: false)
             return (false, nil)
         }
-        return (true, object)
+    }
+
+    /// Filter, projection and sort: strict JSON first, then shell syntax (a bare ObjectId becomes `{_id: …}`).
+    private func parseQueryObject(_ text: String) -> Result<[String: Any], QuerySyntaxError> {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let object = parseJSONObject(trimmed) { return .success(object) }
+        let isBareHex = trimmed.count == 24 && trimmed.allSatisfy(\.isHexDigit)
+        do {
+            return .success(try ShellSyntax.parse(isBareHex ? "ObjectId(\"\(trimmed)\")" : trimmed))
+        } catch ShellSyntax.Error.syntax(let message, let position) {
+            return .failure(QuerySyntaxError(message: "\(message) (position \(position))"))
+        } catch {
+            return .failure(QuerySyntaxError(message: error.localizedDescription))
+        }
+    }
+
+    private func parseFilter() -> [String: Any]? {
+        switch parseQueryObject(filterField.stringValue) {
+        case .success(let object):
+            return object
+        case .failure(let error):
+            showStatus("filtre invalide : \(error.message)", ok: false)
+            return nil
+        }
     }
 
     private func remember(kind: String, database: String, collection: String) {
@@ -1181,10 +1206,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func countMatching(done: @escaping (Int) -> Void) {
         guard let rpc, let id = activeId, let selection, var params = contextParams() else { return }
-        guard let filter = parseJSONObject(filterField.stringValue) else {
-            showStatus("filtre JSON invalide", ok: false)
-            return
-        }
+        guard let filter = parseFilter() else { return }
         let database = selection.database
         let collection = selection.collection
         params["filter"] = filter
