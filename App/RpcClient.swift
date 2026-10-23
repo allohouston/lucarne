@@ -19,9 +19,27 @@ protocol Engine: AnyObject {
 final class EngineRouter: Engine {
     private let swift = SwiftEngine()
     private let sidecar: Engine
+    /// Connections opened by the sidecar (SSH tunnel, not handled by `SwiftEngine` yet):
+    /// every later request on them goes to the sidecar too.
+    private var sidecarConnections = Set<String>()
+    private let lock = NSLock()
 
     init(sidecar: Engine) {
         self.sidecar = sidecar
+    }
+
+    private func isSidecarConnection(_ id: String) -> Bool {
+        lock.withLock { sidecarConnections.contains(id) }
+    }
+
+    private func setSidecarConnection(_ id: String, _ owned: Bool) {
+        lock.withLock {
+            if owned {
+                sidecarConnections.insert(id)
+            } else {
+                sidecarConnections.remove(id)
+            }
+        }
     }
 
     static func make(sidecar: Engine) -> Engine {
@@ -36,7 +54,26 @@ final class EngineRouter: Engine {
         params: [String: Any]?,
         completion: @escaping (Result<Any, Error>) -> Void
     ) {
-        if swift.handles(method) {
+        let id = params?["connection"] as? String
+        if method == "connections.connect", let id {
+            let tunneled = params?["ssh"] != nil
+            if !tunneled && isSidecarConnection(id) {
+                // Reconnecting without SSH: close the old tunnel held by the sidecar.
+                sidecar.request(method: "connections.disconnect", params: ["connection": id]) { _ in }
+            }
+            if tunneled {
+                sidecar.request(method: method, params: params) { [weak self] result in
+                    if case .success = result { self?.setSidecarConnection(id, true) }
+                    completion(result)
+                }
+                return
+            }
+            setSidecarConnection(id, false)
+        }
+        if let id, isSidecarConnection(id) {
+            if method == "connections.disconnect" { setSidecarConnection(id, false) }
+            sidecar.request(method: method, params: params, completion: completion)
+        } else if swift.handles(method) {
             swift.request(method: method, params: params, completion: completion)
         } else {
             sidecar.request(method: method, params: params, completion: completion)
