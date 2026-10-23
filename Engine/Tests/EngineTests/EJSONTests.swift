@@ -9,7 +9,6 @@ final class EJSONTests: XCTestCase {
     // MARK: - Conversion (Sidecar/ejson.test.ts find result checks)
 
     func testOid() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
         let doc = typesFixtureDocument(name: "apres")
         let object = EJSON.object(from: doc)
         assertJSONObjectEqual(
@@ -19,7 +18,6 @@ final class EJSONTests: XCTestCase {
     }
 
     func testDate() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
         let doc = typesFixtureDocument(name: "apres")
         let object = EJSON.object(from: doc)
         let whenJSON = jsonFragment(object["when"])
@@ -27,26 +25,23 @@ final class EJSONTests: XCTestCase {
     }
 
     func testName() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
         let doc = typesFixtureDocument(name: "apres")
         let object = EJSON.object(from: doc)
         XCTAssertEqual(object["name"] as? String, "apres")
     }
 
     func testLong() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
         let doc = typesFixtureDocument(name: "apres")
         let object = EJSON.object(from: doc)
         let count = object["count"]
         if let wrapped = count as? [String: Any] {
             XCTAssertEqual(wrapped["$numberLong"] as? String, "42")
         } else {
-            XCTAssertEqual(String(describing: count), "42")
+            XCTAssertEqual(String(describing: count ?? "nil"), "42")
         }
     }
 
     func testDecimal() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
         let doc = typesFixtureDocument(name: "apres")
         let object = EJSON.object(from: doc)
         let priceJSON = jsonFragment(object["price"])
@@ -54,7 +49,6 @@ final class EJSONTests: XCTestCase {
     }
 
     func testNested() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
         let doc = typesFixtureDocument(name: "apres")
         let object = EJSON.object(from: doc)
         let nested = object["nested"] as? [String: Any]
@@ -62,7 +56,6 @@ final class EJSONTests: XCTestCase {
     }
 
     func testBinary() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
         let doc = typesFixtureDocument(name: "apres")
         let object = EJSON.object(from: doc)
         let blob = object["blob"] as? [String: Any]
@@ -73,7 +66,6 @@ final class EJSONTests: XCTestCase {
     // MARK: - Conversion (replace result checks)
 
     func testReplaceOid() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
         let doc = replaceFixtureDocument()
         let object = EJSON.object(from: doc)
         assertJSONObjectEqual(
@@ -83,28 +75,24 @@ final class EJSONTests: XCTestCase {
     }
 
     func testReplaceName() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
         let doc = replaceFixtureDocument()
         let object = EJSON.object(from: doc)
         XCTAssertEqual(object["name"] as? String, "remplace")
     }
 
     func testReplaceExtra() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
         let doc = replaceFixtureDocument()
         let object = EJSON.object(from: doc)
         XCTAssertEqual(object["extra"] as? Int, 1)
     }
 
     func testReplaceDroppedDate() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
         let doc = replaceFixtureDocument()
         let object = EJSON.object(from: doc)
         XCTAssertNil(object["when"], "replace dropped date")
     }
 
     func testDocumentFromObjectIdFilter() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
         let oid: [String: Any] = ["$oid": sampleOID]
         let document = try EJSON.document(from: oid)
         let roundTrip = EJSON.object(from: document)
@@ -114,7 +102,7 @@ final class EJSONTests: XCTestCase {
     // MARK: - Live Mongo (Sidecar/ejson.test.ts server flow)
 
     func testAggregate() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
+        try XCTSkipIf(true, "needs the direct Mongo connection (P1-05)")
         try XCTSkipIf(
             ProcessInfo.processInfo.environment["MONGO_TEST_URI"] == nil,
             "MONGO_TEST_URI not set"
@@ -122,7 +110,7 @@ final class EJSONTests: XCTestCase {
     }
 
     func testIndex() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
+        try XCTSkipIf(true, "needs the direct Mongo connection (P1-05)")
         try XCTSkipIf(
             ProcessInfo.processInfo.environment["MONGO_TEST_URI"] == nil,
             "MONGO_TEST_URI not set"
@@ -130,7 +118,7 @@ final class EJSONTests: XCTestCase {
     }
 
     func testExplain() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
+        try XCTSkipIf(true, "needs the direct Mongo connection (P1-05)")
         try XCTSkipIf(
             ProcessInfo.processInfo.environment["MONGO_TEST_URI"] == nil,
             "MONGO_TEST_URI not set"
@@ -138,7 +126,7 @@ final class EJSONTests: XCTestCase {
     }
 
     func testSkip() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
+        try XCTSkipIf(true, "needs the direct Mongo connection (P1-05)")
         try XCTSkipIf(
             ProcessInfo.processInfo.environment["MONGO_TEST_URI"] == nil,
             "MONGO_TEST_URI not set"
@@ -146,7 +134,7 @@ final class EJSONTests: XCTestCase {
     }
 
     func testCount() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
+        try XCTSkipIf(true, "needs the direct Mongo connection (P1-05)")
         try XCTSkipIf(
             ProcessInfo.processInfo.environment["MONGO_TEST_URI"] == nil,
             "MONGO_TEST_URI not set"
@@ -154,7 +142,7 @@ final class EJSONTests: XCTestCase {
     }
 
     func testReadonly() throws {
-        try XCTSkipIf(true, "EJSON not implemented yet (P1-04b)")
+        try XCTSkipIf(true, "needs the direct Mongo connection (P1-05)")
         try XCTSkipIf(
             ProcessInfo.processInfo.environment["MONGO_TEST_URI"] == nil,
             "MONGO_TEST_URI not set"
