@@ -1,3 +1,4 @@
+import Engine
 import Foundation
 
 struct RpcFailure: LocalizedError {
@@ -11,6 +12,36 @@ protocol Engine: AnyObject {
         params: [String: Any]?,
         completion: @escaping (Result<Any, Error>) -> Void
     )
+}
+
+/// Sends the methods ported to Swift to `SwiftEngine` and relays the rest to the sidecar.
+/// Only used when MONGOEXPLORER_ENGINE=swift; see `EngineRouter.make`.
+final class EngineRouter: Engine {
+    private let swift = SwiftEngine()
+    private let sidecar: Engine
+
+    init(sidecar: Engine) {
+        self.sidecar = sidecar
+    }
+
+    static func make(sidecar: Engine) -> Engine {
+        if ProcessInfo.processInfo.environment["MONGOEXPLORER_ENGINE"] == "swift" {
+            return EngineRouter(sidecar: sidecar)
+        }
+        return sidecar
+    }
+
+    func request(
+        method: String,
+        params: [String: Any]?,
+        completion: @escaping (Result<Any, Error>) -> Void
+    ) {
+        if swift.handles(method) {
+            swift.request(method: method, params: params, completion: completion)
+        } else {
+            sidecar.request(method: method, params: params, completion: completion)
+        }
+    }
 }
 
 final class RpcClient: Engine {

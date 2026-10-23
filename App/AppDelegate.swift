@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 switch result {
                 case .success(let text) where text == "pong":
-                    self?.window.ready(rpc: node.rpc)
+                    self?.window.ready(rpc: EngineRouter.make(sidecar: node.rpc))
                 case .success(let text):
                     self?.window.showStatus(text, ok: false)
                 case .failure(let error):

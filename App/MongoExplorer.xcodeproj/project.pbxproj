@@ -17,6 +17,7 @@
 		AA0000000000000000000020 /* ConnectionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001F /* ConnectionSheet.swift */; };
 		AA0000000000000000000022 /* Studio3T.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000021 /* Studio3T.swift */; };
 		AA0000000000000000000024 /* Workbench.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000023 /* Workbench.swift */; };
+		AA0000000000000000000027 /* Engine in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000026 /* Engine */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -38,6 +39,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA0000000000000000000027 /* Engine in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -84,6 +86,9 @@
 			dependencies = (
 			);
 			name = MongoExplorer;
+			packageProductDependencies = (
+				AA0000000000000000000026 /* Engine */,
+			);
 			productName = MongoExplorer;
 			productReference = AA0000000000000000000008 /* MongoExplorer.app */;
 			productType = "com.apple.product-type.application";
@@ -111,6 +116,9 @@
 				fr,
 			);
 			mainGroup = AA0000000000000000000011;
+			packageReferences = (
+				AA0000000000000000000025 /* XCLocalSwiftPackageReference "../Engine" */,
+			);
 			productRefGroup = AA0000000000000000000012 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -246,6 +254,20 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		AA0000000000000000000025 /* XCLocalSwiftPackageReference "../Engine" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../Engine;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		AA0000000000000000000026 /* Engine */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Engine;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = AA0000000000000000000001 /* Project object */;
 }
