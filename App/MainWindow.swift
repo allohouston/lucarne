@@ -42,6 +42,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let jsonSheet = JsonSheetController()
     private var tabs = [ResultTab()]
     private var tabIndex = 0
+    private let splitView = NSSplitView()
 
     init() {
         let window = NSWindow(
@@ -63,6 +64,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             window.center()
         }
         super.init(window: window)
+        window.delegate = self
 
         colorBar.wantsLayer = true
         colorBar.translatesAutoresizingMaskIntoConstraints = false
@@ -235,19 +237,19 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             results.bottomAnchor.constraint(equalTo: right.bottomAnchor),
         ])
 
-        let split = NSSplitView()
-        split.isVertical = true
-        split.dividerStyle = .thin
-        split.translatesAutoresizingMaskIntoConstraints = false
+        splitView.isVertical = true
+        splitView.dividerStyle = .thin
+        splitView.translatesAutoresizingMaskIntoConstraints = false
+        splitView.delegate = self
         sidebar.frame = NSRect(x: 0, y: 0, width: 240, height: 560)
-        split.addSubview(sidebar)
-        split.addSubview(right)
+        splitView.addSubview(sidebar)
+        splitView.addSubview(right)
 
         let content = NSView()
         content.addSubview(connectionLabel)
         content.addSubview(closeSessionButton)
         content.addSubview(connectionButton)
-        content.addSubview(split)
+        content.addSubview(splitView)
         content.addSubview(selectionLabel)
         content.addSubview(status)
         content.addSubview(countButton)
@@ -262,10 +264,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             closeSessionButton.trailingAnchor.constraint(equalTo: connectionButton.leadingAnchor, constant: -8),
             connectionButton.topAnchor.constraint(equalTo: content.topAnchor, constant: 8),
             connectionButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            split.topAnchor.constraint(equalTo: connectionButton.bottomAnchor, constant: 8),
-            split.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            split.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            status.topAnchor.constraint(equalTo: split.bottomAnchor, constant: 6),
+            splitView.topAnchor.constraint(equalTo: connectionButton.bottomAnchor, constant: 8),
+            splitView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            splitView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            status.topAnchor.constraint(equalTo: splitView.bottomAnchor, constant: 6),
             selectionLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
             selectionLabel.centerYAnchor.constraint(equalTo: status.centerYAnchor),
             status.leadingAnchor.constraint(equalTo: selectionLabel.trailingAnchor, constant: 12),
@@ -307,7 +309,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         updatePager(shown: 0, paging: false)
 
         content.layoutSubtreeIfNeeded()
-        split.setPosition(240, ofDividerAt: 0)
+        let sidebarWidth = UserDefaults.standard.object(forKey: WorkbenchDefaults.sidebarWidth) as? Double ?? 240
+        splitView.setPosition(CGFloat(sidebarWidth), ofDividerAt: 0)
+        restoreWorkbenchState()
     }
 
     @available(*, unavailable)
@@ -326,12 +330,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         status.textColor = ok ? .labelColor : .systemRed
     }
 
-    @objc private func showConnectionSheet(_ sender: Any?) {
+    @objc func showConnectionSheet(_ sender: Any?) {
         guard let window else { return }
         connectionSheet?.present(on: window)
     }
 
-    @objc private func closeSession(_ sender: Any?) {
+    @objc func closeSession(_ sender: Any?) {
         guard let rpc, let id = activeId else { return }
         rpc.request(method: "connections.disconnect", params: ["connection": id]) { [weak self] result in
             DispatchQueue.main.async {
@@ -550,6 +554,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         showCurrentTab()
     }
 
+    @objc func closeCurrentTab(_ sender: Any?) {
+        closeTab(tabIndex)
+    }
+
     private func openCollectionTab(connection: String, database: String, collection: String) {
         guard sessions.contains(where: { $0.id == connection }) else { return }
         storeFields()
@@ -663,7 +671,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         runQuery(method: "documents.find", params: params, database: database, collection: collection, paging: true)
     }
 
-    @objc private func runAggregate(_ sender: Any?) {
+    @objc func runAggregate(_ sender: Any?) {
         guard let selection else {
             showStatus("aucune collection", ok: false)
             return
@@ -719,7 +727,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
-    @objc private func deleteRow(_ sender: Any?) {
+    @objc func deleteRow(_ sender: Any?) {
         guard let document = results.selectedDocument(), let id = document["_id"] else {
             showStatus("aucune ligne", ok: false)
             return
@@ -731,7 +739,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
-    @objc private func insertDocument(_ sender: Any?) {
+    @objc func insertDocument(_ sender: Any?) {
         guard let window, contextParams() != nil else { return }
         jsonSheet.show(on: window, title: "Nouveau document", body: "{\n\n}", commitTitle: "Insérer") { [weak self] text in
             guard let self else { return }
@@ -771,7 +779,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
-    @objc private func explainFind(_ sender: Any?) {
+    @objc func explainFind(_ sender: Any?) {
         guard let rpc, let id = activeId, var params = contextParams() else { return }
         guard let filter = parseJSONObject(filterField.stringValue) else {
             showStatus("filtre JSON invalide", ok: false)
@@ -796,7 +804,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
-    @objc private func showIndexes(_ sender: Any?) {
+    @objc func showIndexes(_ sender: Any?) {
         guard let rpc, let id = activeId, let params = contextParams() else { return }
         let started = Date()
         rpc.request(method: "indexes.list", params: params) { [weak self] result in
@@ -897,7 +905,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         reloadHistory()
     }
 
-    @objc private func saveQueryAs(_ sender: Any?) {
+    @objc func saveQueryAs(_ sender: Any?) {
         guard let connection = activeId, let selection else {
             showStatus("aucune collection", ok: false)
             return
@@ -1071,25 +1079,25 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         queryBuilder.load(text: text)
     }
 
-    @objc private func showFirstPage(_ sender: Any?) {
+    @objc func showFirstPage(_ sender: Any?) {
         guard pagingEnabled, page > 1 else { return }
         page = 1
         rerunPage()
     }
 
-    @objc private func showPreviousPage(_ sender: Any?) {
+    @objc func showPreviousPage(_ sender: Any?) {
         guard pagingEnabled, page > 1 else { return }
         page -= 1
         rerunPage()
     }
 
-    @objc private func showNextPage(_ sender: Any?) {
+    @objc func showNextPage(_ sender: Any?) {
         guard nextPageButton.isEnabled else { return }
         page += 1
         rerunPage()
     }
 
-    @objc private func showLastPage(_ sender: Any?) {
+    @objc func showLastPage(_ sender: Any?) {
         guard lastPageButton.isEnabled else { return }
         if let knownCount {
             page = lastPageNumber(knownCount)
@@ -1105,7 +1113,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
-    @objc private func jumpToPage(_ sender: Any?) {
+    @objc func jumpToPage(_ sender: Any?) {
         guard pagingEnabled, selection != nil else { return }
         var next = max(1, Int(pageField.stringValue) ?? page)
         if let knownCount {
@@ -1115,7 +1123,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         rerunPage()
     }
 
-    @objc private func countCollection(_ sender: Any?) {
+    @objc func countCollection(_ sender: Any?) {
         countMatching { [weak self] count in
             guard let self else { return }
             self.knownCount = count
@@ -1217,6 +1225,85 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         button.font = .systemFont(ofSize: 12, weight: .regular)
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
+    }
+
+    func persistWorkbenchState() {
+        storeFields()
+        if splitView.subviews.count >= 2 {
+            let width = splitView.subviews[0].frame.width
+            UserDefaults.standard.set(Double(width), forKey: WorkbenchDefaults.sidebarWidth)
+        }
+        let stored = tabs.map { tab in
+            StoredTab(
+                title: tab.title,
+                connectionId: tab.connectionId,
+                database: tab.database,
+                collection: tab.collection,
+                filter: tab.filter,
+                projection: tab.projection,
+                sort: tab.sort,
+                limit: tab.limit,
+                pipeline: tab.pipeline,
+                page: tab.page
+            )
+        }
+        if let data = try? JSONEncoder().encode(stored) {
+            UserDefaults.standard.set(data, forKey: WorkbenchDefaults.tabs)
+        }
+        UserDefaults.standard.set(tabIndex, forKey: WorkbenchDefaults.tabIndex)
+    }
+
+    private func restoreWorkbenchState() {
+        guard let data = UserDefaults.standard.data(forKey: WorkbenchDefaults.tabs),
+              let stored = try? JSONDecoder().decode([StoredTab].self, from: data),
+              !stored.isEmpty else { return }
+        tabs = stored.map { entry in
+            var tab = ResultTab(title: entry.title)
+            tab.connectionId = entry.connectionId
+            tab.database = entry.database
+            tab.collection = entry.collection
+            tab.filter = entry.filter
+            tab.projection = entry.projection
+            tab.sort = entry.sort
+            tab.limit = entry.limit
+            tab.pipeline = entry.pipeline
+            tab.page = entry.page
+            return tab
+        }
+        let savedIndex = UserDefaults.standard.integer(forKey: WorkbenchDefaults.tabIndex)
+        tabIndex = tabs.indices.contains(savedIndex) ? savedIndex : 0
+        showCurrentTab()
+    }
+}
+
+private enum WorkbenchDefaults {
+    static let sidebarWidth = "Workbench.sidebarWidth"
+    static let tabs = "Workbench.tabs"
+    static let tabIndex = "Workbench.tabIndex"
+}
+
+private struct StoredTab: Codable {
+    var title: String
+    var connectionId: String?
+    var database: String?
+    var collection: String?
+    var filter: String
+    var projection: String
+    var sort: String
+    var limit: String
+    var pipeline: String
+    var page: Int
+}
+
+extension MainWindowController: NSWindowDelegate {
+    func windowWillClose(_ notification: Notification) {
+        persistWorkbenchState()
+    }
+}
+
+extension MainWindowController: NSSplitViewDelegate {
+    func splitViewDidResizeSubviews(_ notification: Notification) {
+        persistWorkbenchState()
     }
 }
 
