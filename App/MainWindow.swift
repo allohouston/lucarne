@@ -31,6 +31,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let lastPageButton = pagerButton("»")
     private let pageField = queryField("Page")
     private let rangeLabel = NSTextField(labelWithString: "")
+    private let viewModeControl = NSSegmentedControl(labels: ["Table", "Arbre"], trackingMode: .selectOne, target: nil, action: nil)
     private let selectionLabel = NSTextField(labelWithString: "")
     private let countButton = NSButton(title: "Compter", target: nil, action: nil)
     private var page = 1
@@ -195,6 +196,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         pagerRow.orientation = .horizontal
         pagerRow.spacing = 6
         pagerRow.translatesAutoresizingMaskIntoConstraints = false
+        viewModeControl.controlSize = .small
+        viewModeControl.font = .systemFont(ofSize: 11)
+        viewModeControl.target = self
+        viewModeControl.action = #selector(viewModeChanged(_:))
+        viewModeControl.selectedSegment = 0
+        viewModeControl.toolTip = "Afficher les documents en table (⌘1) ou en arbre (⌘2)"
+        viewModeControl.setAccessibilityLabel("Affichage des documents")
+        viewModeControl.translatesAutoresizingMaskIntoConstraints = false
 
         let right = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 560))
         results.translatesAutoresizingMaskIntoConstraints = false
@@ -207,6 +216,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         right.addSubview(pipelineField)
         right.addSubview(actionRow)
         right.addSubview(pagerRow)
+        right.addSubview(viewModeControl)
         right.addSubview(results)
         NSLayoutConstraint.activate([
             colorBar.topAnchor.constraint(equalTo: right.topAnchor),
@@ -234,7 +244,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             actionRow.trailingAnchor.constraint(lessThanOrEqualTo: right.trailingAnchor, constant: -8),
             pagerRow.topAnchor.constraint(equalTo: actionRow.bottomAnchor, constant: 6),
             pagerRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
-            pagerRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
+            pagerRow.trailingAnchor.constraint(lessThanOrEqualTo: viewModeControl.leadingAnchor, constant: -8),
+            viewModeControl.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
+            viewModeControl.centerYAnchor.constraint(equalTo: pagerRow.centerYAnchor),
             results.heightAnchor.constraint(greaterThanOrEqualToConstant: 160),
             results.topAnchor.constraint(equalTo: pagerRow.bottomAnchor, constant: 6),
             results.leadingAnchor.constraint(equalTo: right.leadingAnchor),
@@ -564,6 +576,30 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         if !update.set.isEmpty { params["set"] = update.set }
         if !update.unset.isEmpty { params["unset"] = update.unset }
         mutate("documents.update", params)
+    }
+
+    @objc private func viewModeChanged(_ sender: NSSegmentedControl) {
+        setTreeMode(sender.selectedSegment == 1)
+    }
+
+    @objc func showTableView(_ sender: Any?) {
+        setTreeMode(false)
+    }
+
+    @objc func showTreeView(_ sender: Any?) {
+        setTreeMode(true)
+    }
+
+    private func setTreeMode(_ tree: Bool) {
+        guard tabs.indices.contains(tabIndex) else { return }
+        tabs[tabIndex].tree = tree
+        syncViewMode()
+    }
+
+    private func syncViewMode() {
+        let tree = tabs.indices.contains(tabIndex) && tabs[tabIndex].tree
+        viewModeControl.selectedSegment = tree ? 1 : 0
+        results.showsTree = tree
     }
 
     @objc func newResultTab(_ sender: Any?) {
@@ -1004,6 +1040,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         results.show(documents: [])
         tabs = [ResultTab()]
         tabIndex = 0
+        syncViewMode()
         setFilter("{}")
         projectionField.stringValue = ""
         sortField.stringValue = ""
@@ -1068,6 +1105,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         page = max(1, tab.page)
         forgetCount()
         results.rootTitle = tab.collection ?? tab.title
+        syncViewMode()
         results.show(documents: tab.documents)
         updatePager(shown: tab.documents.count, paging: tab.database != nil)
         reloadTabs()
@@ -1297,7 +1335,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 sort: tab.sort,
                 limit: tab.limit,
                 pipeline: tab.pipeline,
-                page: tab.page
+                page: tab.page,
+                tree: tab.tree
             )
         }
         if let data = try? JSONEncoder().encode(stored) {
@@ -1321,6 +1360,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             tab.limit = entry.limit
             tab.pipeline = entry.pipeline
             tab.page = entry.page
+            tab.tree = entry.tree ?? false
             return tab
         }
         let savedIndex = UserDefaults.standard.integer(forKey: WorkbenchDefaults.tabIndex)
@@ -1346,6 +1386,17 @@ private struct StoredTab: Codable {
     var limit: String
     var pipeline: String
     var page: Int
+    var tree: Bool?
+}
+
+extension MainWindowController: NSMenuItemValidation {
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(showTableView(_:)) || item.action == #selector(showTreeView(_:)) {
+            let tree = tabs.indices.contains(tabIndex) && tabs[tabIndex].tree
+            item.state = (item.action == #selector(showTreeView(_:))) == tree ? .on : .off
+        }
+        return true
+    }
 }
 
 extension MainWindowController: NSWindowDelegate {

@@ -48,8 +48,23 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     private var expanded: [Set<[String]>] = [[]]
     private var edits: [String: String] = [:]
     private var keepNavigation = false
+    private let tableScroll = NSScrollView()
+    private let treeScroll = NSScrollView()
+    private let outline = NSOutlineView()
+    private let treeSource = TreeSource()
 
-    var isSteppedInto: Bool { !trail.isEmpty }
+    // La vue arbre ignore le Step Into : ⌘J et Supprimer visent le document racine de la ligne choisie.
+    var showsTree = false {
+        didSet {
+            guard showsTree != oldValue else { return }
+            tableScroll.isHidden = showsTree
+            treeScroll.isHidden = !showsTree
+            updateCrumbs()
+            onSelection?(selectionCount)
+        }
+    }
+
+    var isSteppedInto: Bool { !trail.isEmpty && !showsTree }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -70,10 +85,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         table.menu = cellMenu
         table.headerView?.menu = headerMenu
 
-        let scroll = NSScrollView()
+        let scroll = tableScroll
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.documentView = table
+        configureTree()
         crumbBar.orientation = .horizontal
         crumbBar.spacing = 4
         crumbBar.alignment = .centerY
@@ -81,8 +97,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         crumbBar.isHidden = true
         crumbBar.translatesAutoresizingMaskIntoConstraints = false
         scroll.translatesAutoresizingMaskIntoConstraints = false
+        treeScroll.translatesAutoresizingMaskIntoConstraints = false
+        treeScroll.isHidden = true
         addSubview(crumbBar)
         addSubview(scroll)
+        addSubview(treeScroll)
         crumbHeight = crumbBar.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             crumbHeight,
@@ -93,7 +112,56 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+            treeScroll.topAnchor.constraint(equalTo: crumbBar.bottomAnchor),
+            treeScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            treeScroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            treeScroll.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+    }
+
+    private func configureTree() {
+        outline.dataSource = treeSource
+        outline.delegate = treeSource
+        outline.style = .fullWidth
+        outline.rowHeight = 22
+        outline.usesAlternatingRowBackgroundColors = true
+        outline.allowsMultipleSelection = true
+        outline.columnAutoresizingStyle = .noColumnAutoresizing
+        outline.indentationPerLevel = 14
+        outline.setAccessibilityLabel("Arbre des documents")
+        for (id, title, width) in [("field", "Champ", 280.0), ("value", "Valeur", 380.0), ("type", "Type", 110.0)] {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
+            column.title = title
+            column.width = width
+            column.minWidth = 80
+            outline.addTableColumn(column)
+            if id == "field" { outline.outlineTableColumn = column }
+        }
+        treeSource.onSelection = { [weak self] count in
+            guard let self, self.showsTree else { return }
+            self.onSelection?(count)
+        }
+        treeScroll.hasVerticalScroller = true
+        treeScroll.hasHorizontalScroller = true
+        treeScroll.documentView = outline
+    }
+
+    private var selectionCount: Int {
+        showsTree ? treeSource.selectedRoots(in: outline).count : table.selectedRowIndexes.count
+    }
+
+    private func selectedTreeRoot() -> Int? {
+        (outline.item(atRow: outline.selectedRow) as? TreeNode)?.root
+    }
+
+    private func reloadTree() {
+        treeSource.roots = documents.enumerated().map { TreeNode(label: documentLabel($0.element), value: $0.element, root: $0.offset) }
+        outline.reloadData()
+        if let only = treeSource.roots.first, treeSource.roots.count == 1 { outline.expandItem(only) }
+    }
+
+    private func documentLabel(_ document: [String: Any]) -> String {
+        document["_id"].map { cellText($0, truncate: false) } ?? "(sans _id)"
     }
 
     @available(*, unavailable)
@@ -127,6 +195,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             }
         }
         rebuild()
+        reloadTree()
     }
 
     func refresh() {
@@ -140,7 +209,8 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     func selectedDocument() -> [String: Any]? {
-        document(at: table.selectedRow)
+        if showsTree { return selectedTreeRoot().map { documents[$0] } }
+        return document(at: table.selectedRow)
     }
 
     func snapshot() -> [[String: Any]] {
@@ -148,6 +218,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     func pendingUpdate() -> DocumentUpdate? {
+        guard !showsTree else { return nil }
         var roots = Set<Int>()
         for key in edits.keys {
             let head = key.split(separator: "\u{1e}", maxSplits: 1).first.map(String.init) ?? ""
@@ -171,10 +242,16 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     func copySelectedRow() -> Bool {
-        let row = table.selectedRow
-        guard lines.indices.contains(row) else { return false }
-        let line = lines[row]
-        let payload: Any = trail.isEmpty ? documents[line.root] : (line.wrapped ? line.fields["valeur"] ?? NSNull() : line.fields)
+        let payload: Any
+        if showsTree {
+            guard let root = selectedTreeRoot() else { return false }
+            payload = documents[root]
+        } else {
+            let row = table.selectedRow
+            guard lines.indices.contains(row) else { return false }
+            let line = lines[row]
+            payload = trail.isEmpty ? documents[line.root] : (line.wrapped ? line.fields["valeur"] ?? NSNull() : line.fields)
+        }
         let text = prettyJSON(payload)
         guard !text.isEmpty else { return false }
         NSPasteboard.general.clearContents()
@@ -396,9 +473,10 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             crumbBar.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
-        crumbBar.isHidden = trail.isEmpty
-        crumbHeight.constant = trail.isEmpty ? 0 : 26
-        guard !trail.isEmpty else { return }
+        let visible = !trail.isEmpty && !showsTree
+        crumbBar.isHidden = !visible
+        crumbHeight.constant = visible ? 26 : 0
+        guard visible else { return }
         let labels = [rootTitle] + trail.map(\.label)
         for (depth, label) in labels.enumerated() {
             if depth > 0 {
@@ -582,6 +660,117 @@ private func resolve(_ value: Any?, _ components: [String]) -> Any? {
         }
     }
     return current
+}
+
+// Un nœud de la vue arbre : un document, un champ, un élément de tableau ou une valeur EJSON (feuille).
+private final class TreeNode {
+    let label: String
+    let value: Any?
+    let root: Int
+
+    init(label: String, value: Any?, root: Int) {
+        self.label = label
+        self.value = value
+        self.root = root
+    }
+
+    lazy var children: [TreeNode] = {
+        if isSubdocument(value), let object = value as? [String: Any] {
+            return columnKeys(in: [object]).map { TreeNode(label: $0, value: object[$0], root: root) }
+        }
+        if let array = value as? [Any] {
+            return array.enumerated().map { TreeNode(label: "[\($0.offset)]", value: $0.element, root: root) }
+        }
+        return []
+    }()
+
+    var valueText: String {
+        if isSubdocument(value), let object = value as? [String: Any] {
+            return "{ \(object.count) champ\(object.count > 1 ? "s" : "") }"
+        }
+        if let array = value as? [Any] {
+            return "[ \(array.count) élément\(array.count > 1 ? "s" : "") ]"
+        }
+        return cellText(value, truncate: false)
+    }
+
+    var typeText: String {
+        guard let value else { return "" }
+        if value is NSNull { return "null" }
+        if value is String { return "Chaîne" }
+        if let number = value as? NSNumber {
+            if boolValue(number) != nil { return "Booléen" }
+            return CFNumberIsFloatType(number) ? "Double" : "Entier"
+        }
+        if let object = value as? [String: Any] {
+            let names = [
+                "$oid": "ObjectId", "$date": "Date", "$numberLong": "Long", "$numberDecimal": "Decimal128",
+                "$numberInt": "Int32", "$numberDouble": "Double", "$binary": "Binaire",
+                "$regularExpression": "Regex", "$timestamp": "Timestamp",
+            ]
+            if let name = names.first(where: { object[$0.key] != nil })?.value { return name }
+            return isSubdocument(object) ? "Document" : "EJSON"
+        }
+        return value is [Any] ? "Tableau" : ""
+    }
+}
+
+private final class TreeSource: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
+    var roots: [TreeNode] = []
+    var onSelection: ((Int) -> Void)?
+
+    func selectedRoots(in outline: NSOutlineView) -> Set<Int> {
+        Set(outline.selectedRowIndexes.compactMap { (outline.item(atRow: $0) as? TreeNode)?.root })
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+        guard let item else { return roots.count }
+        return (item as? TreeNode)?.children.count ?? 0
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+        guard let item else { return roots[index] }
+        return (item as! TreeNode).children[index]
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        !((item as? TreeNode)?.children.isEmpty ?? true)
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        guard let node = item as? TreeNode, let id = tableColumn?.identifier.rawValue else { return nil }
+        let identifier = NSUserInterfaceItemIdentifier("tree.\(id)")
+        let cell = outlineView.makeView(withIdentifier: identifier, owner: nil) as? ResultCell ?? {
+            let cell = ResultCell()
+            cell.identifier = identifier
+            cell.field.isEditable = false
+            return cell
+        }()
+        cell.field.isSelectable = true
+        cell.icon.image = nil
+        switch id {
+        case "field":
+            cell.field.stringValue = node.label
+            cell.icon.image = valueSymbol(node.value).flatMap { typeIcon($0, pointSize: 10) }
+        case "value":
+            cell.field.stringValue = node.valueText
+        default:
+            cell.field.stringValue = node.typeText
+        }
+        cell.field.font = id == "type" ? .systemFont(ofSize: 11) : .monospacedSystemFont(ofSize: 12, weight: .regular)
+        cell.field.textColor = id == "type" ? .secondaryLabelColor : .labelColor
+        let spoken = "\(node.label), \(node.valueText), \(node.typeText)"
+        cell.setAccessibilityElement(true)
+        cell.setAccessibilityRole(.cell)
+        cell.setAccessibilityLabel(spoken)
+        cell.field.setAccessibilityLabel(spoken)
+        return cell
+    }
+
+    func outlineViewSelectionDidChange(_ notification: Notification) {
+        guard let outline = notification.object as? NSOutlineView else { return }
+        onSelection?(selectedRoots(in: outline).count)
+    }
 }
 
 private final class ResultCell: NSTableCellView {

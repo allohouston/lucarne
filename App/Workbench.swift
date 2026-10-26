@@ -12,6 +12,7 @@ struct ResultTab {
     var limit = "50"
     var pipeline = ""
     var page = 1
+    var tree = false
 }
 
 struct SavedQuery: Codable, Equatable {

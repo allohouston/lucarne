@@ -79,6 +79,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         documentMenu.addItem(withTitle: "Supprimer", action: #selector(MainWindowController.deleteRow(_:)), keyEquivalent: "")
         let copy = documentMenu.addItem(withTitle: "Copier la ligne", action: #selector(MainWindowController.copyRow(_:)), keyEquivalent: "c")
         copy.keyEquivalentModifierMask = [.command, .shift]
+        documentMenu.addItem(.separator())
+        documentMenu.addItem(withTitle: "Vue table", action: #selector(MainWindowController.showTableView(_:)), keyEquivalent: "1")
+        documentMenu.addItem(withTitle: "Vue arbre", action: #selector(MainWindowController.showTreeView(_:)), keyEquivalent: "2")
         documentItem.submenu = documentMenu
 
         let analysisItem = NSMenuItem(title: "Analyse", action: nil, keyEquivalent: "")
