@@ -195,7 +195,7 @@ final class EJSONTests: XCTestCase {
             throw XCTSkip("MONGO_TEST_URI not set")
         }
         let database = "mongoexplorer_test_\(UUID().uuidString.prefix(8))"
-        let engine = SwiftEngine()
+        let engine = SwiftEngine(journalURL: nil)
         _ = try await call(engine, "connections.connect", ["connection": "t", "uri": uri])
         _ = try await call(
             engine, "connections.connect",
@@ -262,7 +262,7 @@ final class EJSONTests: XCTestCase {
         }
         let database = "mongoexplorer_test_\(UUID().uuidString.prefix(8))"
         let cluster = try await MongoCluster(connectingTo: ConnectionSettings(uri))
-        let engine = SwiftEngine()
+        let engine = SwiftEngine(journalURL: nil)
         do {
             _ = try await call(engine, "connections.connect", ["connection": "t", "uri": uri])
             let types = cluster[database]["types"]

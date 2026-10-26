@@ -15,8 +15,9 @@ public final class SwiftEngine {
     /// Above this many documents, an update, replace, or delete is refused instead of journaled.
     public let journalLimit: Int
 
-    /// Without a journal URL, writes are not journaled: only tests do that, the app always gives one.
-    public init(journalURL: URL? = nil, journalLimit: Int = 10_000) {
+    /// With a nil journal URL, writes are not journaled: only tests do that, the app always gives one.
+    public init(journalURL: URL?, journalLimit: Int = 10_000) {
+        precondition((0 ... 1_000_000).contains(journalLimit), "journalLimit hors de 0…1 000 000")
         self.journalURL = journalURL
         self.journalLimit = journalLimit
     }
@@ -133,8 +134,10 @@ public final class SwiftEngine {
                 var update = Document()
                 if hasSet { update["$set"] = try Self.optionalDocument(params, "set") }
                 if hasUnset { update["$unset"] = try Self.optionalDocument(params, "unset") }
-                try await self.journalBefore("update", session, id, database, collection, filter)
-                let reply = try await session.cluster[database][collection].updateOne(where: filter, to: update)
+                let entry = try await self.journalBefore("update", session, id, database, collection, filter)
+                let reply = try await Self.write(entry, applied: Self.applied) {
+                    try await session.cluster[database][collection].updateOne(where: filter, to: update)
+                }
                 try Self.checkWrite(reply.ok)
                 return ["matchedCount": reply.updatableCount, "modifiedCount": reply.updatedCount]
             }
@@ -146,8 +149,10 @@ public final class SwiftEngine {
                 let filter = try Self.idFilter(params)
                 let session = try self.session(id)
                 try self.assertWritable(session)
-                try await self.journalBefore("delete", session, id, database, collection, filter)
-                let reply = try await session.cluster[database][collection].deleteOne(where: filter)
+                let entry = try await self.journalBefore("delete", session, id, database, collection, filter)
+                let reply = try await Self.write(entry, applied: { $0.ok == 1 && ($0.writeErrors ?? []).isEmpty }) {
+                    try await session.cluster[database][collection].deleteOne(where: filter)
+                }
                 try Self.checkWrite(reply.ok)
                 return ["deletedCount": reply.deletes]
             }
@@ -161,11 +166,10 @@ public final class SwiftEngine {
                 let session = try self.session(id)
                 try self.assertWritable(session)
                 replacement["_id"] = nil
-                try await self.journalBefore("replace", session, id, database, collection, filter)
-                let reply = try await session.cluster[database][collection].updateOne(
-                    where: filter,
-                    to: replacement
-                )
+                let entry = try await self.journalBefore("replace", session, id, database, collection, filter)
+                let reply = try await Self.write(entry, applied: Self.applied) {
+                    try await session.cluster[database][collection].updateOne(where: filter, to: replacement)
+                }
                 try Self.checkWrite(reply.ok)
                 return ["matchedCount": reply.updatableCount, "modifiedCount": reply.updatedCount]
             }
@@ -222,11 +226,15 @@ public final class SwiftEngine {
             }
         case "journal.documents":
             run(completion) {
-                guard let operation = Self.number(params["operation"]) else {
+                guard let number = Self.number(params["operation"]), let operation = Int64(exactly: number) else {
                     throw SwiftEngineError.failure("operation manquant")
                 }
-                let documents = try self.requiredJournal().documents(operation: Int64(operation))
-                return ["documents": documents.map(EJSON.object(from:))]
+                let documents = try self.requiredJournal().documents(operation: operation)
+                // `documents` is relaxed, for display only; a restore needs `bson`, which keeps every type and the key order.
+                return [
+                    "documents": documents.map(EJSON.object(from:)),
+                    "bson": documents.map { $0.makeData().base64EncodedString() },
+                ]
             }
         default:
             completion(.failure(SwiftEngineError.unknownMethod(method)))
@@ -375,7 +383,7 @@ public final class SwiftEngine {
     private func journal() throws -> Journal? {
         guard let journalURL else { return nil }
         return try lock.withLock {
-            if let openedJournal { return openedJournal }
+            if let openedJournal, openedJournal.isCurrent { return openedJournal }
             let journal = try Journal(url: journalURL)
             openedJournal = journal
             return journal
@@ -387,6 +395,16 @@ public final class SwiftEngine {
         return journal
     }
 
+    private struct JournalEntry {
+        let journal: Journal
+        let operation: Int64
+
+        /// The write already ran: when its outcome cannot be recorded, the operation stays `pending`, which is still true.
+        func settle(applied: Bool) {
+            try? journal.settle(operation: operation, applied: applied)
+        }
+    }
+
     /// Commits the documents matched by `filter` to the journal before the write: when this throws,
     /// the write must not run. One operation per call, whatever the number of documents.
     private func journalBefore(
@@ -396,8 +414,8 @@ public final class SwiftEngine {
         _ database: String,
         _ collection: String,
         _ filter: Document
-    ) async throws {
-        guard let journal = try journal() else { return }
+    ) async throws -> JournalEntry? {
+        guard let journal = try journal() else { return nil }
         let target = session.cluster[database][collection]
         let documents = try await target.find(filter).limit(journalLimit + 1).drain()
         if documents.count > journalLimit {
@@ -406,7 +424,7 @@ public final class SwiftEngine {
                 "\(count) documents concernés, au-delà du plafond du journal (\(journalLimit)) : écriture refusée"
             )
         }
-        try journal.record(
+        let operation = try journal.record(
             connection: connection,
             database: database,
             collection: collection,
@@ -414,6 +432,27 @@ public final class SwiftEngine {
             filter: filter,
             documents: documents
         )
+        return JournalEntry(journal: journal, operation: operation)
+    }
+
+    private static func write<Reply>(
+        _ entry: JournalEntry?,
+        applied: (Reply) -> Bool,
+        _ work: () async throws -> Reply
+    ) async throws -> Reply {
+        let reply: Reply
+        do {
+            reply = try await work()
+        } catch {
+            entry?.settle(applied: false)
+            throw error
+        }
+        entry?.settle(applied: applied(reply))
+        return reply
+    }
+
+    private static func applied(_ reply: UpdateReply) -> Bool {
+        reply.ok == 1 && (reply.writeErrors ?? []).isEmpty
     }
 
     private static func operationObject(from operation: Journal.Operation) -> [String: Any] {
@@ -426,6 +465,7 @@ public final class SwiftEngine {
         document["date"] = operation.date
         document["filter"] = operation.filter
         document["documentCount"] = operation.documentCount
+        document["status"] = operation.status
         return EJSON.object(from: document)
     }
 
@@ -486,7 +526,18 @@ public final class SwiftEngine {
         guard let id = params["id"] else {
             throw SwiftEngineError.failure("id manquant")
         }
-        return try EJSON.document(from: ["_id": id])
+        let filter = try EJSON.document(from: ["_id": id])
+        // Mongo forbids `$` subfields in an `_id`: one here is a query operator that could match many documents.
+        if let value = filter["_id"], containsOperator(value) {
+            throw SwiftEngineError.failure("id invalide : opérateur $ refusé")
+        }
+        return filter
+    }
+
+    private static func containsOperator(_ value: Primitive) -> Bool {
+        guard let document = value as? Document else { return false }
+        if !document.isArray, document.keys.contains(where: { $0.hasPrefix("$") }) { return true }
+        return document.values.contains(where: containsOperator)
     }
 
     private static func ejsonValueObject(_ value: Primitive) -> Any {

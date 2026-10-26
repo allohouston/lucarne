@@ -289,13 +289,13 @@ final class SSHTunnelTests: XCTestCase {
             "connection": "a", "uri": "mongodb://localhost",
             "ssh": ["host": "h", "user": "u", "mongoHost": "localhost", "mongoPort": 27017, "password": "p"],
         ]
-        await assertFailure(SwiftEngine(), params, "vérification de la clé d’hôte SSH indisponible")
+        await assertFailure(SwiftEngine(journalURL: nil), params, "vérification de la clé d’hôte SSH indisponible")
     }
 
     // MARK: - connections.connect, before any network
 
     func testConnectSSHParams() async {
-        let engine = SwiftEngine()
+        let engine = SwiftEngine(journalURL: nil)
         engine.hostKeyVerifier = SSHHostKeyVerifier(store: MemoryHostKeys()) { _, _, _ in false }
         let base: [String: Any] = ["connection": "a", "uri": "mongodb://localhost"]
         func with(_ ssh: Any) -> [String: Any] { base.merging(["ssh": ssh]) { $1 } }
@@ -345,7 +345,7 @@ final class SSHTunnelTests: XCTestCase {
             "host": host, "user": user, "mongoHost": mongo.hostname, "mongoPort": mongo.port, "privateKey": key,
         ]
         if let passphrase = environment["SSH_TEST_PASSPHRASE"] { ssh["passphrase"] = passphrase }
-        let engine = SwiftEngine()
+        let engine = SwiftEngine(journalURL: nil)
         engine.hostKeyVerifier = SSHHostKeyVerifier(store: MemoryHostKeys()) { _, _, _ in true }
         let params: [String: Any] = ["connection": "a", "uri": uri, "ssh": ssh]
 

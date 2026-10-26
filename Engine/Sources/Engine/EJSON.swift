@@ -485,102 +485,14 @@ public enum EJSON {
 
 // MARK: - Canonical text
 
-/// Canonical Extended JSON as text, in the document's key order: every BSON type survives the
-/// round trip, unlike the relaxed `[String: Any]` form.
+/// Canonical Extended JSON as text, in the document's key order: how the journal stored documents
+/// before raw BSON. A subdocument whose first key is a wrapper such as `$oid` reads back as that type.
 extension EJSON {
-    public static func canonicalText(from document: Document) throws -> String {
-        var text = ""
-        try writeCanonical(document, to: &text)
-        return text
-    }
-
     public static func document(fromCanonicalText text: String) throws -> Document {
         var parser = JSONTextParser(bytes: Array(text.utf8))
         let value = try parser.parse()
         guard case .object(let pairs) = value else { throw Failure(description: "canonical text is not an object") }
         return try orderedDocument(pairs)
-    }
-
-    private static func writeCanonical(_ primitive: Primitive, to text: inout String) throws {
-        func wrapper(_ key: String, _ value: String) {
-            text += "{" + quoted(key) + ":" + quoted(value) + "}"
-        }
-        switch primitive {
-        case let value as String:
-            text += quoted(value)
-        case let value as Bool:
-            text += value ? "true" : "false"
-        case let value as Int32:
-            wrapper("$numberInt", String(value))
-        case let value as Int:
-            wrapper("$numberLong", String(value))
-        case let value as Double:
-            wrapper("$numberDouble", value.isNaN ? "NaN" : value.isInfinite ? (value < 0 ? "-Infinity" : "Infinity") : String(value))
-        case let value as Date:
-            text += #"{"$date":"#
-            wrapper("$numberLong", String(milliseconds(of: value)))
-            text += "}"
-        case let value as ObjectId:
-            wrapper("$oid", value.hexString)
-        case let value as Binary:
-            text += #"{"$binary":{"base64":"# + quoted(value.data.base64EncodedString())
-                + #","subType":"# + quoted(String(format: "%02x", subTypeByte(value.subType))) + "}}"
-        case let value as Decimal128:
-            let (high, low) = decimal128Bits(value)
-            wrapper("$numberDecimal", decimal128String(high: high, low: low))
-        case let value as RegularExpression:
-            text += #"{"$regularExpression":{"pattern":"# + quoted(value.pattern)
-                + #","options":"# + quoted(value.options) + "}}"
-        case is Null:
-            text += "null"
-        case let value as Timestamp:
-            text += #"{"$timestamp":{"t":\#(UInt32(bitPattern: value.timestamp)),"i":\#(UInt32(bitPattern: value.increment))}}"#
-        case is MinKey:
-            text += #"{"$minKey":1}"#
-        case is MaxKey:
-            text += #"{"$maxKey":1}"#
-        case let value as JavaScriptCode:
-            wrapper("$code", value.code)
-        case let value as JavaScriptCodeWithScope:
-            text += #"{"$code":"# + quoted(value.code) + #","$scope":"#
-            try writeCanonical(value.scope, to: &text)
-            text += "}"
-        case let value as Document:
-            if value.isArray {
-                text += "["
-                for (index, element) in value.values.enumerated() {
-                    if index > 0 { text += "," }
-                    try writeCanonical(element, to: &text)
-                }
-                text += "]"
-            } else {
-                text += "{"
-                for (index, pair) in value.pairs.enumerated() {
-                    if index > 0 { text += "," }
-                    text += quoted(pair.key) + ":"
-                    try writeCanonical(pair.value, to: &text)
-                }
-                text += "}"
-            }
-        default:
-            throw Failure(description: "unsupported BSON value \(type(of: primitive))")
-        }
-    }
-
-    private static func quoted(_ string: String) -> String {
-        var result = "\""
-        for scalar in string.unicodeScalars {
-            switch scalar {
-            case "\"": result += "\\\""
-            case "\\": result += "\\\\"
-            case "\n": result += "\\n"
-            case "\r": result += "\\r"
-            case "\t": result += "\\t"
-            case _ where scalar.value < 0x20: result += String(format: "\\u%04x", scalar.value)
-            default: result.unicodeScalars.append(scalar)
-            }
-        }
-        return result + "\""
     }
 
     private static let wrapperKeys: Set<String> = [

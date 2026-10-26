@@ -8,7 +8,7 @@ final class ConnectionTests: XCTestCase {
     // MARK: - Without Mongo
 
     func testHandlesConnectionMethods() {
-        let engine = SwiftEngine()
+        let engine = SwiftEngine(journalURL: nil)
         for method in [
             "ping", "connections.connect", "connections.disconnect", "databases.list", "collections.list",
             "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
@@ -20,7 +20,7 @@ final class ConnectionTests: XCTestCase {
     }
 
     func testFindCountMissingParams() async {
-        let engine = SwiftEngine()
+        let engine = SwiftEngine(journalURL: nil)
         for method in ["documents.find", "documents.count"] {
             await assertFailure(engine, method, [:], "connection manquant")
             await assertFailure(engine, method, ["connection": "a"], "database manquant")
@@ -32,7 +32,7 @@ final class ConnectionTests: XCTestCase {
     }
 
     func testConnectMissingParams() async {
-        let engine = SwiftEngine()
+        let engine = SwiftEngine(journalURL: nil)
         await assertFailure(engine, "connections.connect", [:], "connection manquant")
         await assertFailure(engine, "connections.connect", ["connection": "a"], "uri manquant")
         await assertFailure(engine, "connections.disconnect", [:], "connection manquant")
@@ -41,13 +41,13 @@ final class ConnectionTests: XCTestCase {
     }
 
     func testUnknownConnection() async {
-        let engine = SwiftEngine()
+        let engine = SwiftEngine(journalURL: nil)
         await assertFailure(engine, "databases.list", ["connection": "a"], "aucune connexion")
         await assertFailure(engine, "collections.list", ["connection": "a", "database": "d"], "aucune connexion")
     }
 
     func testDisconnectUnknownIsOk() async throws {
-        let result = try await call(SwiftEngine(), "connections.disconnect", ["connection": "a"])
+        let result = try await call(SwiftEngine(journalURL: nil), "connections.disconnect", ["connection": "a"])
         XCTAssertEqual((result as? [String: Any])?["ok"] as? Bool, true)
     }
 
@@ -55,7 +55,7 @@ final class ConnectionTests: XCTestCase {
 
     func testConnectListDisconnect() async throws {
         let uri = try testURI()
-        let engine = SwiftEngine()
+        let engine = SwiftEngine(journalURL: nil)
         let connected = try await call(engine, "connections.connect", ["connection": "a", "uri": uri])
         XCTAssertEqual((connected as? [String: Any])?["ok"] as? Bool, true)
 
@@ -84,7 +84,7 @@ final class ConnectionTests: XCTestCase {
     }
 
     func testWriteMissingParams() async throws {
-        let engine = SwiftEngine()
+        let engine = SwiftEngine(journalURL: nil)
         for method in ["documents.insert", "documents.update", "documents.delete", "documents.replace"] {
             await assertFailure(engine, method, [:], "connection manquant")
             await assertFailure(engine, method, ["connection": "a"], "database manquant")
@@ -130,7 +130,7 @@ final class ConnectionTests: XCTestCase {
 
     func testInsertUpdateReplaceDelete() async throws {
         let uri = try testURI()
-        let engine = SwiftEngine()
+        let engine = SwiftEngine(journalURL: nil)
         _ = try await call(engine, "connections.connect", ["connection": "a", "uri": uri])
         let name = "mongoexplorer_test_\(UUID().uuidString.prefix(8))"
         let cluster = try await MongoCluster(connectingTo: ConnectionSettings(uri))
@@ -209,7 +209,7 @@ final class ConnectionTests: XCTestCase {
 
     func testFindAndCount() async throws {
         let uri = try testURI()
-        let engine = SwiftEngine()
+        let engine = SwiftEngine(journalURL: nil)
         _ = try await call(engine, "connections.connect", ["connection": "a", "uri": uri])
         let name = "mongoexplorer_test_\(UUID().uuidString.prefix(8))"
         let cluster = try await MongoCluster(connectingTo: ConnectionSettings(uri))
@@ -263,7 +263,7 @@ final class ConnectionTests: XCTestCase {
     func testConnectFailsOnUnreachableHost() async throws {
         _ = try testURI()
         let started = Date()
-        let engine = SwiftEngine()
+        let engine = SwiftEngine(journalURL: nil)
         do {
             _ = try await call(engine, "connections.connect", ["connection": "a", "uri": "mongodb://127.0.0.1:1"])
             XCTFail("connect should fail")

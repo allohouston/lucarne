@@ -2,6 +2,7 @@ import BSON
 import MongoClient
 import MongoKitten
 import NIOCore
+import SQLite3
 import XCTest
 @testable import Engine
 
@@ -19,8 +20,6 @@ final class JournalTests: XCTestCase {
     }
 
     private var journalURL: URL { directory.appendingPathComponent("journal.sqlite") }
-
-    // MARK: - Canonical EJSON
 
     private func everyType() -> Document {
         var nested = Document()
@@ -53,28 +52,7 @@ final class JournalTests: XCTestCase {
         return document
     }
 
-    func testCanonicalRoundTripKeepsTypesAndOrder() throws {
-        let original = everyType()
-        let text = try EJSON.canonicalText(from: original)
-        let restored = try EJSON.document(fromCanonicalText: text)
-        XCTAssertEqual(restored.makeData(), original.makeData())
-        XCTAssertEqual(restored.keys, original.keys)
-        XCTAssertEqual((restored["nested"] as? Document)?.keys, ["z", "a"])
-    }
-
-    func testCanonicalText() throws {
-        var document = Document()
-        document["b"] = Int32(1)
-        document["a"] = Int(2)
-        document["d"] = 1.0
-        document["t"] = Date(timeIntervalSince1970: 1)
-        document["l"] = ["x", Null()] as Document
-        XCTAssertEqual(
-            try EJSON.canonicalText(from: document),
-            #"{"b":{"$numberInt":"1"},"a":{"$numberLong":"2"},"d":{"$numberDouble":"1.0"},"#
-                + #""t":{"$date":{"$numberLong":"1000"}},"l":["x",null]}"#
-        )
-    }
+    // MARK: - Canonical EJSON (schema 0)
 
     func testCanonicalParserReadsEscapesAndSpaces() throws {
         let document = try EJSON.document(fromCanonicalText: #" { "s" : "a\u00e9\ud83d\ude80\/\"" , "n" : [ ] } "#)
@@ -108,13 +86,106 @@ final class JournalTests: XCTestCase {
         XCTAssertEqual(users[0].id, first)
         XCTAssertEqual(users[0].kind, "delete")
         XCTAssertEqual(users[0].documentCount, 2)
+        XCTAssertEqual(users[0].status, "pending")
         XCTAssertEqual(users[0].filter.makeData(), (["_id": Int32(1)] as Document).makeData())
         XCTAssertLessThan(abs(users[0].date.timeIntervalSinceNow), 60)
         XCTAssertTrue(try journal.operations(connection: "c1", database: "other").isEmpty)
 
+        try journal.settle(operation: first, applied: true)
+        try journal.settle(operation: all[0].id, applied: false)
+        XCTAssertEqual(try journal.operations(connection: "c1").map(\.status), ["failed", "applied"])
+
         let reopened = try Journal(url: journalURL)
         let documents = try reopened.documents(operation: first)
         XCTAssertEqual(documents.map { $0.makeData() }, [everyType().makeData(), (["n": Int32(2)] as Document).makeData()])
+        XCTAssertEqual(documents[0].keys, everyType().keys)
+    }
+
+    func testSubdocumentsThatLookLikeWrappersComeBackUnchanged() throws {
+        var document = Document()
+        document["_id"] = Int32(1)
+        document["regex"] = ["$regex": "abc", "$options": "i"] as Document
+        document["oid"] = ["$oid": "507f1f77bcf86cd799439011", "extra": Int32(1)] as Document
+        document["long"] = ["$numberLong": "12", "z": Int32(1), "a": Int32(2)] as Document
+        document["date"] = ["$date": "not a date"] as Document
+        let filter: Document = ["regex": document["regex"]!]
+
+        let id = try Journal(url: journalURL).record(
+            connection: "c", database: "db", collection: "c", kind: "delete", filter: filter, documents: [document]
+        )
+        let reopened = try Journal(url: journalURL)
+        XCTAssertEqual(try reopened.documents(operation: id).map { $0.makeData() }, [document.makeData()])
+        XCTAssertEqual(try reopened.operations(connection: "c").first?.filter.makeData(), filter.makeData())
+    }
+
+    func testSchema0TextJournalStaysReadable() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try sqlite(journalURL, [
+            """
+            CREATE TABLE operations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, connection TEXT NOT NULL, database TEXT NOT NULL,
+                collection TEXT NOT NULL, kind TEXT NOT NULL, date REAL NOT NULL, filter TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE documents (
+                operation INTEGER NOT NULL REFERENCES operations(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL, document TEXT NOT NULL, PRIMARY KEY (operation, position)
+            )
+            """,
+            "CREATE INDEX operations_by_collection ON operations (connection, database, collection)",
+            #"INSERT INTO operations VALUES (1, 'c', 'db', 'users', 'delete', 1700000000, '{"_id":{"$numberInt":"1"}}')"#,
+            #"INSERT INTO documents VALUES (1, 0, '{"_id":{"$numberInt":"1"},"n":{"$numberLong":"5"},"t":{"$date":{"$numberLong":"-1500"}}}')"#,
+        ])
+
+        let journal = try Journal(url: journalURL)
+        XCTAssertEqual(try sqliteValue(journalURL, "PRAGMA user_version"), "1")
+        let old = try XCTUnwrap(journal.operations(connection: "c").first)
+        XCTAssertEqual(old.status, "unknown")
+        XCTAssertEqual(old.filter.makeData(), (["_id": Int32(1)] as Document).makeData())
+        var expected = Document()
+        expected["_id"] = Int32(1)
+        expected["n"] = Int(5)
+        expected["t"] = Date(timeIntervalSince1970: -1.5)
+        XCTAssertEqual(try journal.documents(operation: 1).map { $0.makeData() }, [expected.makeData()])
+
+        let new = try journal.record(
+            connection: "c", database: "db", collection: "users", kind: "update",
+            filter: ["_id": Int32(2)], documents: [everyType()]
+        )
+        XCTAssertEqual(try journal.documents(operation: new).map { $0.makeData() }, [everyType().makeData()])
+        XCTAssertEqual(try journal.operations(connection: "c").map(\.status), ["pending", "unknown"])
+    }
+
+    func testJournalDocumentsReturnsRawBSON() async throws {
+        var document = Document()
+        document["z"] = Int(5)
+        document["a"] = 2.0
+        let id = try Journal(url: journalURL).record(
+            connection: "c", database: "db", collection: "c", kind: "replace", filter: [:], documents: [document]
+        )
+        let engine = SwiftEngine(journalURL: journalURL)
+        let read = try await call(engine, "journal.documents", ["operation": Int(id)]) as? [String: Any]
+        let bson = try XCTUnwrap(read?["bson"] as? [String])
+        let restored = Document(data: try XCTUnwrap(Data(base64Encoded: bson[0])))
+        XCTAssertEqual(restored.makeData(), document.makeData())
+        XCTAssertEqual(restored.keys, ["z", "a"])
+        XCTAssertTrue(restored["z"] is Int)
+        XCTAssertEqual((read?["documents"] as? [[String: Any]])?.count, 1)
+
+        await assertFailure(engine, "journal.documents", ["operation": Double.nan], "operation manquant")
+        await assertFailure(engine, "journal.documents", ["operation": 1.5], "operation manquant")
+    }
+
+    func testFileIsPrivateAndOutOfBackups() throws {
+        _ = try Journal(url: journalURL)
+        XCTAssertEqual(try mode(journalURL.path), 0o600)
+        XCTAssertEqual(try journalURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: journalURL.path)
+        let journal = try Journal(url: journalURL)
+        try journal.record(connection: "c", database: "d", collection: "c", kind: "delete", filter: [:], documents: [])
+        XCTAssertEqual(try mode(journalURL.path), 0o600)
     }
 
     func testReadOnlyFileRefusesRecord() throws {
@@ -129,9 +200,73 @@ final class JournalTests: XCTestCase {
         XCTAssertTrue(try journal.operations(connection: "c").isEmpty)
     }
 
+    func testLockedFileIsWaitedFor() throws {
+        let journal = try Journal(url: journalURL)
+        let other = Connection()
+        XCTAssertEqual(sqlite3_open(journalURL.path, &other.handle), SQLITE_OK)
+        defer { sqlite3_close(other.handle) }
+        XCTAssertEqual(sqlite3_exec(other.handle, "BEGIN IMMEDIATE", nil, nil, nil), SQLITE_OK)
+        let released = expectation(description: "released")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) {
+            sqlite3_exec(other.handle, "COMMIT", nil, nil, nil)
+            released.fulfill()
+        }
+
+        let started = Date()
+        try journal.record(connection: "c", database: "d", collection: "c", kind: "delete", filter: [:], documents: [])
+        XCTAssertGreaterThan(Date().timeIntervalSince(started), 0.2)
+        wait(for: [released], timeout: 5)
+        XCTAssertEqual(try journal.operations(connection: "c").count, 1)
+    }
+
+    func testCorruptFileGivesItsPathAndTheWayOut() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(repeating: 0x41, count: 4096).write(to: journalURL)
+        XCTAssertThrowsError(try Journal(url: journalURL)) { error in
+            let message = error.localizedDescription
+            XCTAssertTrue(message.hasPrefix("journal indisponible : fichier corrompu"), message)
+            XCTAssertTrue(message.contains(journalURL.path), message)
+            XCTAssertTrue(message.contains("renommez-le"), message)
+        }
+    }
+
+    func testJournalMovedAsideIsReplacedWithoutLosingIt() async throws {
+        let engine = SwiftEngine(journalURL: journalURL)
+        _ = try await call(engine, "journal.operations", ["connection": "c"])
+        try Journal(url: journalURL).record(
+            connection: "c", database: "d", collection: "c", kind: "delete", filter: [:], documents: [["n": Int32(1)]]
+        )
+        let aside = directory.appendingPathComponent("aside.sqlite")
+        try FileManager.default.moveItem(at: journalURL, to: aside)
+
+        let listed = try await call(engine, "journal.operations", ["connection": "c"]) as? [String: Any]
+        XCTAssertEqual((listed?["operations"] as? [Any])?.count, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: journalURL.path))
+        XCTAssertEqual(try Journal(url: aside).operations(connection: "c").count, 1)
+    }
+
+    func testIdWithOperatorIsRefusedBeforeAnything() async {
+        let engine = SwiftEngine(journalURL: journalURL)
+        let base: [String: Any] = ["connection": "a", "database": "d", "collection": "c"]
+        let writes: [(String, [String: Any])] = [
+            ("documents.update", ["set": ["x": 1]]),
+            ("documents.replace", ["document": ["x": 1]]),
+            ("documents.delete", [:]),
+        ]
+        for (method, extra) in writes {
+            for id: Any in [["$gt": 1], ["a": ["$ne": 1]], [["b": ["$in": [1]]]]] as [Any] {
+                let params = base.merging(extra) { $1 }.merging(["id": id]) { $1 }
+                await assertFailure(engine, method, params, "id invalide : opérateur $ refusé")
+            }
+            let wrapped = base.merging(extra) { $1 }.merging(["id": ["$oid": "507f1f77bcf86cd799439011"]]) { $1 }
+            await assertFailure(engine, method, wrapped, "aucune connexion")
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: journalURL.path))
+    }
+
     func testJournalMethodsWithoutJournal() async {
         do {
-            _ = try await call(SwiftEngine(), "journal.operations", ["connection": "a"])
+            _ = try await call(SwiftEngine(journalURL: nil), "journal.operations", ["connection": "a"])
             XCTFail("should fail")
         } catch {
             XCTAssertEqual(error.localizedDescription, "journal indisponible")
@@ -175,7 +310,7 @@ final class JournalTests: XCTestCase {
             _ = try await call(blocked, "connections.disconnect", ["connection": "fav"])
             let stillThere = try await collection.count()
             XCTAssertEqual(stillThere, 1)
-            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: journalURL.path)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: journalURL.path)
 
             // A writable journal keeps the exact image of the deleted document.
             let engine = SwiftEngine(journalURL: journalURL)
@@ -190,6 +325,7 @@ final class JournalTests: XCTestCase {
             XCTAssertEqual(operations?.count, 1)
             XCTAssertEqual(operations?.first?["kind"] as? String, "delete")
             XCTAssertEqual(operations?.first?["documentCount"] as? Int, 1)
+            XCTAssertEqual(operations?.first?["status"] as? String, "applied")
             let read = try await call(engine, "journal.documents", ["operation": operations?.first?["id"] as Any]) as? [String: Any]
             XCTAssertEqual((read?["documents"] as? [[String: Any]])?.first?["zeta"] as? String, everyType()["zeta"] as? String)
 
@@ -208,7 +344,64 @@ final class JournalTests: XCTestCase {
         await cluster.disconnect()
     }
 
+    func testRefusedWriteIsSettledFailed() async throws {
+        guard let uri = ProcessInfo.processInfo.environment["MONGO_TEST_URI"] else {
+            throw XCTSkip("MONGO_TEST_URI not set")
+        }
+        let name = "mongoexplorer_test_\(UUID().uuidString.prefix(8))"
+        let cluster = try await MongoCluster(connectingTo: ConnectionSettings(uri))
+        let engine = SwiftEngine(journalURL: journalURL)
+        do {
+            try await cluster[name]["c"].insert(["_id": Int32(1), "n": Int32(1)])
+            _ = try await call(engine, "connections.connect", ["connection": "fav", "uri": uri])
+            let target: [String: Any] = ["connection": "fav", "database": name, "collection": "c", "id": 1]
+            // An empty field name is a write error on the server.
+            _ = try? await call(engine, "documents.update", target.merging(["set": ["": 2]]) { $1 })
+            _ = try await call(engine, "documents.update", target.merging(["set": ["n": 3]]) { $1 })
+
+            let journal = try Journal(url: journalURL)
+            XCTAssertEqual(try journal.operations(connection: "fav").map(\.status), ["applied", "failed"])
+            _ = try await call(engine, "connections.disconnect", ["connection": "fav"])
+            try await cluster[name].drop()
+        } catch {
+            try? await cluster[name].drop()
+            await cluster.disconnect()
+            throw error
+        }
+        await cluster.disconnect()
+    }
+
     // MARK: - Helpers
+
+    private final class Connection {
+        var handle: OpaquePointer?
+    }
+
+    private func sqlite(_ url: URL, _ statements: [String]) throws {
+        var db: OpaquePointer?
+        guard sqlite3_open(url.path, &db) == SQLITE_OK else { throw XCTSkip("sqlite3_open") }
+        defer { sqlite3_close(db) }
+        for statement in statements {
+            let status = sqlite3_exec(db, statement, nil, nil, nil)
+            XCTAssertEqual(status, SQLITE_OK, String(cString: sqlite3_errmsg(db)))
+        }
+    }
+
+    private func sqliteValue(_ url: URL, _ sql: String) throws -> String? {
+        var db: OpaquePointer?
+        guard sqlite3_open(url.path, &db) == SQLITE_OK else { return nil }
+        defer { sqlite3_close(db) }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW, let text = sqlite3_column_text(statement, 0) else { return nil }
+        return String(cString: text)
+    }
+
+    private func mode(_ path: String) throws -> Int {
+        let attributes = try FileManager.default.attributesOfItem(atPath: path)
+        return (attributes[.posixPermissions] as? NSNumber)?.intValue ?? -1
+    }
 
     private func call(_ engine: SwiftEngine, _ method: String, _ params: [String: Any]) async throws -> Any {
         try await withCheckedThrowingContinuation { continuation in
