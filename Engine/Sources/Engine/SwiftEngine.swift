@@ -466,10 +466,7 @@ public final class SwiftEngine {
     }
 
     private static func message(for error: Error) -> String {
-        if let error = error as? LocalizedError, let description = error.errorDescription {
-            return description
-        }
-        return String(describing: error)
+        ErrorMessages.shortMessage(for: error)
     }
 }
 
