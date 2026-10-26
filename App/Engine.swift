@@ -1,0 +1,80 @@
+import Engine
+import Foundation
+
+struct RpcFailure: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// `SwiftEngine` with what it needs from the app: the journal, the known hosts, and the SSH key files.
+final class AppEngine {
+    private let swift = SwiftEngine(
+        journalURL: ConnectionStore.defaultDirectory().appendingPathComponent("journal.sqlite")
+    )
+
+    init() {
+        swift.hostKeyVerifier = SSHHostKeyVerifier(store: KnownHosts(), prompt: KnownHosts.ask)
+    }
+
+    func request(
+        method: String,
+        params: [String: Any]?,
+        completion: @escaping (Result<Any, Error>) -> Void
+    ) {
+        var params = params
+        if method == "connections.connect" {
+            do {
+                params = try Self.withSSHFiles(params)
+            } catch {
+                completion(.failure(error))
+                return
+            }
+        }
+        swift.request(method: method, params: params, completion: completion)
+    }
+
+    /// `SwiftEngine` never reads the disk: pass it the text of `~/.ssh/config` and the content of
+    /// the key files, chosen like ssh does (the favorite's key, then the IdentityFile entries).
+    private static func withSSHFiles(_ params: [String: Any]?) throws -> [String: Any]? {
+        guard var params, var ssh = params["ssh"] as? [String: Any], let host = ssh["host"] as? String else {
+            return params
+        }
+        let configPath = ("~/.ssh/config" as NSString).expandingTildeInPath
+        var config = ""
+        if FileManager.default.fileExists(atPath: configPath) {
+            guard let text = try? String(contentsOfFile: configPath, encoding: .utf8) else {
+                throw RpcFailure(message: "~/.ssh/config illisible")
+            }
+            config = text
+        }
+        ssh["config"] = config
+        let requested = (ssh["identityFile"] as? String).map { [$0] } ?? []
+        let target = SSHConfig.resolve(config, host: host)
+        ssh["privateKey"] = try readKey(requested + target.identityFiles)
+        if let proxyJump = target.proxyJump, let jump = try? SSHConfig.resolveJump(config, proxyJump) {
+            ssh["jumpPrivateKey"] = try readKey(requested + jump.identityFiles)
+        }
+        params["ssh"] = ssh
+        return params
+    }
+
+    private static func readKey(_ paths: [String]) throws -> Data? {
+        let expanded = paths.filter { !$0.isEmpty }.map { ($0 as NSString).expandingTildeInPath }
+        guard let path = expanded.first(where: { FileManager.default.fileExists(atPath: $0) }) else { return nil }
+        guard let key = FileManager.default.contents(atPath: path) else {
+            throw RpcFailure(message: "clé SSH illisible")
+        }
+        return key
+    }
+
+    /// The key the tunnel would use, the favorite's or one from `~/.ssh/config`, is an RSA key the Swift engine refuses.
+    static func hasRSAKey(_ ssh: SSHTunnel?) -> Bool {
+        guard let ssh else { return false }
+        var tunnel: [String: Any] = ["host": ssh.host]
+        let access = SSHIdentityAccess(ssh)
+        defer { access?.stop() }
+        if let file = access?.url.path ?? ssh.identityFile, !file.isEmpty { tunnel["identityFile"] = file }
+        guard let files = (try? withSSHFiles(["ssh": tunnel]))?["ssh"] as? [String: Any] else { return false }
+        return [files["privateKey"], files["jumpPrivateKey"]].contains { ($0 as? Data).map(SSHPrivateKey.isRSA) == true }
+    }
+}

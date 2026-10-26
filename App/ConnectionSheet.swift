@@ -296,7 +296,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshMongoHostField.stringValue = favorite.ssh?.mongoHost ?? ""
         sshPortField.stringValue = favorite.ssh.map { String($0.mongoPort) } ?? "27017"
         showIdentity(file: favorite.ssh?.identityFile, bookmark: favorite.ssh?.identityBookmark)
-        sshKeyWarningRow?.isHidden = !EngineRouter.hasRSAKey(favorite.ssh)
+        sshKeyWarningRow?.isHidden = !AppEngine.hasRSAKey(favorite.ssh)
         setDetailsEnabled(true)
     }
 
@@ -475,7 +475,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             identityFile: identityFile,
             identityBookmark: identityBookmark
         )
-        sshKeyWarningRow?.isHidden = !EngineRouter.hasRSAKey(tunnel)
+        sshKeyWarningRow?.isHidden = !AppEngine.hasRSAKey(tunnel)
     }
 
     @objc private func newFolder(_ sender: Any?) {

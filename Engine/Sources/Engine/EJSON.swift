@@ -4,8 +4,7 @@ import NIOCore
 
 /// Conversion between relaxed Extended JSON (`[String: Any]`) and BSON `Document`.
 ///
-/// Mirrors what `Sidecar/mongo.ts` does with `EJSON.serialize` / `EJSON.deserialize`
-/// (js-bson 6, relaxed, non-legacy).
+/// Relaxed, non-legacy Extended JSON, as js-bson 6 `EJSON.serialize` / `EJSON.deserialize` produce it.
 public enum EJSON {
     public struct Failure: Error, CustomStringConvertible {
         public let description: String

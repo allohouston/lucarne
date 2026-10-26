@@ -141,7 +141,7 @@ public enum SSHPrivateKey {
     }
 }
 
-/// A local port on 127.0.0.1 relayed through SSH to the Mongo host, like `Sidecar/tunnel.ts`.
+/// A local port on 127.0.0.1 relayed through SSH to the Mongo host.
 final class SSHTunnel {
     static let passwordRefused =
         "L’authentification SSH par mot de passe n’est pas prise en charge : utilise une clé (ssh-keygen -t ed25519)."

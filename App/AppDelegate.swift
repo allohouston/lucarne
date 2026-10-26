@@ -2,7 +2,6 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: MainWindowController!
-    private var node: NodeProcess?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
@@ -10,27 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.showWindow(nil)
         NSApp.activate()
 
-        let node = NodeProcess()
-        self.node = node
-        do {
-            try node.start()
-        } catch {
-            window.showStatus(error.localizedDescription, ok: false)
-            return
-        }
-
-        node.rpc.ping { [weak self] result in
-            DispatchQueue.main.async {
-                switch result {
-                case .success(let text) where text == "pong":
-                    self?.window.ready(rpc: EngineRouter.make(sidecar: node.rpc))
-                case .success(let text):
-                    self?.window.showStatus(text, ok: false)
-                case .failure(let error):
-                    self?.window.showStatus(error.localizedDescription, ok: false)
-                }
-            }
-        }
+        window.ready(rpc: AppEngine())
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -39,7 +18,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         window.persistWorkbenchState()
-        node?.stop()
     }
 
     private func installMenus() {

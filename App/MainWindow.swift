@@ -15,8 +15,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var connectionSheet: ConnectionSheetController?
     private let sidebar = SidebarView()
     private let results = ResultsTable()
-    private let status = NSTextField(labelWithString: "connexion au sidecar…")
-    private var rpc: Engine?
+    private let status = NSTextField(labelWithString: "démarrage du moteur…")
+    private var rpc: AppEngine?
     private var sessions: [Favorite] = []
     private var activeId: String?
     private var selection: (database: String, collection: String)?
@@ -345,9 +345,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func ready(rpc: Engine) {
+    func ready(rpc: AppEngine) {
         self.rpc = rpc
-        showStatus("sidecar prêt", ok: true)
+        showStatus("moteur prêt", ok: true)
     }
 
     func showStatus(_ text: String, ok: Bool, elapsed: TimeInterval? = nil) {
@@ -443,7 +443,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             chooseIdentity(for: favorite) { [weak self] chosen in
                 guard let self else { return }
                 guard let chosen else {
-                    if self.sessions.isEmpty { self.showStatus("sidecar prêt", ok: true) }
+                    if self.sessions.isEmpty { self.showStatus("moteur prêt", ok: true) }
                     return
                 }
                 self.connect(chosen, secrets: secrets)
@@ -454,7 +454,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             askPassphrase(for: favorite) { [weak self] passphrase in
                 guard let self else { return }
                 guard let passphrase else {
-                    if self.sessions.isEmpty { self.showStatus("sidecar prêt", ok: true) }
+                    if self.sessions.isEmpty { self.showStatus("moteur prêt", ok: true) }
                     return
                 }
                 var next = secrets

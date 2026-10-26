@@ -280,7 +280,7 @@ public final class SwiftEngine {
         if let user = params["user"] as? String, !user.isEmpty {
             settings.authentication = .auto(username: user, password: params["password"] as? String ?? "")
         }
-        // Same defaults as the Node sidecar: authSource is the database of the URI, and a
+        // Defaults: authSource is the database of the URI, and a
         // host that does not answer fails after 4 seconds instead of MongoKitten's 300.
         if settings.authenticationSource == nil {
             settings.authenticationSource = settings.targetDatabase
@@ -304,8 +304,8 @@ public final class SwiftEngine {
         await previous?.close()
     }
 
-    /// One connection to the local port, without replica set discovery (the sidecar's
-    /// `directConnection`), and 20 seconds to reach Mongo (its `serverSelectionTimeoutMS`).
+    /// One connection to the local port, without replica set discovery (`directConnection`),
+    /// and 20 seconds to reach Mongo (`serverSelectionTimeoutMS`).
     private static func tunneledSession(
         _ request: SSHTunnel.Request,
         _ settings: ConnectionSettings,

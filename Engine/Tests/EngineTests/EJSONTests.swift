@@ -8,7 +8,7 @@ final class EJSONTests: XCTestCase {
     private let sampleOID = "507f1f77bcf86cd799439011"
     private let sampleISO = "2020-01-02T03:04:05.000Z"
 
-    // MARK: - Conversion (Sidecar/ejson.test.ts find result checks)
+    // MARK: - Conversion
 
     func testOid() throws {
         let doc = typesFixtureDocument(name: "apres")
@@ -101,7 +101,7 @@ final class EJSONTests: XCTestCase {
         assertJSONObjectEqual(roundTrip, oid)
     }
 
-    // MARK: - Live Mongo (Sidecar/ejson.test.ts server flow)
+    // MARK: - Live Mongo
 
     func testAggregate() async throws {
         try await withSeededCollection { engine, database in
@@ -301,7 +301,7 @@ final class EJSONTests: XCTestCase {
         return Document(data: data)
     }
 
-    /// BSON for the `types` document after update (`Sidecar/ejson.test.ts`).
+    /// BSON for the `types` document after update.
     private static let typesFixtureHex =
         "83000000075f696400507f1f77bcf86cd799439011026e616d650006000000617072657300097768656e0088cc35646f01000012636f756e74002a000000000000001370726963650096000000000000000000000000003c3005626c6f620002000000006869036e65737465640014000000026369747900050000004c796f6e000000"
 

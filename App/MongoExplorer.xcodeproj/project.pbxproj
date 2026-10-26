@@ -8,8 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		AA000000000000000000000C /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000003 /* AppDelegate.swift */; };
-		AA000000000000000000000D /* NodeProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000004 /* NodeProcess.swift */; };
-		AA000000000000000000000E /* RpcClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000005 /* RpcClient.swift */; };
+		AA000000000000000000000E /* Engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000005 /* Engine.swift */; };
 		AA000000000000000000000F /* MainWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000006 /* MainWindow.swift */; };
 		AA000000000000000000001A /* Sidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000019 /* Sidebar.swift */; };
 		AA000000000000000000001C /* ResultsTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001B /* ResultsTable.swift */; };
@@ -23,8 +22,7 @@
 
 /* Begin PBXFileReference section */
 		AA0000000000000000000003 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
-		AA0000000000000000000004 /* NodeProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeProcess.swift; sourceTree = "<group>"; };
-		AA0000000000000000000005 /* RpcClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RpcClient.swift; sourceTree = "<group>"; };
+		AA0000000000000000000005 /* Engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engine.swift; sourceTree = "<group>"; };
 		AA0000000000000000000006 /* MainWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindow.swift; sourceTree = "<group>"; };
 		AA0000000000000000000019 /* Sidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sidebar.swift; sourceTree = "<group>"; };
 		AA000000000000000000001B /* ResultsTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultsTable.swift; sourceTree = "<group>"; };
@@ -52,8 +50,7 @@
 			isa = PBXGroup;
 			children = (
 				AA0000000000000000000003 /* AppDelegate.swift */,
-				AA0000000000000000000004 /* NodeProcess.swift */,
-				AA0000000000000000000005 /* RpcClient.swift */,
+				AA0000000000000000000005 /* Engine.swift */,
 				AA0000000000000000000006 /* MainWindow.swift */,
 				AA0000000000000000000019 /* Sidebar.swift */,
 				AA000000000000000000001B /* ResultsTable.swift */,
@@ -137,8 +134,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA000000000000000000000C /* AppDelegate.swift in Sources */,
-				AA000000000000000000000D /* NodeProcess.swift in Sources */,
-				AA000000000000000000000E /* RpcClient.swift in Sources */,
+				AA000000000000000000000E /* Engine.swift in Sources */,
 				AA000000000000000000000F /* MainWindow.swift in Sources */,
 				AA000000000000000000001A /* Sidebar.swift in Sources */,
 				AA000000000000000000001C /* ResultsTable.swift in Sources */,
