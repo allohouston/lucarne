@@ -6,16 +6,50 @@ struct DocumentUpdate {
     var unset: [String: String]
 }
 
-final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
-    var onOpenValue: ((Int, String) -> Void)?
+// Une ligne affichée : un document, un sous-document ou un élément de tableau.
+private struct Line {
+    var root: Int            // index du document racine dans `documents`
+    var base: [String]       // chemin Mongo du contenu de la ligne depuis la racine
+    var fields: [String: Any]
+    var index: Int?          // position dans le tableau parcouru
+    var wrapped: Bool        // élément scalaire exposé dans la colonne « valeur »
+}
+
+private struct Column {
+    var path: [String]
+    var id: String
+    var isIndex = false
+    var parent: [String]?    // chemin déplié qui a produit cette colonne
+    var residual = false     // valeurs non sous-documents d'une colonne dépliée
+}
+
+private struct Crumb {
+    var label: String
+    var component: String
+}
+
+final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
+    var onOpenValue: ((Any, String, Any?) -> Void)?
     var onSelection: ((Int) -> Void)?
     var onCommit: ((DocumentUpdate) -> Void)?
     var onEditError: ((String) -> Void)?
+    var rootTitle = "Documents"
     private let table = DragTable()
-    private var boolTarget: (row: Int, key: String)?
+    private let crumbBar = NSStackView()
+    private var crumbHeight: NSLayoutConstraint!
+    private let cellMenu = NSMenu()
+    private let headerMenu = NSMenu()
+    private var boolTarget: (row: Int, column: Int)?
     private var documents: [[String: Any]] = []
-    private var keys: [String] = []
+    private var lines: [Line] = []
+    private var columns: [Column] = []
+    private var trail: [Crumb] = []
+    private var trailRow = 0
+    private var expanded: [Set<[String]>] = [[]]
     private var edits: [String: String] = [:]
+    private var keepNavigation = false
+
+    var isSteppedInto: Bool { !trail.isEmpty }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -31,12 +65,35 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         table.gridStyleMask = .solidVerticalGridLineMask
         table.gridColor = NSColor.separatorColor.withAlphaComponent(0.18)
         table.setDraggingSourceOperationMask(.copy, forLocal: true)
+        cellMenu.delegate = self
+        headerMenu.delegate = self
+        table.menu = cellMenu
+        table.headerView?.menu = headerMenu
 
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.documentView = table
-        pin(scroll, to: self)
+        crumbBar.orientation = .horizontal
+        crumbBar.spacing = 4
+        crumbBar.alignment = .centerY
+        crumbBar.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+        crumbBar.isHidden = true
+        crumbBar.translatesAutoresizingMaskIntoConstraints = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(crumbBar)
+        addSubview(scroll)
+        crumbHeight = crumbBar.heightAnchor.constraint(equalToConstant: 0)
+        NSLayoutConstraint.activate([
+            crumbHeight,
+            crumbBar.topAnchor.constraint(equalTo: topAnchor),
+            crumbBar.leadingAnchor.constraint(equalTo: leadingAnchor),
+            crumbBar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: crumbBar.bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
     }
 
     @available(*, unavailable)
@@ -44,33 +101,42 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         fatalError("init(coder:) has not been implemented")
     }
 
+    // Après une écriture réussie, le rechargement garde le Step Into et les colonnes dépliées.
+    func keepNavigationOnNextShow() {
+        keepNavigation = true
+    }
+
     func show(documents: [[String: Any]]) {
+        let saved = keepNavigation
+            ? (trail: trail, expanded: expanded, id: trail.isEmpty || !self.documents.indices.contains(trailRow)
+                ? nil : cellText(self.documents[trailRow]["_id"], truncate: false))
+            : nil
+        keepNavigation = false
         self.documents = documents
-        edits = [:]
-        keys = columnKeys(in: documents)
-        table.tableColumns.forEach { table.removeTableColumn($0) }
-        for key in keys {
-            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(key))
-            let header = TypeHeaderCell(textCell: key)
-            header.font = .systemFont(ofSize: 11, weight: .medium)
-            header.symbolName = columnSymbol(key, documents)
-            column.headerCell = header
-            let dated = documents.contains { dateText($0[key]) != nil }
-            column.width = key == "_id" ? 236 : (dated ? 248 : 176)
-            column.minWidth = 80
-            table.addTableColumn(column)
+        trail = []
+        trailRow = 0
+        expanded = [[]]
+        if let saved {
+            expanded = [saved.expanded[0]]
+            if let id = saved.id,
+               let row = documents.firstIndex(where: { cellText($0["_id"], truncate: false) == id }),
+               isContainer(resolve(documents[row], saved.trail.map(\.component))) {
+                trail = saved.trail
+                trailRow = row
+                expanded = saved.expanded
+            }
         }
-        table.reloadData()
-        onSelection?(0)
+        rebuild()
     }
 
     func refresh() {
+        keepNavigation = false
         edits = [:]
         table.reloadData()
     }
 
     func document(at row: Int) -> [String: Any]? {
-        documents.indices.contains(row) ? documents[row] : nil
+        lines.indices.contains(row) ? documents[lines[row].root] : nil
     }
 
     func selectedDocument() -> [String: Any]? {
@@ -82,21 +148,22 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     func pendingUpdate() -> DocumentUpdate? {
-        var rows = Set<Int>()
+        var roots = Set<Int>()
         for key in edits.keys {
             let head = key.split(separator: "\u{1e}", maxSplits: 1).first.map(String.init) ?? ""
-            if let row = Int(head) { rows.insert(row) }
+            if let row = Int(head), lines.indices.contains(row) { roots.insert(lines[row].root) }
         }
-        let selected = table.selectedRow
-        guard let row = rows.contains(selected) ? selected : rows.sorted().first,
-              let document = document(at: row),
-              let id = document["_id"] else { return nil }
+        let selected = lines.indices.contains(table.selectedRow) ? lines[table.selectedRow].root : -1
+        guard let root = roots.contains(selected) ? selected : roots.sorted().first,
+              let id = documents[root]["_id"] else { return nil }
         var set: [String: Any] = [:]
-        for (key, text) in edits where key.hasPrefix("\(row)\u{1e}") {
-            let field = String(key.dropFirst("\(row)\u{1e}".count))
-            guard field != "_id" else { continue }
-            if case .success(let value) = typedEdit(text, original: document[field]) {
-                set[field] = value
+        for (key, text) in edits {
+            let parts = key.split(separator: "\u{1e}", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let row = Int(parts[0]), let index = Int(parts[1]),
+                  lines.indices.contains(row), columns.indices.contains(index), lines[row].root == root,
+                  let target = editTarget(lines[row], columns[index]) else { continue }
+            if case .success(let value) = typedEdit(text, original: target.value) {
+                set[target.path] = value
             }
         }
         if set.isEmpty { return nil }
@@ -104,8 +171,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     func copySelectedRow() -> Bool {
-        guard let document = selectedDocument() else { return false }
-        let text = prettyJSON(document)
+        let row = table.selectedRow
+        guard lines.indices.contains(row) else { return false }
+        let line = lines[row]
+        let payload: Any = trail.isEmpty ? documents[line.root] : (line.wrapped ? line.fields["valeur"] ?? NSNull() : line.fields)
+        let text = prettyJSON(payload)
         guard !text.isEmpty else { return false }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -113,7 +183,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
-        documents.count
+        lines.count
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
@@ -121,10 +191,9 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-        let column = (tableView as? DragTable)?.pressedColumn ?? -1
-        guard column >= 0, column < tableView.tableColumns.count else { return nil }
-        let key = tableView.tableColumns[column].identifier.rawValue
-        return fieldPasteboardItem(key: key, value: document(at: row)?[key] ?? NSNull())
+        let view = (tableView as? DragTable)?.pressedColumn ?? -1
+        guard let index = modelColumn(view), lines.indices.contains(row) else { return nil }
+        return fieldPasteboardItem(key: columns[index].id, value: value(lines[row], columns[index]) ?? NSNull())
     }
 
     func tableView(
@@ -133,11 +202,10 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         willBeginAt screenPoint: NSPoint,
         forRowIndexes rowIndexes: IndexSet
     ) {
-        guard let row = rowIndexes.first else { return }
-        let column = (tableView as? DragTable)?.pressedColumn ?? -1
-        guard column >= 0, column < tableView.tableColumns.count else { return }
-        let key = tableView.tableColumns[column].identifier.rawValue
-        let label = "\(key) = \(cellText(document(at: row)?[key], truncate: true))"
+        guard let row = rowIndexes.first, lines.indices.contains(row) else { return }
+        let view = (tableView as? DragTable)?.pressedColumn ?? -1
+        guard let index = modelColumn(view) else { return }
+        let label = "\(columns[index].id) = \(cellText(value(lines[row], columns[index]), truncate: true))"
         let image = fieldDragImage(label)
         session.enumerateDraggingItems(options: [], for: nil, classes: [NSPasteboardItem.self], searchOptions: [:]) { item, _, _ in
             item.setDraggingFrame(NSRect(origin: .zero, size: image.size), contents: image)
@@ -145,20 +213,23 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard let key = tableColumn?.identifier.rawValue, let document = document(at: row) else { return nil }
+        guard let tableColumn, let index = Int(tableColumn.identifier.rawValue),
+              columns.indices.contains(index), lines.indices.contains(row) else { return nil }
+        let line = lines[row]
+        let column = columns[index]
         let cell = resultCell(in: tableView)
-        let editKey = "\(row)\u{1e}\(key)"
-        let value = document[key]
-        cell.field.stringValue = edits[editKey] ?? cellText(value, truncate: false)
-        cell.field.isEditable = key != "_id" && isInlineEditable(value)
+        let editKey = "\(row)\u{1e}\(index)"
+        let cellValue = value(line, column)
+        cell.field.stringValue = edits[editKey] ?? cellText(cellValue, truncate: false)
+        cell.field.isEditable = editTarget(line, column) != nil && isInlineEditable(cellValue)
         cell.field.isSelectable = true
         cell.field.identifier = NSUserInterfaceItemIdentifier(editKey)
-        cell.icon.image = valueSymbol(value).flatMap { typeIcon($0, pointSize: 10) }
+        cell.icon.image = valueSymbol(cellValue).flatMap { typeIcon($0, pointSize: 10) }
         let spoken = cell.field.stringValue
         cell.setAccessibilityElement(true)
         cell.setAccessibilityRole(.cell)
-        cell.setAccessibilityLabel("\(key), \(spoken)")
-        cell.field.setAccessibilityLabel("\(key), \(spoken)")
+        cell.setAccessibilityLabel("\(column.id), \(spoken)")
+        cell.field.setAccessibilityLabel("\(column.id), \(spoken)")
         return cell
     }
 
@@ -166,9 +237,10 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         guard let field = notification.object as? NSTextField,
               let raw = field.identifier?.rawValue else { return }
         let parts = raw.split(separator: "\u{1e}", maxSplits: 1).map(String.init)
-        guard parts.count == 2, let row = Int(parts[0]), let document = document(at: row) else { return }
-        let key = parts[1]
-        let original = cellText(document[key], truncate: false)
+        guard parts.count == 2, let row = Int(parts[0]), let index = Int(parts[1]),
+              lines.indices.contains(row), columns.indices.contains(index),
+              let target = editTarget(lines[row], columns[index]) else { return }
+        let original = cellText(target.value, truncate: false)
         if NSApp.currentEvent?.keyCode == 53 {
             edits.removeValue(forKey: raw)
             field.stringValue = original
@@ -178,16 +250,16 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             edits.removeValue(forKey: raw)
             return
         }
-        switch typedEdit(field.stringValue, original: document[key]) {
+        switch typedEdit(field.stringValue, original: target.value) {
         case .failure(let error):
             edits.removeValue(forKey: raw)
             field.stringValue = original
             onEditError?(error.message)
         case .success(let value):
             let returned = (notification.userInfo?["NSTextMovement"] as? Int) == NSTextMovement.return.rawValue
-            if returned, let id = document["_id"] {
+            if returned, let id = documents[lines[row].root]["_id"] {
                 edits.removeValue(forKey: raw)
-                onCommit?(DocumentUpdate(id: id, set: [key: value], unset: [:]))
+                onCommit?(DocumentUpdate(id: id, set: [target.path: value], unset: [:]))
             } else {
                 edits[raw] = field.stringValue
             }
@@ -196,20 +268,25 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     @objc private func openClicked() {
         let row = table.clickedRow
-        let column = table.clickedColumn
-        guard row >= 0, column >= 0, column < table.tableColumns.count else { return }
-        let key = table.tableColumns[column].identifier.rawValue
-        guard key != "_id", let value = document(at: row)?[key] else { return }
-        if let flag = boolValue(value) {
-            chooseBool(row: row, column: column, key: key, current: flag)
-        } else if isInlineEditable(value) {
-            table.editColumn(column, row: row, with: nil, select: true)
+        let view = table.clickedColumn
+        guard lines.indices.contains(row), let index = modelColumn(view), !columns[index].isIndex else { return }
+        let line = lines[row]
+        let column = columns[index]
+        guard let cellValue = value(line, column) else { return }
+        guard let target = editTarget(line, column), let id = documents[line.root]["_id"] else {
+            if !isRootID(line, column) { onEditError?("ce champ n'est pas modifiable ici") }
+            return
+        }
+        if let flag = boolValue(cellValue) {
+            chooseBool(row: row, view: view, column: index, current: flag)
+        } else if isInlineEditable(cellValue) {
+            table.editColumn(view, row: row, with: nil, select: true)
         } else {
-            onOpenValue?(row, key)
+            onOpenValue?(id, target.path, cellValue)
         }
     }
 
-    private func chooseBool(row: Int, column: Int, key: String, current: Bool) {
+    private func chooseBool(row: Int, view: Int, column: Int, current: Bool) {
         let menu = NSMenu()
         for (title, flag) in [("vrai", true), ("faux", false)] {
             let item = NSMenuItem(title: title, action: #selector(boolChosen(_:)), keyEquivalent: "")
@@ -218,17 +295,19 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             item.state = flag == current ? .on : .off
             menu.addItem(item)
         }
-        boolTarget = (row, key)
-        let frame = table.frameOfCell(atColumn: column, row: row)
+        boolTarget = (row, column)
+        let frame = table.frameOfCell(atColumn: view, row: row)
         menu.popUp(positioning: nil, at: NSPoint(x: frame.minX, y: frame.maxY), in: table)
     }
 
     @objc private func boolChosen(_ sender: NSMenuItem) {
-        guard let target = boolTarget, let document = document(at: target.row), let id = document["_id"] else { return }
+        guard let target = boolTarget, lines.indices.contains(target.row), columns.indices.contains(target.column),
+              let edit = editTarget(lines[target.row], columns[target.column]),
+              let id = documents[lines[target.row].root]["_id"] else { return }
         boolTarget = nil
         let flag = sender.tag == 1
-        guard boolValue(document[target.key]) != flag else { return }
-        onCommit?(DocumentUpdate(id: id, set: [target.key: flag], unset: [:]))
+        guard boolValue(edit.value) != flag else { return }
+        onCommit?(DocumentUpdate(id: id, set: [edit.path: flag], unset: [:]))
     }
 
     private func resultCell(in tableView: NSTableView) -> ResultCell {
@@ -241,6 +320,268 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         cell.field.delegate = self
         return cell
     }
+
+    // MARK: Dépliage et Step Into
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        var row = -1
+        var view = -1
+        if menu === headerMenu {
+            guard let header = table.headerView, let event = NSApp.currentEvent else { return }
+            view = header.column(at: header.convert(event.locationInWindow, from: nil))
+        } else {
+            row = table.clickedRow
+            view = table.clickedColumn
+        }
+        guard let index = modelColumn(view) else { return }
+        let column = columns[index]
+        if canExpand(column) {
+            let item = NSMenuItem(title: "Déplier « \(column.id) » en colonnes", action: #selector(expandClicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            menu.addItem(item)
+        }
+        if let parent = column.parent {
+            let item = NSMenuItem(title: "Replier « \(parent.joined(separator: ".")) »", action: #selector(collapseClicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = parent
+            menu.addItem(item)
+        }
+        if lines.indices.contains(row), let cellValue = value(lines[row], column), isContainer(cellValue) {
+            let item = NSMenuItem(title: "Step Into", action: #selector(stepClicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = [row, index]
+            menu.addItem(item)
+        }
+    }
+
+    @objc private func expandClicked(_ sender: NSMenuItem) {
+        guard columns.indices.contains(sender.tag) else { return }
+        expanded[trail.count].insert(columns[sender.tag].path)
+        rebuild()
+    }
+
+    @objc private func collapseClicked(_ sender: NSMenuItem) {
+        guard let parent = sender.representedObject as? [String] else { return }
+        expanded[trail.count] = expanded[trail.count].filter { !$0.starts(with: parent) }
+        rebuild()
+    }
+
+    @objc private func stepClicked(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? [Int], target.count == 2,
+              lines.indices.contains(target[0]), columns.indices.contains(target[1]) else { return }
+        let line = lines[target[0]]
+        let column = columns[target[1]]
+        guard !column.isIndex, isContainer(value(line, column)) else { return }
+        var added: [Crumb] = []
+        if let index = line.index { added.append(Crumb(label: "[\(index)]", component: String(index))) }
+        if !line.wrapped { added.append(contentsOf: column.path.map { Crumb(label: $0, component: $0) }) }
+        if trail.isEmpty { trailRow = line.root }
+        trail.append(contentsOf: added)
+        expanded.append(contentsOf: Array(repeating: [], count: added.count))
+        rebuild()
+    }
+
+    @objc private func crumbClicked(_ sender: NSButton) {
+        let depth = sender.tag
+        guard depth < trail.count else { return }
+        trail = Array(trail.prefix(depth))
+        expanded = Array(expanded.prefix(depth + 1))
+        rebuild()
+    }
+
+    private func updateCrumbs() {
+        for view in crumbBar.arrangedSubviews {
+            crumbBar.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        crumbBar.isHidden = trail.isEmpty
+        crumbHeight.constant = trail.isEmpty ? 0 : 26
+        guard !trail.isEmpty else { return }
+        let labels = [rootTitle] + trail.map(\.label)
+        for (depth, label) in labels.enumerated() {
+            if depth > 0 {
+                let separator = NSTextField(labelWithString: "›")
+                separator.textColor = .tertiaryLabelColor
+                crumbBar.addArrangedSubview(separator)
+            }
+            if depth == labels.count - 1 {
+                let current = NSTextField(labelWithString: label)
+                current.font = .systemFont(ofSize: 12, weight: .semibold)
+                crumbBar.addArrangedSubview(current)
+            } else {
+                let button = NSButton(title: label, target: self, action: #selector(crumbClicked(_:)))
+                button.isBordered = false
+                button.attributedTitle = NSAttributedString(string: label, attributes: [
+                    .foregroundColor: NSColor.controlAccentColor,
+                    .font: NSFont.systemFont(ofSize: 12),
+                ])
+                button.tag = depth
+                button.setAccessibilityLabel("Remonter à \(label)")
+                crumbBar.addArrangedSubview(button)
+            }
+        }
+    }
+
+    // MARK: Modèle affiché
+
+    private func rebuild() {
+        lines = makeLines()
+        columns = makeColumns()
+        edits = [:]
+        table.tableColumns.forEach { table.removeTableColumn($0) }
+        for (index, column) in columns.enumerated() {
+            let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(String(index)))
+            let header = TypeHeaderCell(textCell: column.id)
+            header.font = .systemFont(ofSize: 11, weight: .medium)
+            header.symbolName = symbol(for: column)
+            tableColumn.headerCell = header
+            let dated = lines.contains { dateText(value($0, column)) != nil }
+            tableColumn.width = column.isIndex ? 56 : (column.id == "_id" ? 236 : (dated ? 248 : 176))
+            tableColumn.minWidth = column.isIndex ? 40 : 80
+            table.addTableColumn(tableColumn)
+        }
+        table.reloadData()
+        updateCrumbs()
+        onSelection?(0)
+    }
+
+    private func makeLines() -> [Line] {
+        guard !trail.isEmpty else {
+            return documents.enumerated().map { Line(root: $0.offset, base: [], fields: $0.element, index: nil, wrapped: false) }
+        }
+        let base = trail.map(\.component)
+        guard documents.indices.contains(trailRow), let target = resolve(documents[trailRow], base) else { return [] }
+        if isSubdocument(target), let fields = target as? [String: Any] {
+            return [Line(root: trailRow, base: base, fields: fields, index: nil, wrapped: false)]
+        }
+        guard let array = target as? [Any] else { return [] }
+        let allDocuments = array.allSatisfy { isSubdocument($0) }
+        return array.enumerated().map { position, element in
+            Line(
+                root: trailRow,
+                base: base + [String(position)],
+                fields: allDocuments ? (element as? [String: Any] ?? [:]) : ["valeur": element],
+                index: position,
+                wrapped: !allDocuments
+            )
+        }
+    }
+
+    private func makeColumns() -> [Column] {
+        var result: [Column] = []
+        if lines.contains(where: { $0.index != nil }) {
+            result.append(Column(path: ["#"], id: "#", isIndex: true))
+        }
+        let keys = lines.contains(where: { $0.wrapped }) ? ["valeur"] : columnKeys(in: lines.map(\.fields))
+        for key in keys { appendColumns(path: [key], parent: nil, into: &result) }
+        return result
+    }
+
+    private func appendColumns(path: [String], parent: [String]?, into result: inout [Column]) {
+        let plain = Column(path: path, id: path.joined(separator: "."), parent: parent)
+        guard expanded[trail.count].contains(path) else {
+            result.append(plain)
+            return
+        }
+        let children = columnKeys(in: lines.compactMap { line in
+            let found = lookup(line, path).value
+            return isSubdocument(found) ? found as? [String: Any] : nil
+        })
+        guard !children.isEmpty else {
+            result.append(plain)
+            return
+        }
+        if lines.contains(where: { line in
+            let found = lookup(line, path).value
+            return found != nil && !isSubdocument(found)
+        }) {
+            result.append(Column(path: path, id: plain.id, parent: path, residual: true))
+        }
+        for child in children { appendColumns(path: path + [child], parent: path, into: &result) }
+    }
+
+    private func canExpand(_ column: Column) -> Bool {
+        guard !column.isIndex, !column.residual, !lines.contains(where: { $0.wrapped }) else { return false }
+        return lines.contains { line in
+            guard let found = lookup(line, column.path).value as? [String: Any] else { return false }
+            return isSubdocument(found) && !found.isEmpty
+        }
+    }
+
+    private func modelColumn(_ view: Int) -> Int? {
+        guard table.tableColumns.indices.contains(view),
+              let index = Int(table.tableColumns[view].identifier.rawValue),
+              columns.indices.contains(index) else { return nil }
+        return index
+    }
+
+    private func lookup(_ line: Line, _ path: [String]) -> (value: Any?, writable: Bool) {
+        var current: Any? = line.fields
+        for key in path {
+            guard let dictionary = current as? [String: Any] else { return (nil, false) }
+            current = dictionary[key]
+        }
+        return (current, true)
+    }
+
+    private func value(_ line: Line, _ column: Column) -> Any? {
+        if column.isIndex { return line.index.map { NSNumber(value: $0) } }
+        let found = lookup(line, column.path).value
+        return column.residual && isSubdocument(found) ? nil : found
+    }
+
+    private func isRootID(_ line: Line, _ column: Column) -> Bool {
+        (line.base + (line.wrapped ? [] : column.path)).first == "_id"
+    }
+
+    // Chemin Mongo d'une cellule (`a.b`, `tags.3.name`), nil si elle ne peut pas s'écrire.
+    private func mongoPath(_ line: Line, _ column: Column) -> String? {
+        guard !column.isIndex, !line.wrapped || column.path.count == 1 else { return nil }
+        let parts = line.base + (line.wrapped ? [] : column.path)
+        guard let first = parts.first, first != "_id",
+              !parts.contains(where: { $0.isEmpty || $0.contains(".") || $0.hasPrefix("$") }) else { return nil }
+        return parts.joined(separator: ".")
+    }
+
+    private func editTarget(_ line: Line, _ column: Column) -> (path: String, value: Any?)? {
+        guard let path = mongoPath(line, column) else { return nil }
+        let found = lookup(line, column.path)
+        guard found.writable, !(column.residual && isSubdocument(found.value)) else { return nil }
+        return (path, value(line, column))
+    }
+
+    private func symbol(for column: Column) -> String {
+        if column.isIndex { return "number" }
+        for line in lines {
+            if let symbol = valueSymbol(value(line, column)) { return symbol }
+        }
+        return "square"
+    }
+}
+
+private func isSubdocument(_ value: Any?) -> Bool {
+    guard let object = value as? [String: Any] else { return false }
+    return !object.keys.contains { $0.hasPrefix("$") }
+}
+
+private func isContainer(_ value: Any?) -> Bool {
+    isSubdocument(value) || value is [Any]
+}
+
+private func resolve(_ value: Any?, _ components: [String]) -> Any? {
+    var current = value
+    for component in components {
+        if let object = current as? [String: Any] {
+            current = object[component]
+        } else if let array = current as? [Any], let index = Int(component), array.indices.contains(index) {
+            current = array[index]
+        } else {
+            return nil
+        }
+    }
+    return current
 }
 
 private final class ResultCell: NSTableCellView {

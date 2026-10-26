@@ -302,8 +302,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             self?.openCollectionTab(connection: id, database: database, collection: collection)
         }
         reloadSidebar()
-        results.onOpenValue = { [weak self] row, key in
-            self?.editValue(row: row, key: key)
+        results.onOpenValue = { [weak self] id, path, value in
+            self?.editValue(id: id, path: path, value: value)
         }
         results.onCommit = { [weak self] update in
             self?.write(update)
@@ -559,6 +559,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func write(_ update: DocumentUpdate) {
         guard var params = contextParams() else { return }
+        results.keepNavigationOnNextShow()
         params["id"] = update.id
         if !update.set.isEmpty { params["set"] = update.set }
         if !update.unset.isEmpty { params["unset"] = update.unset }
@@ -731,6 +732,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 switch result {
                 case .success(let value):
                     let documents = documentList(value)
+                    self.results.rootTitle = collection
                     self.results.show(documents: documents)
                     self.rememberTab(documents: documents, title: collection)
                     self.updatePager(shown: documents.count, paging: paging)
@@ -747,6 +749,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     @objc func deleteRow(_ sender: Any?) {
+        guard !results.isSteppedInto else {
+            showStatus("remontez au niveau des documents pour supprimer", ok: false)
+            return
+        }
         guard let document = results.selectedDocument(), let id = document["_id"] else {
             showStatus("aucune ligne", ok: false)
             return
@@ -773,6 +779,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     @objc func editDocument(_ sender: Any?) {
+        guard !results.isSteppedInto else {
+            showStatus("remontez au niveau des documents pour modifier", ok: false)
+            return
+        }
         guard let window,
               let document = results.selectedDocument(),
               let id = document["_id"],
@@ -839,9 +849,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
-    private func editValue(row: Int, key: String) {
-        guard let window, let document = results.document(at: row), let id = document["_id"] else { return }
-        jsonSheet.show(on: window, title: key, body: prettyJSON(document[key] ?? NSNull()), commitTitle: "Enregistrer") { [weak self] text in
+    private func editValue(id: Any, path: String, value current: Any?) {
+        guard let window else { return }
+        jsonSheet.show(on: window, title: path, body: prettyJSON(current ?? NSNull()), commitTitle: "Enregistrer") { [weak self] text in
             guard let self else { return }
             guard let value = parseJSONValue(text) else {
                 self.showStatus("JSON invalide", ok: false)
@@ -849,7 +859,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             }
             guard var params = self.contextParams() else { return }
             params["id"] = id
-            params["set"] = [key: value]
+            params["set"] = [path: value]
+            self.results.keepNavigationOnNextShow()
             self.mutate("documents.update", params)
         }
     }
@@ -1056,6 +1067,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
         page = max(1, tab.page)
         forgetCount()
+        results.rootTitle = tab.collection ?? tab.title
         results.show(documents: tab.documents)
         updatePager(shown: tab.documents.count, paging: tab.database != nil)
         reloadTabs()
