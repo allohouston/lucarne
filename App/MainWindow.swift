@@ -97,6 +97,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         sheet.onConnect = { [weak self] favorite, secrets in
             self?.connect(favorite, secrets: secrets)
         }
+        sheet.onTest = { [weak self] favorite, secrets, onStep, done in
+            self?.testConnection(favorite, secrets: secrets, onStep: onStep, done: done)
+        }
         sheet.onDismiss = { [weak self] in
             self?.reloadSidebar()
         }
@@ -385,25 +388,27 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
-    private func askPassphrase(for favorite: Favorite, done: @escaping (String?) -> Void) {
+    private func askPassphrase(
+        for favorite: Favorite, on parent: NSWindow?, action: String, done: @escaping (String?) -> Void
+    ) {
         let alert = NSAlert()
         alert.messageText = "Passphrase de la clé SSH"
         alert.informativeText = "\(favorite.name). Laisser vide si la clé n’en a pas. Elle n’est pas enregistrée."
-        alert.addButton(withTitle: "Connecter")
+        alert.addButton(withTitle: action)
         alert.addButton(withTitle: "Annuler")
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
-        guard let window else {
+        guard let parent else {
             done(nil)
             return
         }
-        alert.beginSheetModal(for: window) { response in
+        alert.beginSheetModal(for: parent) { response in
             done(response == .alertFirstButtonReturn ? field.stringValue : nil)
         }
     }
 
-    private func chooseIdentity(for favorite: Favorite, done: @escaping (Favorite?) -> Void) {
+    private func chooseIdentity(for favorite: Favorite, on parent: NSWindow?, done: @escaping (Favorite?) -> Void) {
         let panel = NSOpenPanel()
         panel.directoryURL = URL(fileURLWithPath: SSHPaths.directory(), isDirectory: true)
         panel.showsHiddenFiles = true
@@ -412,11 +417,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         panel.allowsMultipleSelection = false
         panel.message = "\(favorite.name) : choisir la clé SSH à utiliser"
         panel.prompt = "Choisir"
-        guard let window else {
+        guard let parent else {
             done(nil)
             return
         }
-        panel.beginSheetModal(for: window) { [weak self] response in
+        panel.beginSheetModal(for: parent) { [weak self] response in
             guard response == .OK, let url = panel.url else {
                 done(nil)
                 return
@@ -442,67 +447,78 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         try? store.upsert(stored, makeLast: false)
     }
 
-    private func connect(_ favorite: Favorite, secrets: ConnectSecrets, ask: Bool = true) {
-        guard let rpc else { return }
-        if ask, favorite.ssh != nil, SSHFolderAccess.grantedPath == nil, !SSHFolderAccess.declined {
-            SSHFolderAccess.request(on: window) { [weak self] _ in
-                self?.connect(favorite, secrets: secrets)
+    /// Asks what a connection through SSH needs before it starts: access to `~/.ssh`, the key file, its passphrase.
+    /// The prompts are sheets of `parent`. `proceed` gets the favorite and secrets to use, `cancelled` runs when the user backs out.
+    private func prepareSSH(
+        _ favorite: Favorite,
+        _ secrets: ConnectSecrets,
+        on parent: NSWindow?,
+        action: String,
+        cancelled: @escaping () -> Void,
+        proceed: @escaping (Favorite, ConnectSecrets) -> Void
+    ) {
+        guard favorite.ssh != nil else {
+            proceed(favorite, secrets)
+            return
+        }
+        if SSHFolderAccess.grantedPath == nil, !SSHFolderAccess.declined {
+            SSHFolderAccess.request(on: parent) { [weak self] _ in
+                self?.prepareSSH(favorite, secrets, on: parent, action: action, cancelled: cancelled, proceed: proceed)
             }
             return
         }
-        if ask, let ssh = favorite.ssh, let file = ssh.identityFile, !file.isEmpty,
+        if let ssh = favorite.ssh, let file = ssh.identityFile, !file.isEmpty,
            SSHPaths.keyAccess(
                file,
                hasKeyBookmark: SSHIdentityAccess.hasWorkingBookmark(ssh),
                grantedFolder: SSHFolderAccess.grantedPath
            ) == .none,
            SSHIdentityAccess.isPermissionDenied(path: file) {
-            chooseIdentity(for: favorite) { [weak self] chosen in
-                guard let self else { return }
+            chooseIdentity(for: favorite, on: parent) { [weak self] chosen in
                 guard let chosen else {
-                    if self.sessions.isEmpty { self.showStatus("moteur prêt", ok: true) }
+                    cancelled()
                     return
                 }
-                self.connect(chosen, secrets: secrets)
+                self?.prepareSSH(chosen, secrets, on: parent, action: action, cancelled: cancelled, proceed: proceed)
             }
             return
         }
-        if ask, favorite.ssh != nil {
-            askPassphrase(for: favorite) { [weak self] passphrase in
-                guard let self else { return }
-                guard let passphrase else {
-                    if self.sessions.isEmpty { self.showStatus("moteur prêt", ok: true) }
-                    return
-                }
-                var next = secrets
-                next.passphrase = passphrase
-                self.connect(favorite, secrets: next, ask: false)
+        askPassphrase(for: favorite, on: parent, action: action) { passphrase in
+            guard let passphrase else {
+                cancelled()
+                return
             }
-            return
+            var next = secrets
+            next.passphrase = passphrase
+            proceed(favorite, next)
         }
-        // The engine never reads the disk: it gets the certificate's text, read through the bookmark.
+    }
+
+    private func connect(_ favorite: Favorite, secrets: ConnectSecrets) {
+        guard rpc != nil else { return }
+        prepareSSH(favorite, secrets, on: window, action: "Connecter", cancelled: { [weak self] in
+            guard let self, self.sessions.isEmpty else { return }
+            self.showStatus("moteur prêt", ok: true)
+        }, proceed: { [weak self] favorite, secrets in
+            self?.openConnection(favorite, secrets: secrets)
+        })
+    }
+
+    /// The params of `connections.connect` and `connections.test`. The engine never reads the disk: it gets the
+    /// certificate's text, read through the bookmark. The key stays readable through `access` until the call ends.
+    private func engineParams(
+        _ favorite: Favorite, _ secrets: ConnectSecrets
+    ) throws -> (params: [String: Any], access: SSHIdentityAccess?) {
         var caCertificate: Data?
         if let bookmark = favorite.caBookmark {
             let access = SSHIdentityAccess(bookmark: bookmark)
             defer { access?.stop() }
             guard let access, let pem = try? Data(contentsOf: access.url) else {
-                showStatus("certificat CA illisible : choisis-le à nouveau", ok: false)
-                return
+                throw RpcFailure(message: "certificat CA illisible : choisis-le à nouveau")
             }
             caCertificate = pem
             if let refreshed = access.refreshedBookmark { saveCABookmark(favorite.id, bookmark: refreshed) }
         }
-        if let index = sessions.firstIndex(where: { $0.id == favorite.id }) {
-            sessions[index] = favorite
-        } else {
-            sessions.append(favorite)
-        }
-        activeId = favorite.id
-        findToken += 1
-        clearResults()
-        databasesByConnection[favorite.id] = nil
-        reloadSidebar()
-        showStatus("connexion…", ok: true)
         var params: [String: Any] = [
             "connection": favorite.id,
             "uri": favorite.uri,
@@ -533,6 +549,66 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
         if let socketTimeout = favorite.socketTimeout { params["socketTimeout"] = socketTimeout }
         if let caCertificate { params["caCertificate"] = caCertificate }
+        return (params, access)
+    }
+
+    /// The steps of the connection, one by one, with the values of the form (`onStep` and `done` run on the main thread).
+    /// `done` gets an error when the test could not start, and nil when it ran or the user backed out.
+    private func testConnection(
+        _ favorite: Favorite,
+        secrets: ConnectSecrets,
+        onStep: @escaping ([String: Any]) -> Void,
+        done: @escaping (Error?) -> Void
+    ) {
+        guard let rpc else {
+            done(nil)
+            return
+        }
+        prepareSSH(
+            favorite, secrets, on: connectionSheet?.window, action: "Tester", cancelled: { done(nil) }
+        ) { [weak self] favorite, secrets in
+            guard let self else { return }
+            let built: (params: [String: Any], access: SSHIdentityAccess?)
+            do {
+                built = try self.engineParams(favorite, secrets)
+            } catch {
+                done(error)
+                return
+            }
+            rpc.testConnection(
+                params: built.params,
+                onStep: { step in DispatchQueue.main.async { onStep(step) } }
+            ) { result in
+                built.access?.stop()
+                DispatchQueue.main.async {
+                    if case .failure(let error) = result { done(error) } else { done(nil) }
+                }
+            }
+        }
+    }
+
+    private func openConnection(_ favorite: Favorite, secrets: ConnectSecrets) {
+        guard let rpc else { return }
+        let built: (params: [String: Any], access: SSHIdentityAccess?)
+        do {
+            built = try engineParams(favorite, secrets)
+        } catch {
+            showStatus(error.localizedDescription, ok: false)
+            return
+        }
+        let params = built.params
+        let access = built.access
+        if let index = sessions.firstIndex(where: { $0.id == favorite.id }) {
+            sessions[index] = favorite
+        } else {
+            sessions.append(favorite)
+        }
+        activeId = favorite.id
+        findToken += 1
+        clearResults()
+        databasesByConnection[favorite.id] = nil
+        reloadSidebar()
+        showStatus("connexion…", ok: true)
         let requested = favorite.id
         rpc.request(method: "connections.connect", params: params) { [weak self] result in
             access?.stop()

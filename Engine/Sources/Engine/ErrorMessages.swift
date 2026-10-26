@@ -1,3 +1,4 @@
+import BSON
 import Citadel
 import Foundation
 import MongoClient
@@ -12,6 +13,12 @@ public enum ErrorMessages {
         }
 
         if let reply = error as? MongoGenericErrorReply {
+            return message(for: reply)
+        }
+        // A reply the driver could not read as an error (a refused login, for one) keeps its document.
+        if let error = error as? MongoServerError,
+           let reply = try? BSONDecoder().decode(MongoGenericErrorReply.self, from: error.document)
+        {
             return message(for: reply)
         }
         if let error = error as? MongoError {

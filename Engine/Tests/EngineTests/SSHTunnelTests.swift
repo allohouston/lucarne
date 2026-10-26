@@ -367,6 +367,33 @@ final class SSHTunnelTests: XCTestCase {
         timeout.cancel()
     }
 
+    /// The test stops at the SSH step against that server, and nothing stays open.
+    func testConnectionTestFailsAtTheSSHStep() async throws {
+        let closed = MultiThreadedEventLoopGroup.singleton.next().makePromise(of: Void.self)
+        let server = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .childChannelInitializer { $0.pipeline.addHandler(BogusBanner(closed: closed)) }
+            .bind(host: "127.0.0.1", port: 0)
+            .get()
+        defer { server.close(promise: nil) }
+        let port = try XCTUnwrap(server.localAddress?.port)
+        let engine = SwiftEngine(journalURL: nil)
+        engine.hostKeyVerifier = SSHHostKeyVerifier(store: MemoryHostKeys()) { _, _, _ in true }
+        let ssh: [String: Any] = [
+            "host": "bogus", "user": "u", "mongoHost": "127.0.0.1", "mongoPort": 27017,
+            "config": "Host bogus\n  HostName 127.0.0.1\n  Port \(port)\n", "privateKey": Data(Self.ed25519.utf8),
+        ]
+        let steps = try await call(engine, "connections.test", ["uri": "mongodb://127.0.0.1:27017", "ssh": ssh])
+            as? [[String: Any]]
+        XCTAssertEqual(steps?.map { $0["step"] as? String }, ["dns", "tcp", "ssh", "auth", "ping"])
+        XCTAssertEqual(steps?.map { $0["status"] as? String }, ["ok", "ok", "failed", "pending", "pending"])
+        XCTAssertTrue((steps?[2]["message"] as? String)?.hasPrefix("tunnel SSH") == true, "\(String(describing: steps))")
+        let timeout = closed.futureResult.eventLoop.scheduleTask(in: .seconds(2)) {
+            closed.fail(ChannelError.connectTimeout(.seconds(2)))
+        }
+        try await closed.futureResult.get()
+        timeout.cancel()
+    }
+
     private final class BogusBanner: ChannelInboundHandler, Sendable {
         typealias InboundIn = ByteBuffer
         let closed: EventLoopPromise<Void>

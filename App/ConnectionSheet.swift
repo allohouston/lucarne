@@ -28,8 +28,120 @@ private struct SheetError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+/// One step of a connection test: a spinner while it runs, then ✓, ✗, or – when it does not apply.
+private final class TestStepRow {
+    let view: NSStackView
+    private let spinner = NSProgressIndicator()
+    private let symbol = NSTextField(labelWithString: "")
+    private let title = NSTextField(labelWithString: "")
+    private let message = NSTextField(wrappingLabelWithString: "")
+
+    init(title text: String) {
+        title.stringValue = text
+        title.font = .systemFont(ofSize: 12, weight: .semibold)
+        message.font = .systemFont(ofSize: 11, weight: .regular)
+        message.preferredMaxLayoutWidth = 280
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isIndeterminate = true
+        symbol.alignment = .center
+        view = NSStackView(views: [spinner, symbol, title, message])
+        view.orientation = .horizontal
+        view.alignment = .top
+        view.spacing = 8
+        for slot in [spinner, symbol] as [NSView] {
+            slot.widthAnchor.constraint(equalToConstant: 16).isActive = true
+        }
+        title.widthAnchor.constraint(equalToConstant: 120).isActive = true
+        update(status: "pending", message: nil)
+    }
+
+    func update(status: String, message text: String?) {
+        let running = status == "running"
+        spinner.isHidden = !running
+        symbol.isHidden = running
+        if running { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+        switch status {
+        case "ok":
+            symbol.stringValue = "✓"
+            symbol.textColor = .systemGreen
+        case "failed":
+            symbol.stringValue = "✗"
+            symbol.textColor = .systemRed
+        case "skipped":
+            symbol.stringValue = "–"
+            symbol.textColor = .secondaryLabelColor
+        default:
+            symbol.stringValue = "·"
+            symbol.textColor = .secondaryLabelColor
+        }
+        title.textColor = status == "pending" || status == "skipped" ? .secondaryLabelColor : .labelColor
+        message.stringValue = text ?? (status == "skipped" ? "non applicable" : "")
+        message.textColor = status == "failed" ? .systemRed : .secondaryLabelColor
+    }
+}
+
+/// The steps of a connection test as a sheet of the connection sheet.
+private final class ConnectionTestPanel: NSObject {
+    let window: NSWindow
+    private let list = NSStackView()
+    private let content = NSView()
+    private var rows: [String: TestStepRow] = [:]
+
+    override init() {
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 120),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        super.init()
+        window.title = "Test de connexion"
+        list.orientation = .vertical
+        list.alignment = .leading
+        list.spacing = 8
+        let close = NSButton(title: "Fermer", target: self, action: #selector(closePanel(_:)))
+        close.bezelStyle = .rounded
+        close.keyEquivalent = "\r"
+        for view in [list, close] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            content.widthAnchor.constraint(equalToConstant: 480),
+            list.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+            list.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
+            list.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -16),
+            close.topAnchor.constraint(equalTo: list.bottomAnchor, constant: 16),
+            close.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
+            close.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
+        ])
+        window.contentView = content
+    }
+
+    func update(_ step: [String: Any]) {
+        guard let id = step["step"] as? String, let status = step["status"] as? String else { return }
+        let row: TestStepRow
+        if let existing = rows[id] {
+            row = existing
+        } else {
+            row = TestStepRow(title: step["title"] as? String ?? id)
+            rows[id] = row
+            list.addArrangedSubview(row.view)
+        }
+        row.update(status: status, message: step["message"] as? String)
+        window.setContentSize(content.fittingSize)
+    }
+
+    @objc private func closePanel(_ sender: Any?) {
+        window.sheetParent?.endSheet(window)
+    }
+}
+
 final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSTextFieldDelegate {
     var onConnect: ((Favorite, ConnectSecrets) -> Void)?
+    /// Runs the test: calls the first closure with each step, and the second once it ends (with an error if it could not run).
+    var onTest: ((Favorite, ConnectSecrets, @escaping ([String: Any]) -> Void, @escaping (Error?) -> Void) -> Void)?
 
     private let store: ConnectionStore
     private let outline = NSOutlineView()
@@ -60,6 +172,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private var sshKeyWarningRow: NSGridRow?
     private var sshRows: [NSGridRow] = []
     private var connectButton: NSButton?
+    private var testButton: NSButton?
     private var nodes: [String: FavoriteNode] = [:]
     private var editingId: String?
     private var folderMode = false
@@ -276,12 +389,17 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         let deleteButton = button("Supprimer", #selector(deleteSelection(_:)))
         let importButton = button("Importer 3T", #selector(importStudio(_:)))
         let saveButton = button("Enregistrer", #selector(saveFavorite(_:)))
+        let testConnectionButton = button("Tester", #selector(testConnection(_:)))
         let connect = button("Connecter", #selector(connectFavorite(_:)))
         let closeButton = button("Fermer", #selector(closeSheet(_:)))
         connectButton = connect
+        testButton = testConnectionButton
 
         let content = NSView()
-        for view in [scroll, grid, folderButton, newButton, deleteButton, importButton, saveButton, connect, closeButton] {
+        for view in [
+            scroll, grid, folderButton, newButton, deleteButton, importButton, saveButton, testConnectionButton, connect,
+            closeButton,
+        ] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
@@ -307,7 +425,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             connect.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
             saveButton.trailingAnchor.constraint(equalTo: connect.leadingAnchor, constant: -8),
             saveButton.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
-            importButton.trailingAnchor.constraint(equalTo: saveButton.leadingAnchor, constant: -8),
+            testConnectionButton.trailingAnchor.constraint(equalTo: saveButton.leadingAnchor, constant: -8),
+            testConnectionButton.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
+            importButton.trailingAnchor.constraint(equalTo: testConnectionButton.leadingAnchor, constant: -8),
             importButton.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
         ])
         newFavorite(nil)
@@ -516,6 +636,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         readOnlyBox.isEnabled = enabled
         sshBox.isEnabled = enabled
         connectButton?.isEnabled = enabled
+        testButton?.isEnabled = enabled
         let sshOn = enabled && sshBox.state == .on
         for row in sshRows { row.isHidden = !sshOn }
         sshFolderRow?.isHidden = !sshOn || SSHFolderAccess.grantedPath != nil
@@ -769,6 +890,37 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
                 parent.endSheet(window)
             }
             onConnect?(favorite, secrets)
+        } catch {
+            alert(error)
+        }
+    }
+
+    /// Runs the steps with the form's values, saved or not; nothing is written, not even the password.
+    /// The steps open as a sheet once the SSH prompts (key, passphrase) are over, so that those get the window first.
+    @objc private func testConnection(_ sender: Any?) {
+        guard !folderMode, let window else { return }
+        do {
+            let favorite = try editedFavorite()
+            let secrets = resolvedSecrets(for: favorite.id)
+            var panel: ConnectionTestPanel?
+            testButton?.isEnabled = false
+            onTest?(favorite, secrets, { step in
+                let current = panel ?? ConnectionTestPanel()
+                if panel == nil {
+                    panel = current
+                    window.beginSheet(current.window)
+                }
+                var step = step
+                // A changed host key is shown in full, like when connecting: the row only names it.
+                if let message = step["message"] as? String, message.hasPrefix(SSHHostKeyVerifier.changedTitle) {
+                    step["message"] = SSHHostKeyVerifier.changedTitle
+                    KnownHosts.showRefusal(message, on: current.window)
+                }
+                current.update(step)
+            }, { [weak self] error in
+                self?.testButton?.isEnabled = true
+                if let error { self?.alert(error) }
+            })
         } catch {
             alert(error)
         }

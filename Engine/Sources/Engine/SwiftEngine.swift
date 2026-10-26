@@ -32,8 +32,8 @@ public final class SwiftEngine {
 
     public func handles(_ method: String) -> Bool {
         switch method {
-        case "ping", "connections.connect", "connections.disconnect", "databases.list", "collections.list",
-            "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
+        case "ping", "connections.connect", "connections.test", "connections.disconnect", "databases.list",
+            "collections.list", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
             "documents.replace", "aggregate.run", "indexes.list", "explain.find", "journal.operations",
             "journal.documents":
             return true
@@ -56,6 +56,8 @@ public final class SwiftEngine {
                 try await self.connect(params)
                 return ["ok": true]
             }
+        case "connections.test":
+            testConnection(params: params, onStep: { _ in }, completion: completion)
         case "connections.disconnect":
             run(completion) {
                 let id = try Self.required(params, "connection")
@@ -243,13 +245,13 @@ public final class SwiftEngine {
         }
     }
 
-    private struct Session {
+    struct Session {
         let cluster: MongoConnectionPool
         let readOnly: Bool
         let close: () async -> Void
     }
 
-    private func run(
+    func run(
         _ completion: @escaping (Result<Any, Error>) -> Void,
         _ work: @escaping () async throws -> Any
     ) {
@@ -267,8 +269,16 @@ public final class SwiftEngine {
         return .failure(message(for: error))
     }
 
-    private func connect(_ params: [String: Any]) async throws {
-        let id = try Self.required(params, "connection")
+    /// What `connections.connect` and `connections.test` read from the params, once checked.
+    struct Prepared {
+        var settings: ConnectionSettings
+        var ssh: SSHTunnel.Request?
+        var readOnly: Bool
+        var connectTimeout: TimeInterval?
+        var serverSelectionTimeout: TimeInterval?
+    }
+
+    static func prepare(_ params: [String: Any]) async throws -> Prepared {
         let uri = try Self.required(params, "uri")
         let ssh = try Self.sshRequest(params)
         if ssh != nil, uri.hasPrefix("mongodb+srv:") {
@@ -324,40 +334,56 @@ public final class SwiftEngine {
         if settings.queryParameters["socketTimeoutMS"] == nil, let socketTimeout {
             settings.socketTimeout = socketTimeout
         }
+        return Prepared(
+            settings: settings,
+            ssh: ssh,
+            readOnly: params["readOnly"] as? Bool == true,
+            connectTimeout: connectTimeout,
+            serverSelectionTimeout: serverSelectionTimeout
+        )
+    }
+
+    private func connect(_ params: [String: Any]) async throws {
+        let id = try Self.required(params, "connection")
+        let prepared = try await Self.prepare(params)
         await disconnect(id)
-        let readOnly = params["readOnly"] as? Bool == true
         let session: Session
-        if let ssh {
+        if let ssh = prepared.ssh {
             guard let verifier = hostKeyVerifier else {
                 throw SwiftEngineError.failure("vérification de la clé d’hôte SSH indisponible")
             }
             session = try await Self.tunneledSession(
-                ssh, settings, readOnly: readOnly, verifier: verifier,
-                serverSelectionTimeout: serverSelectionTimeout
+                try await SSHTunnel.open(ssh, verifier: verifier), prepared.settings, readOnly: prepared.readOnly,
+                serverSelectionTimeout: prepared.serverSelectionTimeout
             )
         } else {
-            let cluster: MongoCluster
-            do {
-                cluster = try await Self.mongoCluster(
-                    connectingTo: settings,
-                    connectTimeout: connectTimeout,
-                    serverSelectionTimeout: serverSelectionTimeout
-                )
-            } catch {
-                // A certificate NIOSSL refuses closes the channel, which reads as "I/O on closed channel".
-                if settings.useSSL, error is NIOSSLError || error is NIOSSLExtraError
-                    || error as? ChannelError == .ioOnClosedChannel
-                {
-                    throw SwiftEngineError.failure(
-                        "Connexion TLS refusée : certificat du serveur non reconnu. Choisis le certificat CA du serveur."
-                    )
-                }
-                throw error
-            }
-            session = Session(cluster: cluster, readOnly: readOnly, close: { await cluster.disconnect() })
+            session = try await Self.plainSession(prepared)
         }
         let previous = lock.withLock { sessions.updateValue(session, forKey: id) }
         await previous?.close()
+    }
+
+    static func plainSession(_ prepared: Prepared) async throws -> Session {
+        let settings = prepared.settings
+        let cluster: MongoCluster
+        do {
+            cluster = try await Self.mongoCluster(
+                connectingTo: settings,
+                connectTimeout: prepared.connectTimeout,
+                serverSelectionTimeout: prepared.serverSelectionTimeout
+            )
+        } catch {
+            // A certificate NIOSSL refuses closes the channel, which reads as "I/O on closed channel".
+            if settings.useSSL, error is NIOSSLError || error is NIOSSLExtraError
+                || error as? ChannelError == .ioOnClosedChannel
+            {
+                throw SwiftEngineError.failure(
+                    "Connexion TLS refusée : certificat du serveur non reconnu. Choisis le certificat CA du serveur."
+                )
+            }
+            throw error
+        }
+        return Session(cluster: cluster, readOnly: prepared.readOnly, close: { await cluster.disconnect() })
     }
 
     private static let unverifiedTLSOptions: Set<String> = [
@@ -404,14 +430,12 @@ public final class SwiftEngine {
 
     /// One connection to the local port, without replica set discovery (`directConnection`),
     /// and up to 20 seconds by default to reach Mongo (MongoKitten has no `serverSelectionTimeoutMS`).
-    private static func tunneledSession(
-        _ request: SSHTunnel.Request,
+    static func tunneledSession(
+        _ tunnel: SSHTunnel,
         _ settings: ConnectionSettings,
         readOnly: Bool,
-        verifier: SSHHostKeyVerifier,
         serverSelectionTimeout: TimeInterval? = nil
     ) async throws -> Session {
-        let tunnel = try await SSHTunnel.open(request, verifier: verifier)
         let port = tunnel.port
         let pool = MongoSingleConnectionPool(
             authenticationSource: settings.authenticationSource ?? "admin",

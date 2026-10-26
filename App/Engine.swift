@@ -33,6 +33,19 @@ final class AppEngine {
         swift.request(method: method, params: params, completion: completion)
     }
 
+    /// `connections.test`, with each step reported to `onStep` (off the main thread) as it moves.
+    func testConnection(
+        params: [String: Any]?,
+        onStep: @escaping ([String: Any]) -> Void,
+        completion: @escaping (Result<Any, Error>) -> Void
+    ) {
+        do {
+            swift.testConnection(params: try Self.withSSHFiles(params), onStep: onStep, completion: completion)
+        } catch {
+            completion(.failure(error))
+        }
+    }
+
     /// `SwiftEngine` never reads the disk: pass it the text of `~/.ssh/config` and the content of
     /// the key files, chosen like ssh does (the favorite's key, then the IdentityFile entries).
     /// Under the sandbox the real `~/.ssh` is only readable through the folder the user granted.
