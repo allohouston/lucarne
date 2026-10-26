@@ -53,6 +53,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private let connectTimeoutField = NSTextField()
     private let serverSelectionTimeoutField = NSTextField()
     private let socketTimeoutField = NSTextField()
+    private let caLabel = NSTextField(labelWithString: "")
+    private let caChooseButton = NSButton(title: "Choisir…", target: nil, action: nil)
+    private let caClearButton = NSButton(title: "Retirer", target: nil, action: nil)
     private var sshFolderRow: NSGridRow?
     private var sshKeyWarningRow: NSGridRow?
     private var sshRows: [NSGridRow] = []
@@ -63,6 +66,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private var readOnlyTouched = false
     private var identityFile: String?
     private var identityBookmark: Data?
+    private var caFile: String?
+    private var caBookmark: Data?
+    private var uriLength = 0
 
     init(store: ConnectionStore) {
         self.store = store
@@ -126,7 +132,11 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard (obj.object as? NSTextField) === uriField, !readOnlyTouched, !folderMode else { return }
+        guard (obj.object as? NSTextField) === uriField, !folderMode else { return }
+        // More than one character at once is a paste: a pasted URI fills the user and password fields.
+        if uriField.stringValue.count - uriLength > 1 { try? moveCredentialsOutOfURI() }
+        uriLength = uriField.stringValue.count
+        guard !readOnlyTouched else { return }
         readOnlyBox.state = Favorite.prefersReadOnly(uri: uriField.stringValue) ? .on : .off
     }
 
@@ -179,6 +189,23 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         let sshKeyRow = NSStackView(views: [sshKeyLabel, sshKeyChooseButton, sshKeyClearButton])
         sshKeyRow.spacing = 8
         showIdentity(file: nil, bookmark: nil)
+        caLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        caLabel.lineBreakMode = .byTruncatingMiddle
+        caLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        caLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        caLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 140).isActive = true
+        for caButton in [caChooseButton, caClearButton] {
+            caButton.target = self
+            caButton.bezelStyle = .rounded
+            caButton.font = .systemFont(ofSize: 12, weight: .regular)
+            caButton.setContentHuggingPriority(.required, for: .horizontal)
+            caButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
+        caChooseButton.action = #selector(chooseCA(_:))
+        caClearButton.action = #selector(clearCA(_:))
+        let caRow = NSStackView(views: [caLabel, caChooseButton, caClearButton])
+        caRow.spacing = 8
+        showCA(file: nil, bookmark: nil)
 
         let separator = NSBox()
         separator.boxType = .separator
@@ -209,6 +236,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             [label("Connexion (s)"), connectTimeoutField],
             [label("Sélection serveur (s)"), serverSelectionTimeoutField],
             [label("Socket (s)"), socketTimeoutField],
+            [label("Certificat CA"), caRow],
         ])
         grid.translatesAutoresizingMaskIntoConstraints = false
         grid.rowSpacing = 10
@@ -330,6 +358,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         passwordField.stringValue = ""
         sshKeyWarningRow?.isHidden = true
         showIdentity(file: nil, bookmark: nil)
+        showCA(file: nil, bookmark: nil)
         setDetailsEnabled(false)
     }
 
@@ -355,13 +384,16 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         connectTimeoutField.stringValue = favorite.connectTimeout.map { formatTimeout($0) } ?? ""
         serverSelectionTimeoutField.stringValue = favorite.serverSelectionTimeout.map { formatTimeout($0) } ?? ""
         socketTimeoutField.stringValue = favorite.socketTimeout.map { formatTimeout($0) } ?? ""
+        showCA(file: favorite.caFile, bookmark: favorite.caBookmark)
         setDetailsEnabled(true)
     }
 
     private func editedFavorite() throws -> Favorite {
         let name = trimmed(nameField)
+        if name.isEmpty || trimmed(uriField).isEmpty { throw SheetError(message: "Le nom et l’URI sont requis.") }
+        // Typed, not pasted: the password still must not stay in the stored URI.
+        try moveCredentialsOutOfURI()
         let uri = trimmed(uriField)
-        if name.isEmpty || uri.isEmpty { throw SheetError(message: "Le nom et l’URI sont requis.") }
         var ssh: SSHTunnel?
         if sshBox.state == .on {
             let host = trimmed(sshHostField)
@@ -396,8 +428,20 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             hasPassword: previous?.hasPassword ?? false,
             connectTimeout: try optionalTimeout(connectTimeoutField, label: "Connexion"),
             serverSelectionTimeout: try optionalTimeout(serverSelectionTimeoutField, label: "Sélection serveur"),
-            socketTimeout: try optionalTimeout(socketTimeoutField, label: "Socket")
+            socketTimeout: try optionalTimeout(socketTimeoutField, label: "Socket"),
+            caFile: caFile,
+            caBookmark: caBookmark
         )
+    }
+
+    /// The URI keeps the hosts, the database, and the options; the user goes to its field, the password too
+    /// (and from there to the Keychain), so that neither stays in `favorites.json`.
+    private func moveCredentialsOutOfURI() throws {
+        let parsed = try ConnectionURI.parse(uriField.stringValue)
+        guard let user = parsed.user else { return }
+        uriField.stringValue = parsed.uri
+        userField.stringValue = user
+        if let password = parsed.password { passwordField.stringValue = password }
     }
 
     private func resolvedSecrets(for id: String) -> ConnectSecrets {
@@ -482,6 +526,8 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         for field in [connectTimeoutField, serverSelectionTimeoutField, socketTimeoutField] {
             field.isEnabled = enabled
         }
+        caChooseButton.isEnabled = enabled
+        caClearButton.isEnabled = enabled && caFile != nil
     }
 
     private func optionalTimeout(_ field: NSTextField, label: String) throws -> Double? {
@@ -573,6 +619,39 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshKeyClearButton.isEnabled = identityFile != nil
     }
 
+    @objc private func chooseCA(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Choisir le certificat CA du serveur (PEM, un seul certificat)"
+        panel.prompt = "Choisir"
+        guard let window else { return }
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let self, let url = panel.url else { return }
+            self.showCA(file: url.path, bookmark: SSHIdentityAccess.bookmark(for: url))
+        }
+    }
+
+    @objc private func clearCA(_ sender: Any?) {
+        showCA(file: nil, bookmark: nil)
+    }
+
+    private func showCA(file: String?, bookmark: Data?) {
+        caFile = file?.isEmpty == false ? file : nil
+        caBookmark = caFile == nil ? nil : bookmark
+        if let caFile {
+            caLabel.stringValue = abbreviated(caFile)
+            caLabel.textColor = .labelColor
+            caLabel.toolTip = caFile
+        } else {
+            caLabel.stringValue = "Aucun certificat choisi"
+            caLabel.textColor = .secondaryLabelColor
+            caLabel.toolTip = nil
+        }
+        caClearButton.isEnabled = caFile != nil
+    }
+
     private func refreshKeyWarning() {
         let tunnel = SSHTunnel(
             host: trimmed(sshHostField),
@@ -630,6 +709,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         socketTimeoutField.stringValue = ""
         sshKeyWarningRow?.isHidden = true
         showIdentity(file: nil, bookmark: nil)
+        showCA(file: nil, bookmark: nil)
         fillPopups(folderId: parent, color: nil)
         setDetailsEnabled(true)
     }

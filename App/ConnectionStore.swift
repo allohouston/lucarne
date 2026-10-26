@@ -16,14 +16,19 @@ struct SSHTunnel: Codable, Equatable {
     var identityBookmark: Data? = nil
 }
 
-/// Opens the key the user picked through its security-scoped bookmark. Call `stop()` once the key has been read.
+/// Opens the file the user picked (an SSH key, a CA certificate) through its security-scoped bookmark.
+/// Call `stop()` once the file has been read.
 final class SSHIdentityAccess {
     let url: URL
     let refreshedBookmark: Data?
     private let scoped: Bool
 
-    init?(_ ssh: SSHTunnel) {
+    convenience init?(_ ssh: SSHTunnel) {
         guard let data = ssh.identityBookmark else { return nil }
+        self.init(bookmark: data)
+    }
+
+    init?(bookmark data: Data) {
         var stale = false
         guard let url = try? URL(
             resolvingBookmarkData: data,
@@ -82,6 +87,8 @@ struct Favorite: Codable, Equatable {
     var connectTimeout: Double?
     var serverSelectionTimeout: Double?
     var socketTimeout: Double?
+    var caFile: String?
+    var caBookmark: Data?
 
     static func prefersReadOnly(uri: String) -> Bool {
         guard let host = URL(string: uri)?.host?.lowercased() else { return true }
@@ -102,7 +109,7 @@ struct ConnectionStoreError: LocalizedError {
 extension Favorite {
     private enum ExtraKeys: String, CodingKey {
         case id, name, uri, user, readOnly, folderId, color, ssh, hasPassword
-        case connectTimeout, serverSelectionTimeout, socketTimeout
+        case connectTimeout, serverSelectionTimeout, socketTimeout, caFile, caBookmark
     }
 
     init(from decoder: Decoder) throws {
@@ -119,6 +126,8 @@ extension Favorite {
         connectTimeout = try container.decodeIfPresent(Double.self, forKey: .connectTimeout)
         serverSelectionTimeout = try container.decodeIfPresent(Double.self, forKey: .serverSelectionTimeout)
         socketTimeout = try container.decodeIfPresent(Double.self, forKey: .socketTimeout)
+        caFile = try container.decodeIfPresent(String.self, forKey: .caFile)
+        caBookmark = try container.decodeIfPresent(Data.self, forKey: .caBookmark)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -135,6 +144,8 @@ extension Favorite {
         try container.encodeIfPresent(connectTimeout, forKey: .connectTimeout)
         try container.encodeIfPresent(serverSelectionTimeout, forKey: .serverSelectionTimeout)
         try container.encodeIfPresent(socketTimeout, forKey: .socketTimeout)
+        try container.encodeIfPresent(caFile, forKey: .caFile)
+        try container.encodeIfPresent(caBookmark, forKey: .caBookmark)
     }
 }
 

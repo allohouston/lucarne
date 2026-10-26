@@ -46,6 +46,50 @@ final class ConnectionTests: XCTestCase {
         await assertFailure(engine, "collections.list", ["connection": "a", "database": "d"], "aucune connexion")
     }
 
+    func testConnectRefusesDisabledTLSVerification() async {
+        let engine = SwiftEngine(journalURL: nil)
+        let message = "La vérification TLS ne peut pas être désactivée : choisis le certificat CA du serveur."
+        for query in ["tlsAllowInvalidCertificates=true", "tlsInsecure=TRUE", "sslVerify=false", "sslInvalidHostnameAllowed=true"] {
+            await assertFailure(
+                engine, "connections.connect", ["connection": "a", "uri": "mongodb://localhost/?tls=true&\(query)"], message
+            )
+        }
+    }
+
+    func testConnectRefusesTLSToAnIPAddress() async {
+        await assertFailure(
+            SwiftEngine(journalURL: nil), "connections.connect",
+            ["connection": "a", "uri": "mongodb://127.0.0.1:27017/?tls=true"],
+            "TLS ne fonctionne pas avec une adresse IP : utilise le nom d’hôte du certificat."
+        )
+    }
+
+    func testConnectChecksTheCACertificate() async {
+        let engine = SwiftEngine(journalURL: nil)
+        let params: [String: Any] = ["connection": "a", "uri": "mongodb://localhost/?tls=true"]
+        await assertFailure(
+            engine, "connections.connect", params.merging(["caCertificate": Data("pas un PEM".utf8)]) { $1 },
+            "Certificat CA illisible : un fichier PEM est attendu."
+        )
+        await assertFailure(
+            engine, "connections.connect", params.merging(["caCertificate": Data((Self.caPEM + Self.caPEM).utf8)]) { $1 },
+            "Le fichier CA doit contenir un seul certificat."
+        )
+    }
+
+    static let caPEM = """
+        -----BEGIN CERTIFICATE-----
+        MIIBOzCB46ADAgECAgkA+Oe5f18SMgQwCgYIKoZIzj0EAwIwFDESMBAGA1UEAwwJ
+        bG9jYWxob3N0MB4XDTI2MTAyNjE0MTkzMFoXDTM2MTAyMzE0MTkzMFowFDESMBAG
+        A1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2Bd+z/0i
+        bpca/eGEWyFv08vfGFzrZu5Lzrkeu+qXqmspBYgy2J1PSDfHaqy6PlVAXuMopl2K
+        tyssL9YDVcDFPqMeMBwwGgYDVR0RBBMwEYIJbG9jYWxob3N0hwR/AAABMAoGCCqG
+        SM49BAMCA0cAMEQCIGCxNEkjAlg+0jTojnK9aoCrMqfQHjCSh2H3rSuQtBA2AiAi
+        nz5RUAMMt+oF+k/DpDIifTHL+pXwDcGKmbPGJiqEZg==
+        -----END CERTIFICATE-----
+
+        """
+
     func testDisconnectUnknownIsOk() async throws {
         let result = try await call(SwiftEngine(journalURL: nil), "connections.disconnect", ["connection": "a"])
         XCTAssertEqual((result as? [String: Any])?["ok"] as? Bool, true)
@@ -81,6 +125,26 @@ final class ConnectionTests: XCTestCase {
         let closed = try await call(engine, "connections.disconnect", ["connection": "a"])
         XCTAssertEqual((closed as? [String: Any])?["ok"] as? Bool, true)
         await assertFailure(engine, "databases.list", ["connection": "a"], "aucune connexion")
+    }
+
+    /// A mongod with TLS: `MONGO_TEST_TLS_URI` (host `localhost`, `tls=true`) and `MONGO_TEST_CA_FILE` (its CA, PEM).
+    func testConnectWithTLSAndCACertificate() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let uri = environment["MONGO_TEST_TLS_URI"], let caFile = environment["MONGO_TEST_CA_FILE"] else {
+            throw XCTSkip("MONGO_TEST_TLS_URI or MONGO_TEST_CA_FILE not set")
+        }
+        let engine = SwiftEngine(journalURL: nil)
+        do {
+            _ = try await call(engine, "connections.connect", ["connection": "a", "uri": uri])
+            XCTFail("a certificate the system does not trust should be refused")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.hasPrefix("Connexion TLS refusée"), error.localizedDescription)
+        }
+        let pem = try Data(contentsOf: URL(fileURLWithPath: caFile))
+        _ = try await call(engine, "connections.connect", ["connection": "a", "uri": uri, "caCertificate": pem])
+        let databases = try await call(engine, "databases.list", ["connection": "a"]) as? [String]
+        XCTAssertTrue(databases?.contains("admin") == true)
+        _ = try await call(engine, "connections.disconnect", ["connection": "a"])
     }
 
     func testWriteMissingParams() async throws {

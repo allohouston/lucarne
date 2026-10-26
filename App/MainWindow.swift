@@ -436,6 +436,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         try? store.upsert(stored, makeLast: false)
     }
 
+    private func saveCABookmark(_ id: String, bookmark: Data) {
+        guard var stored = store.favorites.first(where: { $0.id == id }) else { return }
+        stored.caBookmark = bookmark
+        try? store.upsert(stored, makeLast: false)
+    }
+
     private func connect(_ favorite: Favorite, secrets: ConnectSecrets, ask: Bool = true) {
         guard let rpc else { return }
         if ask, favorite.ssh != nil, SSHFolderAccess.grantedPath == nil, !SSHFolderAccess.declined {
@@ -473,6 +479,18 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 self.connect(favorite, secrets: next, ask: false)
             }
             return
+        }
+        // The engine never reads the disk: it gets the certificate's text, read through the bookmark.
+        var caCertificate: Data?
+        if let bookmark = favorite.caBookmark {
+            let access = SSHIdentityAccess(bookmark: bookmark)
+            defer { access?.stop() }
+            guard let access, let pem = try? Data(contentsOf: access.url) else {
+                showStatus("certificat CA illisible : choisis-le à nouveau", ok: false)
+                return
+            }
+            caCertificate = pem
+            if let refreshed = access.refreshedBookmark { saveCABookmark(favorite.id, bookmark: refreshed) }
         }
         if let index = sessions.firstIndex(where: { $0.id == favorite.id }) {
             sessions[index] = favorite
@@ -514,6 +532,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             params["serverSelectionTimeout"] = serverSelectionTimeout
         }
         if let socketTimeout = favorite.socketTimeout { params["socketTimeout"] = socketTimeout }
+        if let caCertificate { params["caCertificate"] = caCertificate }
         let requested = favorite.id
         rpc.request(method: "connections.connect", params: params) { [weak self] result in
             access?.stop()

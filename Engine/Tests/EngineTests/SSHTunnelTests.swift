@@ -308,7 +308,7 @@ final class SSHTunnelTests: XCTestCase {
         await assertFailure(engine, with(["host": "h", "mongoPort": 27017]), "mongoHost manquant")
         var srv = with(tunnel)
         srv["uri"] = "mongodb+srv://cluster.example.com"
-        await assertFailure(engine, srv, "le tunnel ne gère pas mongodb+srv")
+        await assertFailure(engine, srv, "mongodb+srv n’est pas pris en charge à travers un tunnel SSH.")
         var tls = with(tunnel)
         tls["uri"] = "mongodb://localhost/?tls=true"
         await assertFailure(engine, tls, "le tunnel ne gère pas TLS")

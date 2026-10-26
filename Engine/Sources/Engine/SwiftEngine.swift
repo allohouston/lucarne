@@ -2,9 +2,11 @@ import BSON
 import Foundation
 import Logging
 import MongoClient
+import DNSClient
 import MongoKitten
 import NIOCore
 import NIOPosix
+import NIOSSL
 
 public final class SwiftEngine {
     private let lock = NSLock()
@@ -270,15 +272,43 @@ public final class SwiftEngine {
         let uri = try Self.required(params, "uri")
         let ssh = try Self.sshRequest(params)
         if ssh != nil, uri.hasPrefix("mongodb+srv:") {
-            throw SwiftEngineError.failure("le tunnel ne gère pas mongodb+srv")
+            throw SwiftEngineError.failure("mongodb+srv n’est pas pris en charge à travers un tunnel SSH.")
         }
         var settings = try ConnectionSettings(uri)
         // TLS would check the certificate against 127.0.0.1, which NIOSSL refuses as a server name.
         if ssh != nil, settings.useSSL {
             throw SwiftEngineError.failure("le tunnel ne gère pas TLS")
         }
+        // NIOSSL refuses an IP address as server name; without this the error reads "Hôte injoignable.".
+        if settings.useSSL, settings.hosts.contains(where: { Self.isIPAddress($0.hostname) }) {
+            throw SwiftEngineError.failure("TLS ne fonctionne pas avec une adresse IP : utilise le nom d’hôte du certificat.")
+        }
+        // MongoKitten ignores these options and always verifies: say so instead of failing on the handshake.
+        if settings.useSSL, !settings.verifySSLCertificates || settings.queryParameters.contains(where: {
+            Self.unverifiedTLSOptions.contains($0.key.lowercased()) && $0.value.lowercased() == "true"
+        }) {
+            throw SwiftEngineError.failure(
+                "La vérification TLS ne peut pas être désactivée : choisis le certificat CA du serveur."
+            )
+        }
+        if let pem = params["caCertificate"] as? Data {
+            let certificates = (try? NIOSSLCertificate.fromPEMBytes(Array(pem))) ?? []
+            guard certificates.count == 1 else {
+                throw SwiftEngineError.failure(
+                    certificates.isEmpty
+                        ? "Certificat CA illisible : un fichier PEM est attendu."
+                        : "Le fichier CA doit contenir un seul certificat."
+                )
+            }
+            settings.sslCaCertificate = certificates[0]
+        }
         if let user = params["user"] as? String, !user.isEmpty {
             settings.authentication = .auto(username: user, password: params["password"] as? String ?? "")
+        }
+        // MongoKitten does not read the TXT record of a mongodb+srv host, where Atlas puts authSource.
+        if settings.isSRV, settings.authenticationSource == nil, let host = settings.hosts.first?.hostname {
+            let records = await Self.txtRecords(of: host, dnsServer: settings.dnsServer)
+            settings.authenticationSource = Self.authSource(fromTXT: records)
         }
         // Defaults: authSource is the database of the URI, and a
         // host that does not answer fails after 4 seconds instead of MongoKitten's 300.
@@ -306,15 +336,70 @@ public final class SwiftEngine {
                 serverSelectionTimeout: serverSelectionTimeout
             )
         } else {
-            let cluster = try await Self.mongoCluster(
-                connectingTo: settings,
-                connectTimeout: connectTimeout,
-                serverSelectionTimeout: serverSelectionTimeout
-            )
+            let cluster: MongoCluster
+            do {
+                cluster = try await Self.mongoCluster(
+                    connectingTo: settings,
+                    connectTimeout: connectTimeout,
+                    serverSelectionTimeout: serverSelectionTimeout
+                )
+            } catch {
+                // A certificate NIOSSL refuses closes the channel, which reads as "I/O on closed channel".
+                if settings.useSSL, error is NIOSSLError || error is NIOSSLExtraError
+                    || error as? ChannelError == .ioOnClosedChannel
+                {
+                    throw SwiftEngineError.failure(
+                        "Connexion TLS refusée : certificat du serveur non reconnu. Choisis le certificat CA du serveur."
+                    )
+                }
+                throw error
+            }
             session = Session(cluster: cluster, readOnly: readOnly, close: { await cluster.disconnect() })
         }
         let previous = lock.withLock { sessions.updateValue(session, forKey: id) }
         await previous?.close()
+    }
+
+    private static let unverifiedTLSOptions: Set<String> = [
+        "tlsallowinvalidcertificates", "tlsallowinvalidhostnames", "tlsinsecure",
+        "sslinvalidhostnameallowed", "sslallowinvalidcertificates",
+    ]
+
+    /// The text of each TXT record of `host`, or none when the lookup fails: the connection goes on without them.
+    private static func txtRecords(of host: String, dnsServer: String?) async -> [String] {
+        do {
+            let group = MultiThreadedEventLoopGroup.singleton
+            let client = try await (dnsServer.map { DNSClient.connect(on: group, host: $0) } ?? DNSClient.connect(on: group)).get()
+            defer { _ = client.close() }
+            let reply = try await client.sendQuery(forHost: host, type: .txt, timeout: .seconds(5)).get()
+            return reply.answers.compactMap { answer in
+                guard case .txt(let record) = answer else { return nil }
+                return record.resource.rawValues.joined()
+            }
+        } catch {
+            return []
+        }
+    }
+
+    private static func isIPAddress(_ host: String) -> Bool {
+        var v4 = in_addr()
+        var v6 = in6_addr()
+        return inet_pton(AF_INET, host, &v4) == 1 || inet_pton(AF_INET6, host, &v6) == 1
+    }
+
+    /// `authSource` from the options (`a=b&c=d`) of a mongodb+srv TXT record.
+    static func authSource(fromTXT records: [String]) -> String? {
+        for record in records {
+            for option in record.split(separator: "&") {
+                let pair = option.split(separator: "=", maxSplits: 1)
+                if pair.count == 2, pair[0].lowercased() == "authsource",
+                   let value = String(pair[1]).removingPercentEncoding, !value.isEmpty
+                {
+                    return value
+                }
+            }
+        }
+        return nil
     }
 
     /// One connection to the local port, without replica set discovery (`directConnection`),
