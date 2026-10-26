@@ -382,12 +382,6 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
-    private func needsKeyPassphrase(_ favorite: Favorite, _ secrets: ConnectSecrets) -> Bool {
-        guard let ssh = favorite.ssh else { return false }
-        if let file = ssh.identityFile, !file.isEmpty { return true }
-        return secrets.sshPassword.isEmpty
-    }
-
     private func askPassphrase(for favorite: Favorite, done: @escaping (String?) -> Void) {
         let alert = NSAlert()
         alert.messageText = "Passphrase de la clé SSH"
@@ -453,7 +447,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             }
             return
         }
-        if ask, needsKeyPassphrase(favorite, secrets) {
+        if ask, favorite.ssh != nil {
             askPassphrase(for: favorite) { [weak self] passphrase in
                 guard let self else { return }
                 guard let passphrase else {
@@ -499,7 +493,6 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 saveIdentity(favorite.id, file: access.url.path, bookmark: refreshed)
             }
             if !secrets.passphrase.isEmpty { tunnel["passphrase"] = secrets.passphrase }
-            if !secrets.sshPassword.isEmpty { tunnel["password"] = secrets.sshPassword }
             params["ssh"] = tunnel
         }
         let requested = favorite.id

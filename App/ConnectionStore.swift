@@ -4,7 +4,6 @@ import Security
 enum SecretKind: String {
     case password
     case passphrase
-    case sshPassword
 }
 
 struct SSHTunnel: Codable, Equatable {
@@ -73,7 +72,6 @@ struct Favorite: Codable, Equatable {
     var color: String?
     var ssh: SSHTunnel?
     var hasPassword: Bool = false
-    var hasSshPassword: Bool = false
 
     static func prefersReadOnly(uri: String) -> Bool {
         guard let host = URL(string: uri)?.host?.lowercased() else { return true }
@@ -84,7 +82,6 @@ struct Favorite: Codable, Equatable {
 struct ConnectSecrets {
     var password: String
     var passphrase: String
-    var sshPassword: String
 }
 
 struct ConnectionStoreError: LocalizedError {
@@ -94,7 +91,7 @@ struct ConnectionStoreError: LocalizedError {
 
 extension Favorite {
     private enum ExtraKeys: String, CodingKey {
-        case id, name, uri, user, readOnly, folderId, color, ssh, hasPassword, hasSshPassword
+        case id, name, uri, user, readOnly, folderId, color, ssh, hasPassword
     }
 
     init(from decoder: Decoder) throws {
@@ -108,7 +105,6 @@ extension Favorite {
         color = try container.decodeIfPresent(String.self, forKey: .color)
         ssh = try container.decodeIfPresent(SSHTunnel.self, forKey: .ssh)
         hasPassword = try container.decodeIfPresent(Bool.self, forKey: .hasPassword) ?? false
-        hasSshPassword = try container.decodeIfPresent(Bool.self, forKey: .hasSshPassword) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -122,7 +118,6 @@ extension Favorite {
         try container.encodeIfPresent(color, forKey: .color)
         try container.encodeIfPresent(ssh, forKey: .ssh)
         try container.encode(hasPassword, forKey: .hasPassword)
-        try container.encode(hasSshPassword, forKey: .hasSshPassword)
     }
 }
 
@@ -158,6 +153,7 @@ final class ConnectionStore {
         }
         if makeLast { file.lastId = favorite.id }
         try persist()
+        deleteLegacySshPassword(favorite.id)
     }
 
     func markLast(_ id: String) throws {
@@ -170,9 +166,15 @@ final class ConnectionStore {
         file.favorites.removeAll { $0.id == id }
         if file.lastId == id { file.lastId = nil }
         try persist()
-        for kind in [SecretKind.password, .passphrase, .sshPassword] {
+        for kind in [SecretKind.password, .passphrase] {
             try setSecret(id, kind: kind, value: nil)
         }
+        deleteLegacySshPassword(id)
+    }
+
+    /// SSH password authentication was removed: drop the item an older version stored.
+    private func deleteLegacySshPassword(_ id: String) {
+        SecItemDelete(itemQuery(account: "\(id).sshPassword") as CFDictionary)
     }
 
     @discardableResult
@@ -294,9 +296,6 @@ final class ConnectionStore {
         case .password:
             guard file.favorites[index].hasPassword != present else { return false }
             file.favorites[index].hasPassword = present
-        case .sshPassword:
-            guard file.favorites[index].hasSshPassword != present else { return false }
-            file.favorites[index].hasSshPassword = present
         case .passphrase:
             return false
         }

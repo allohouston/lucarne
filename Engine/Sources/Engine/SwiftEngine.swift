@@ -482,6 +482,9 @@ public final class SwiftEngine {
         guard let port = number(ssh["mongoPort"]), port >= 1, port <= 65535 else {
             throw SwiftEngineError.failure("port Mongo manquant")
         }
+        if ssh["password"] != nil {
+            throw SwiftEngineError.failure(SSHTunnel.passwordRefused)
+        }
         func optional(_ key: String) -> String? {
             guard let text = ssh[key] as? String, !text.isEmpty else { return nil }
             return text
@@ -491,7 +494,6 @@ public final class SwiftEngine {
             user: optional("user"),
             mongoHost: try required(ssh, "mongoHost"),
             mongoPort: Int(port),
-            password: optional("password"),
             passphrase: optional("passphrase"),
             config: ssh["config"] as? String ?? "",
             privateKey: ssh["privateKey"] as? Data,

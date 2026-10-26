@@ -143,12 +143,17 @@ public enum SSHPrivateKey {
 
 /// A local port on 127.0.0.1 relayed through SSH to the Mongo host, like `Sidecar/tunnel.ts`.
 final class SSHTunnel {
+    static let passwordRefused =
+        "L’authentification SSH par mot de passe n’est pas prise en charge : utilise une clé (ssh-keygen -t ed25519)."
+
+    static let keyMissing =
+        "clé SSH manquante : choisis une clé dans la connexion ou déclare un IdentityFile dans ~/.ssh/config"
+
     struct Request {
         var host: String
         var user: String?
         var mongoHost: String
         var mongoPort: Int
-        var password: String?
         var passphrase: String?
         /// Text of `~/.ssh/config`, read by the app.
         var config: String
@@ -219,14 +224,10 @@ final class SSHTunnel {
         key: Data?
     ) throws -> SSHClientSettings {
         guard let user = host.user, !user.isEmpty else { throw SwiftEngineError.failure("utilisateur SSH manquant") }
-        let authentication: SSHAuthenticationMethod
-        if let key {
-            authentication = try SSHPrivateKey.authentication(user: user, key: key, passphrase: request.passphrase)
-        } else if let password = request.password {
-            authentication = .passwordBased(username: user, password: password)
-        } else {
-            throw SwiftEngineError.failure("clé ou mot de passe SSH manquant")
+        guard let key else {
+            throw SwiftEngineError.failure(keyMissing)
         }
+        let authentication = try SSHPrivateKey.authentication(user: user, key: key, passphrase: request.passphrase)
         var settings = SSHClientSettings(
             host: host.hostname,
             port: host.port,

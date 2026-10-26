@@ -287,7 +287,7 @@ final class SSHTunnelTests: XCTestCase {
     func testEngineRefusesTunnelWithoutVerifier() async {
         let params: [String: Any] = [
             "connection": "a", "uri": "mongodb://localhost",
-            "ssh": ["host": "h", "user": "u", "mongoHost": "localhost", "mongoPort": 27017, "password": "p"],
+            "ssh": ["host": "h", "user": "u", "mongoHost": "localhost", "mongoPort": 27017],
         ]
         await assertFailure(SwiftEngine(journalURL: nil), params, "vérification de la clé d’hôte SSH indisponible")
     }
@@ -312,7 +312,13 @@ final class SSHTunnelTests: XCTestCase {
         tls["uri"] = "mongodb://localhost/?tls=true"
         await assertFailure(engine, tls, "le tunnel ne gère pas TLS")
         await assertFailure(engine, with(tunnel.merging(["user": ""]) { $1 }), "utilisateur SSH manquant")
-        await assertFailure(engine, with(tunnel), "clé ou mot de passe SSH manquant")
+        await assertFailure(engine, with(tunnel), SSHTunnel.keyMissing)
+        await assertFailure(engine, with(tunnel.merging(["password": "p"]) { $1 }), SSHTunnel.passwordRefused)
+        await assertFailure(
+            engine,
+            with(tunnel.merging(["password": "p", "privateKey": Data(Self.rsaPEM.utf8)]) { $1 }),
+            SSHTunnel.passwordRefused
+        )
         await assertFailure(
             engine, with(tunnel.merging(["privateKey": Data(Self.rsaPEM.utf8)]) { $1 }), SSHPrivateKey.rsaUnsupported
         )
@@ -323,7 +329,7 @@ final class SSHTunnelTests: XCTestCase {
         )
         let viaConfig: [String: Any] = [
             "host": "demo", "mongoHost": "localhost", "mongoPort": 27017,
-            "config": "Host demo\n  User\n", "password": "p",
+            "config": "Host demo\n  User\n",
         ]
         await assertFailure(engine, with(viaConfig), "utilisateur SSH manquant")
     }
@@ -372,7 +378,7 @@ final class SSHTunnelTests: XCTestCase {
         }
         let key = try Data(contentsOf: URL(fileURLWithPath: (keyPath as NSString).expandingTildeInPath))
         var request = SSHTunnel.Request(
-            host: host, user: user, mongoHost: "127.0.0.1", mongoPort: 27017, password: nil,
+            host: host, user: user, mongoHost: "127.0.0.1", mongoPort: 27017,
             passphrase: environment["SSH_TEST_PASSPHRASE"], config: "", privateKey: key, jumpPrivateKey: nil
         )
         if let jump = environment["SSH_TEST_JUMP"] {

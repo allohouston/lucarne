@@ -9,6 +9,7 @@ struct Studio3TConnection {
     var readOnly: Bool
     var color: String?
     var ssh: SSHTunnel?
+    var sshPasswordOnly = false
 }
 
 enum Studio3TImportError: LocalizedError {
@@ -89,6 +90,7 @@ enum Studio3TImport {
 
         let endpoint = hostPort(hosts)
         let keyPath = meta["3t.sshPKPath"] ?? ""
+        let sshMode = (meta["3t.sshAuthMode"] ?? "").lowercased()
         let ssh = useSSH
             ? SSHTunnel(
                 host: address,
@@ -112,7 +114,8 @@ enum Studio3TImport {
             password: password,
             readOnly: ssh != nil || scheme == "mongodb+srv" || !local,
             color: rgbHex(meta["3t.defaultColor"] ?? ""),
-            ssh: ssh
+            ssh: ssh,
+            sshPasswordOnly: ssh != nil && !sshMode.isEmpty && sshMode != "privatekey"
         )
     }
 

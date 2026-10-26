@@ -45,7 +45,6 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private let sshUserField = NSTextField()
     private let sshMongoHostField = NSTextField()
     private let sshPortField = NSTextField(string: "27017")
-    private let sshPasswordField = NSSecureTextField()
     private let sshKeyLabel = NSTextField(labelWithString: "")
     private let sshKeyChooseButton = NSButton(title: "Choisir…", target: nil, action: nil)
     private let sshKeyClearButton = NSButton(title: "Par défaut", target: nil, action: nil)
@@ -152,7 +151,6 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         }
         passwordField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        sshPasswordField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         sshKeyLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         sshKeyLabel.lineBreakMode = .byTruncatingMiddle
         sshKeyLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -180,7 +178,6 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             [label("Utilisateur SSH"), sshUserField],
             [label("Hôte Mongo"), sshMongoHostField],
             [label("Port Mongo"), sshPortField],
-            [label("Mot de passe SSH"), sshPasswordField],
             [label("Clé SSH"), sshKeyRow],
             [label(""), sshKeyWarning],
         ])
@@ -276,7 +273,6 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         nameField.isEnabled = true
         nameField.stringValue = store.folders.first { $0.id == id }?.name ?? ""
         passwordField.stringValue = ""
-        sshPasswordField.stringValue = ""
         sshKeyWarningRow?.isHidden = true
         showIdentity(file: nil, bookmark: nil)
         setDetailsEnabled(false)
@@ -299,8 +295,6 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshUserField.stringValue = favorite.ssh?.user ?? ""
         sshMongoHostField.stringValue = favorite.ssh?.mongoHost ?? ""
         sshPortField.stringValue = favorite.ssh.map { String($0.mongoPort) } ?? "27017"
-        sshPasswordField.stringValue = ""
-        sshPasswordField.placeholderString = favorite.hasSshPassword ? "enregistré" : ""
         showIdentity(file: favorite.ssh?.identityFile, bookmark: favorite.ssh?.identityBookmark)
         sshKeyWarningRow?.isHidden = !EngineRouter.hasRSAKey(favorite.ssh)
         setDetailsEnabled(true)
@@ -341,16 +335,14 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             folderId: folder?.isEmpty == false ? folder : nil,
             color: color?.isEmpty == false ? color : nil,
             ssh: ssh,
-            hasPassword: previous?.hasPassword ?? false,
-            hasSshPassword: previous?.hasSshPassword ?? false
+            hasPassword: previous?.hasPassword ?? false
         )
     }
 
     private func resolvedSecrets(for id: String) -> ConnectSecrets {
         ConnectSecrets(
             password: typedOrStored(passwordField, id, .password),
-            passphrase: "",
-            sshPassword: typedOrStored(sshPasswordField, id, .sshPassword)
+            passphrase: ""
         )
     }
 
@@ -362,9 +354,6 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private func writeSecrets(_ id: String) throws {
         if !passwordField.stringValue.isEmpty {
             try store.setSecret(id, kind: .password, value: passwordField.stringValue)
-        }
-        if !sshPasswordField.stringValue.isEmpty {
-            try store.setSecret(id, kind: .sshPassword, value: sshPasswordField.stringValue)
         }
     }
 
@@ -423,7 +412,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshBox.isEnabled = enabled
         connectButton?.isEnabled = enabled
         let sshOn = enabled && sshBox.state == .on
-        for control in [sshHostField, sshUserField, sshMongoHostField, sshPortField, sshPasswordField, sshKeyChooseButton] {
+        for control in [sshHostField, sshUserField, sshMongoHostField, sshPortField, sshKeyChooseButton] {
             control.isEnabled = sshOn
         }
         sshKeyClearButton.isEnabled = sshOn && identityFile != nil
@@ -523,8 +512,6 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         userField.stringValue = ""
         passwordField.stringValue = ""
         passwordField.placeholderString = ""
-        sshPasswordField.stringValue = ""
-        sshPasswordField.placeholderString = ""
         readOnlyBox.state = .off
         sshBox.state = .off
         sshHostField.stringValue = ""
@@ -618,7 +605,14 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
                     self.reloadTree(select: nil, folder: false)
                 }
                 let label = count > 1 ? "connexions importées" : "connexion importée"
-                self.alert(message: "\(count) \(label).")
+                var message = "\(count) \(label)."
+                let needKey = items.filter(\.sshPasswordOnly).map(\.name)
+                if !needKey.isEmpty {
+                    let shown = needKey.prefix(10).joined(separator: ", ") + (needKey.count > 10 ? "…" : "")
+                    message += "\n\n\(needKey.count) utilisaient un mot de passe SSH, qui n’est plus pris en charge : "
+                        + "choisis une clé SSH pour chacune (\(shown))."
+                }
+                self.alert(message: message)
             } catch {
                 self.alert(error)
             }
