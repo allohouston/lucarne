@@ -46,6 +46,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private let sshMongoHostField = NSTextField()
     private let sshPortField = NSTextField(string: "27017")
     private let sshPasswordField = NSSecureTextField()
+    private let sshKeyLabel = NSTextField(labelWithString: "")
+    private let sshKeyChooseButton = NSButton(title: "Choisir…", target: nil, action: nil)
+    private let sshKeyClearButton = NSButton(title: "Par défaut", target: nil, action: nil)
     private let sshKeyWarning = NSTextField(wrappingLabelWithString: SSHPrivateKey.rsaUnsupported)
     private var sshKeyWarningRow: NSGridRow?
     private var connectButton: NSButton?
@@ -53,6 +56,8 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private var editingId: String?
     private var folderMode = false
     private var readOnlyTouched = false
+    private var identityFile: String?
+    private var identityBookmark: Data?
 
     init(store: ConnectionStore) {
         self.store = store
@@ -148,6 +153,19 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         }
         passwordField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         sshPasswordField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        sshKeyLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        sshKeyLabel.lineBreakMode = .byTruncatingMiddle
+        sshKeyLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for keyButton in [sshKeyChooseButton, sshKeyClearButton] {
+            keyButton.target = self
+            keyButton.bezelStyle = .rounded
+            keyButton.font = .systemFont(ofSize: 12, weight: .regular)
+        }
+        sshKeyChooseButton.action = #selector(chooseSSHKey(_:))
+        sshKeyClearButton.action = #selector(clearSSHKey(_:))
+        let sshKeyRow = NSStackView(views: [sshKeyLabel, sshKeyChooseButton, sshKeyClearButton])
+        sshKeyRow.spacing = 8
+        showIdentity(file: nil, bookmark: nil)
 
         let grid = NSGridView(views: [
             [label("Nom"), nameField],
@@ -163,6 +181,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             [label("Hôte Mongo"), sshMongoHostField],
             [label("Port Mongo"), sshPortField],
             [label("Mot de passe SSH"), sshPasswordField],
+            [label("Clé SSH"), sshKeyRow],
             [label(""), sshKeyWarning],
         ])
         grid.rowSpacing = 8
@@ -259,6 +278,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         passwordField.stringValue = ""
         sshPasswordField.stringValue = ""
         sshKeyWarningRow?.isHidden = true
+        showIdentity(file: nil, bookmark: nil)
         setDetailsEnabled(false)
     }
 
@@ -281,6 +301,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshPortField.stringValue = favorite.ssh.map { String($0.mongoPort) } ?? "27017"
         sshPasswordField.stringValue = ""
         sshPasswordField.placeholderString = favorite.hasSshPassword ? "enregistré" : ""
+        showIdentity(file: favorite.ssh?.identityFile, bookmark: favorite.ssh?.identityBookmark)
         sshKeyWarningRow?.isHidden = !EngineRouter.hasRSAKey(favorite.ssh)
         setDetailsEnabled(true)
     }
@@ -299,13 +320,13 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             guard let port = Int(trimmed(sshPortField)), (1...65535).contains(port) else {
                 throw SheetError(message: "Port Mongo invalide.")
             }
-            let identity = editingId.flatMap { id in store.favorites.first { $0.id == id }?.ssh?.identityFile }
             ssh = SSHTunnel(
                 host: host,
                 user: trimmed(sshUserField),
                 mongoHost: mongoHost,
                 mongoPort: port,
-                identityFile: identity
+                identityFile: identityFile,
+                identityBookmark: identityBookmark
             )
         }
         let folder = folderPopup.selectedItem?.representedObject as? String
@@ -402,9 +423,10 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshBox.isEnabled = enabled
         connectButton?.isEnabled = enabled
         let sshOn = enabled && sshBox.state == .on
-        for control in [sshHostField, sshUserField, sshMongoHostField, sshPortField, sshPasswordField] {
+        for control in [sshHostField, sshUserField, sshMongoHostField, sshPortField, sshPasswordField, sshKeyChooseButton] {
             control.isEnabled = sshOn
         }
+        sshKeyClearButton.isEnabled = sshOn && identityFile != nil
     }
 
     private func trimmed(_ field: NSTextField) -> String {
@@ -418,6 +440,53 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     @objc private func sshChanged(_ sender: Any?) {
         guard !folderMode else { return }
         setDetailsEnabled(true)
+    }
+
+    @objc private func chooseSSHKey(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: ("~/.ssh" as NSString).expandingTildeInPath)
+        panel.showsHiddenFiles = true
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Choisir la clé privée SSH"
+        panel.prompt = "Choisir"
+        guard let window else { return }
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let self, let url = panel.url else { return }
+            self.showIdentity(file: url.path, bookmark: SSHIdentityAccess.bookmark(for: url))
+            self.refreshKeyWarning()
+        }
+    }
+
+    @objc private func clearSSHKey(_ sender: Any?) {
+        showIdentity(file: nil, bookmark: nil)
+        refreshKeyWarning()
+    }
+
+    private func showIdentity(file: String?, bookmark: Data?) {
+        identityFile = file?.isEmpty == false ? file : nil
+        identityBookmark = identityFile == nil ? nil : bookmark
+        if let identityFile {
+            sshKeyLabel.stringValue = (identityFile as NSString).abbreviatingWithTildeInPath
+            sshKeyLabel.textColor = .labelColor
+        } else {
+            sshKeyLabel.stringValue = "Aucune (clés de ~/.ssh/config)"
+            sshKeyLabel.textColor = .secondaryLabelColor
+        }
+        sshKeyClearButton.isEnabled = identityFile != nil
+    }
+
+    private func refreshKeyWarning() {
+        let tunnel = SSHTunnel(
+            host: trimmed(sshHostField),
+            user: trimmed(sshUserField),
+            mongoHost: trimmed(sshMongoHostField),
+            mongoPort: Int(trimmed(sshPortField)) ?? 27017,
+            identityFile: identityFile,
+            identityBookmark: identityBookmark
+        )
+        sshKeyWarningRow?.isHidden = !EngineRouter.hasRSAKey(tunnel)
     }
 
     @objc private func newFolder(_ sender: Any?) {
@@ -463,6 +532,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshMongoHostField.stringValue = ""
         sshPortField.stringValue = "27017"
         sshKeyWarningRow?.isHidden = true
+        showIdentity(file: nil, bookmark: nil)
         fillPopups(folderId: parent, color: nil)
         setDetailsEnabled(true)
     }

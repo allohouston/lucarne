@@ -13,6 +13,48 @@ struct SSHTunnel: Codable, Equatable {
     var mongoHost: String
     var mongoPort: Int
     var identityFile: String? = nil
+    var identityBookmark: Data? = nil
+}
+
+/// Opens the key the user picked through its security-scoped bookmark. Call `stop()` once the key has been read.
+final class SSHIdentityAccess {
+    let url: URL
+    let refreshedBookmark: Data?
+    private let scoped: Bool
+
+    init?(_ ssh: SSHTunnel) {
+        guard let data = ssh.identityBookmark else { return nil }
+        var stale = false
+        guard let url = try? URL(
+            resolvingBookmarkData: data,
+            options: .withSecurityScope,
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale
+        ) else { return nil }
+        self.url = url
+        scoped = url.startAccessingSecurityScopedResource()
+        refreshedBookmark = stale ? Self.bookmark(for: url) : nil
+    }
+
+    func stop() {
+        if scoped { url.stopAccessingSecurityScopedResource() }
+    }
+
+    static func bookmark(for url: URL) -> Data? {
+        try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+    }
+
+    static func isPermissionDenied(path: String) -> Bool {
+        let expanded = (path as NSString).expandingTildeInPath
+        do {
+            let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: expanded))
+            try handle.close()
+            return false
+        } catch let error as NSError {
+            return error.code == NSFileReadNoPermissionError
+                || (error.domain == NSPOSIXErrorDomain && [EPERM, EACCES].contains(Int32(error.code)))
+        }
+    }
 }
 
 struct FavoriteFolder: Codable, Equatable {

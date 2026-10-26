@@ -97,7 +97,9 @@ final class EngineRouter: Engine {
     static func hasRSAKey(_ ssh: SSHTunnel?) -> Bool {
         guard isEnabled, let ssh else { return false }
         var tunnel: [String: Any] = ["host": ssh.host]
-        if let file = ssh.identityFile, !file.isEmpty { tunnel["identityFile"] = file }
+        let access = SSHIdentityAccess(ssh)
+        defer { access?.stop() }
+        if let file = access?.url.path ?? ssh.identityFile, !file.isEmpty { tunnel["identityFile"] = file }
         guard let files = (try? withSSHFiles(["ssh": tunnel]))?["ssh"] as? [String: Any] else { return false }
         return [files["privateKey"], files["jumpPrivateKey"]].contains { ($0 as? Data).map(SSHPrivateKey.isRSA) == true }
     }

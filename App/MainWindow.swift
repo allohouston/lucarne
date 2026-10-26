@@ -406,8 +406,53 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
+    private func chooseIdentity(for favorite: Favorite, done: @escaping (Favorite?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: ("~/.ssh" as NSString).expandingTildeInPath)
+        panel.showsHiddenFiles = true
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = "\(favorite.name) : choisir la clé SSH à utiliser"
+        panel.prompt = "Choisir"
+        guard let window else {
+            done(nil)
+            return
+        }
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url else {
+                done(nil)
+                return
+            }
+            var chosen = favorite
+            chosen.ssh?.identityFile = url.path
+            chosen.ssh?.identityBookmark = SSHIdentityAccess.bookmark(for: url)
+            self?.saveIdentity(favorite.id, file: url.path, bookmark: chosen.ssh?.identityBookmark)
+            done(chosen)
+        }
+    }
+
+    private func saveIdentity(_ id: String, file: String, bookmark: Data?) {
+        guard var stored = store.favorites.first(where: { $0.id == id }), stored.ssh != nil else { return }
+        stored.ssh?.identityFile = file
+        stored.ssh?.identityBookmark = bookmark
+        try? store.upsert(stored, makeLast: false)
+    }
+
     private func connect(_ favorite: Favorite, secrets: ConnectSecrets, ask: Bool = true) {
         guard let rpc else { return }
+        if ask, let ssh = favorite.ssh, ssh.identityBookmark == nil,
+           let file = ssh.identityFile, !file.isEmpty, SSHIdentityAccess.isPermissionDenied(path: file) {
+            chooseIdentity(for: favorite) { [weak self] chosen in
+                guard let self else { return }
+                guard let chosen else {
+                    if self.sessions.isEmpty { self.showStatus("sidecar prêt", ok: true) }
+                    return
+                }
+                self.connect(chosen, secrets: secrets)
+            }
+            return
+        }
         if ask, needsKeyPassphrase(favorite, secrets) {
             askPassphrase(for: favorite) { [weak self] passphrase in
                 guard let self else { return }
@@ -441,6 +486,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             params["user"] = favorite.user
             params["password"] = secrets.password
         }
+        let access = favorite.ssh.flatMap { SSHIdentityAccess($0) }
         if let ssh = favorite.ssh {
             var tunnel: [String: Any] = [
                 "host": ssh.host,
@@ -448,13 +494,17 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 "mongoPort": ssh.mongoPort,
             ]
             if !ssh.user.isEmpty { tunnel["user"] = ssh.user }
-            if let identity = ssh.identityFile, !identity.isEmpty { tunnel["identityFile"] = identity }
+            if let identity = access?.url.path ?? ssh.identityFile, !identity.isEmpty { tunnel["identityFile"] = identity }
+            if let access, let refreshed = access.refreshedBookmark {
+                saveIdentity(favorite.id, file: access.url.path, bookmark: refreshed)
+            }
             if !secrets.passphrase.isEmpty { tunnel["passphrase"] = secrets.passphrase }
             if !secrets.sshPassword.isEmpty { tunnel["password"] = secrets.sshPassword }
             params["ssh"] = tunnel
         }
         let requested = favorite.id
         rpc.request(method: "connections.connect", params: params) { [weak self] result in
+            access?.stop()
             DispatchQueue.main.async {
                 guard let self else { return }
                 switch result {
