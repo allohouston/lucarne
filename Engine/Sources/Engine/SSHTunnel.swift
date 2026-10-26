@@ -165,11 +165,13 @@ final class SSHTunnel {
     let port: Int
     private let server: Channel
     private let clients: [SSHClient]
+    private let groups: [EventLoopGroup]
 
-    private init(port: Int, server: Channel, clients: [SSHClient]) {
+    private init(port: Int, server: Channel, clients: [SSHClient], groups: [EventLoopGroup]) {
         self.port = port
         self.server = server
         self.clients = clients
+        self.groups = groups
     }
 
     /// Each server's host key is checked by `verifier`, the user being asked the first time.
@@ -177,6 +179,7 @@ final class SSHTunnel {
         var target = SSHConfig.resolve(request.config, host: request.host)
         if let user = request.user { target.user = user }
         var clients: [SSHClient] = []
+        var groups: [EventLoopGroup] = []
         do {
             if let proxyJump = target.proxyJump {
                 if proxyJump.contains(",") || proxyJump.contains(where: \.isWhitespace) {
@@ -186,19 +189,23 @@ final class SSHTunnel {
                 let jumpSettings = try settings(jumpHost, request, key: request.jumpPrivateKey)
                 let targetSettings = try settings(target, request, key: request.privateKey)
                 // Each attempt has its own jump connection: Citadel leaves the channel of a refused handshake open.
-                let (jump, inner) = try await verified(target, verifier) { validator in
-                    let jump = try await verified(jumpHost, verifier) { try await connect(jumpSettings.with($0)) }
+                let (jump, group, inner) = try await verified(target, verifier) { validator in
+                    let (jump, group) = try await verified(jumpHost, verifier) { try await connect(jumpSettings.with($0)) }
                     do {
-                        return (jump, try await sshMessage { try await jump.jump(to: targetSettings.with(validator)) })
+                        return (jump, group, try await sshMessage { try await jump.jump(to: targetSettings.with(validator)) })
                     } catch {
                         try? await jump.close()
+                        try? await group.shutdownGracefully()
                         throw error
                     }
                 }
                 clients = [inner, jump]
+                groups = [group]
             } else {
                 let targetSettings = try settings(target, request, key: request.privateKey)
-                clients.append(try await verified(target, verifier) { try await connect(targetSettings.with($0)) })
+                let (client, group) = try await verified(target, verifier) { try await connect(targetSettings.with($0)) }
+                clients = [client]
+                groups = [group]
             }
             let mongoHost = request.mongoHost == "localhost" || request.mongoHost == "::1" ? "127.0.0.1" : request.mongoHost
             let server = try await listen(through: clients[0], mongoHost: mongoHost, mongoPort: request.mongoPort)
@@ -206,9 +213,10 @@ final class SSHTunnel {
                 try? await server.close()
                 throw SwiftEngineError.failure("port local du tunnel introuvable")
             }
-            return SSHTunnel(port: port, server: server, clients: clients)
+            return SSHTunnel(port: port, server: server, clients: clients, groups: groups)
         } catch {
             for client in clients { try? await client.close() }
+            for group in groups { try? await group.shutdownGracefully() }
             throw error
         }
     }
@@ -216,6 +224,7 @@ final class SSHTunnel {
     func close() async {
         try? await server.close()
         for client in clients { try? await client.close() }
+        for group in groups { try? await group.shutdownGracefully() }
     }
 
     private static func settings(
@@ -285,19 +294,17 @@ final class SSHTunnel {
         }
     }
 
-    /// Opens the TCP socket itself so that it is closed when the SSH handshake or login fails.
-    private static func connect(_ settings: SSHClientSettings) async throws -> SSHClient {
-        let channel = try await sshMessage {
-            try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
-                .connectTimeout(settings.connectTimeout)
-                .channelOption(ChannelOptions.socket(SocketOptionLevel(IPPROTO_TCP), TCP_NODELAY), value: 1)
-                .connect(host: settings.host, port: settings.port)
-                .get()
-        }
+    /// Each connection has its own event loop group: Citadel leaves the socket of a failed handshake or login
+    /// open, and shutting the group down closes it. `SSHClient.connect(on:)` cannot be used instead, it adds
+    /// its handlers off the channel's event loop.
+    private static func connect(_ settings: SSHClientSettings) async throws -> (SSHClient, EventLoopGroup) {
+        let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        var settings = settings
+        settings.group = group
         do {
-            return try await sshMessage { try await SSHClient.connect(on: channel, settings: settings) }
+            return (try await sshMessage { try await SSHClient.connect(to: settings) }, group)
         } catch {
-            try? await channel.close()
+            try? await group.shutdownGracefully()
             throw error
         }
     }

@@ -1,6 +1,7 @@
 import MongoClient
 import NIOCore
 import NIOEmbedded
+import NIOPosix
 import NIOSSH
 import XCTest
 @testable import Engine
@@ -332,6 +333,55 @@ final class SSHTunnelTests: XCTestCase {
             "config": "Host demo\n  User\n",
         ]
         await assertFailure(engine, with(viaConfig), "utilisateur SSH manquant")
+    }
+
+    // MARK: - Local server
+
+    /// A server that answers with an invalid banner: the handshake fails and the client socket is closed.
+    func testBogusServerFailsAndClosesTheSocket() async throws {
+        let closed = MultiThreadedEventLoopGroup.singleton.next().makePromise(of: Void.self)
+        let server = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .childChannelInitializer { $0.pipeline.addHandler(BogusBanner(closed: closed)) }
+            .bind(host: "127.0.0.1", port: 0)
+            .get()
+        defer { server.close(promise: nil) }
+        let port = try XCTUnwrap(server.localAddress?.port)
+        let request = SSHTunnel.Request(
+            host: "bogus", user: "u", mongoHost: "127.0.0.1", mongoPort: 27017, passphrase: nil,
+            config: "Host bogus\n  HostName 127.0.0.1\n  Port \(port)\n", privateKey: Data(Self.ed25519.utf8),
+            jumpPrivateKey: nil
+        )
+        let verifier = SSHHostKeyVerifier(store: MemoryHostKeys()) { _, _, _ in true }
+        let start = Date()
+        do {
+            try await SSHTunnel.open(request, verifier: verifier).close()
+            XCTFail("should fail")
+        } catch {
+            XCTAssertTrue(error is SwiftEngineError, "\(error)")
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+        let timeout = closed.futureResult.eventLoop.scheduleTask(in: .seconds(2)) {
+            closed.fail(ChannelError.connectTimeout(.seconds(2)))
+        }
+        try await closed.futureResult.get()
+        timeout.cancel()
+    }
+
+    private final class BogusBanner: ChannelInboundHandler, Sendable {
+        typealias InboundIn = ByteBuffer
+        let closed: EventLoopPromise<Void>
+
+        init(closed: EventLoopPromise<Void>) {
+            self.closed = closed
+        }
+
+        func channelActive(context: ChannelHandlerContext) {
+            context.writeAndFlush(NIOAny(ByteBuffer(string: "SSH-1.0-bogus\r\n")), promise: nil)
+        }
+
+        func channelInactive(context: ChannelHandlerContext) {
+            closed.succeed(())
+        }
     }
 
     // MARK: - Live sshd (SSH_TEST_HOST)
