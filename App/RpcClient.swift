@@ -17,7 +17,9 @@ protocol Engine: AnyObject {
 /// Sends the methods ported to Swift to `SwiftEngine` and relays the rest to the sidecar.
 /// Only used when MONGOEXPLORER_ENGINE=swift; see `EngineRouter.make`.
 final class EngineRouter: Engine {
-    private let swift = SwiftEngine()
+    private let swift = SwiftEngine(
+        journalURL: ConnectionStore.defaultDirectory().appendingPathComponent("journal.sqlite")
+    )
     private let sidecar: Engine
 
     init(sidecar: Engine) {

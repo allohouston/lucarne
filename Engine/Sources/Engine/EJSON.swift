@@ -482,3 +482,304 @@ public enum EJSON {
         return (signBit | UInt64(biased) << 49 | high, low)
     }
 }
+
+// MARK: - Canonical text
+
+/// Canonical Extended JSON as text, in the document's key order: every BSON type survives the
+/// round trip, unlike the relaxed `[String: Any]` form.
+extension EJSON {
+    public static func canonicalText(from document: Document) throws -> String {
+        var text = ""
+        try writeCanonical(document, to: &text)
+        return text
+    }
+
+    public static func document(fromCanonicalText text: String) throws -> Document {
+        var parser = JSONTextParser(bytes: Array(text.utf8))
+        let value = try parser.parse()
+        guard case .object(let pairs) = value else { throw Failure(description: "canonical text is not an object") }
+        return try orderedDocument(pairs)
+    }
+
+    private static func writeCanonical(_ primitive: Primitive, to text: inout String) throws {
+        func wrapper(_ key: String, _ value: String) {
+            text += "{" + quoted(key) + ":" + quoted(value) + "}"
+        }
+        switch primitive {
+        case let value as String:
+            text += quoted(value)
+        case let value as Bool:
+            text += value ? "true" : "false"
+        case let value as Int32:
+            wrapper("$numberInt", String(value))
+        case let value as Int:
+            wrapper("$numberLong", String(value))
+        case let value as Double:
+            wrapper("$numberDouble", value.isNaN ? "NaN" : value.isInfinite ? (value < 0 ? "-Infinity" : "Infinity") : String(value))
+        case let value as Date:
+            text += #"{"$date":"#
+            wrapper("$numberLong", String(milliseconds(of: value)))
+            text += "}"
+        case let value as ObjectId:
+            wrapper("$oid", value.hexString)
+        case let value as Binary:
+            text += #"{"$binary":{"base64":"# + quoted(value.data.base64EncodedString())
+                + #","subType":"# + quoted(String(format: "%02x", subTypeByte(value.subType))) + "}}"
+        case let value as Decimal128:
+            let (high, low) = decimal128Bits(value)
+            wrapper("$numberDecimal", decimal128String(high: high, low: low))
+        case let value as RegularExpression:
+            text += #"{"$regularExpression":{"pattern":"# + quoted(value.pattern)
+                + #","options":"# + quoted(value.options) + "}}"
+        case is Null:
+            text += "null"
+        case let value as Timestamp:
+            text += #"{"$timestamp":{"t":\#(UInt32(bitPattern: value.timestamp)),"i":\#(UInt32(bitPattern: value.increment))}}"#
+        case is MinKey:
+            text += #"{"$minKey":1}"#
+        case is MaxKey:
+            text += #"{"$maxKey":1}"#
+        case let value as JavaScriptCode:
+            wrapper("$code", value.code)
+        case let value as JavaScriptCodeWithScope:
+            text += #"{"$code":"# + quoted(value.code) + #","$scope":"#
+            try writeCanonical(value.scope, to: &text)
+            text += "}"
+        case let value as Document:
+            if value.isArray {
+                text += "["
+                for (index, element) in value.values.enumerated() {
+                    if index > 0 { text += "," }
+                    try writeCanonical(element, to: &text)
+                }
+                text += "]"
+            } else {
+                text += "{"
+                for (index, pair) in value.pairs.enumerated() {
+                    if index > 0 { text += "," }
+                    text += quoted(pair.key) + ":"
+                    try writeCanonical(pair.value, to: &text)
+                }
+                text += "}"
+            }
+        default:
+            throw Failure(description: "unsupported BSON value \(type(of: primitive))")
+        }
+    }
+
+    private static func quoted(_ string: String) -> String {
+        var result = "\""
+        for scalar in string.unicodeScalars {
+            switch scalar {
+            case "\"": result += "\\\""
+            case "\\": result += "\\\\"
+            case "\n": result += "\\n"
+            case "\r": result += "\\r"
+            case "\t": result += "\\t"
+            case _ where scalar.value < 0x20: result += String(format: "\\u%04x", scalar.value)
+            default: result.unicodeScalars.append(scalar)
+            }
+        }
+        return result + "\""
+    }
+
+    private static let wrapperKeys: Set<String> = [
+        "$oid", "$binary", "$uuid", "$numberInt", "$numberLong", "$numberDouble", "$numberDecimal", "$date",
+        "$regularExpression", "$regex", "$timestamp", "$minKey", "$maxKey", "$code", "$undefined",
+    ]
+
+    private static func orderedDocument(_ pairs: [(String, JSONTextValue)]) throws -> Document {
+        var document = Document()
+        for (key, value) in pairs {
+            document[key] = try orderedPrimitive(value)
+        }
+        return document
+    }
+
+    private static func orderedPrimitive(_ value: JSONTextValue) throws -> Primitive {
+        switch value {
+        case .object(let pairs):
+            guard let first = pairs.first?.0, wrapperKeys.contains(first) else { return try orderedDocument(pairs) }
+            if first == "$code", case .string(let code)? = pairs.first?.1 {
+                if let scope = pairs.first(where: { $0.0 == "$scope" }), case .object(let scopePairs) = scope.1 {
+                    return JavaScriptCodeWithScope(code, scope: try orderedDocument(scopePairs))
+                }
+                return JavaScriptCode(code)
+            }
+            guard let object = foundationValue(value) as? [String: Any] else { return try orderedDocument(pairs) }
+            return try primitive(fromObject: object)
+        case .array(let elements):
+            var document = Document(isArray: true)
+            for element in elements { document.append(try orderedPrimitive(element)) }
+            return document
+        case .string(let text):
+            return text
+        case .number(let text):
+            if let value = Int64(text) { return integer(value) }
+            guard let value = Double(text) else { throw Failure(description: "invalid number \(text)") }
+            return value
+        case .bool(let flag):
+            return flag
+        case .null:
+            return Null()
+        }
+    }
+
+    private static func foundationValue(_ value: JSONTextValue) -> Any {
+        switch value {
+        case .object(let pairs):
+            var object: [String: Any] = [:]
+            for (key, element) in pairs { object[key] = foundationValue(element) }
+            return object
+        case .array(let elements):
+            return elements.map(foundationValue)
+        case .string(let text):
+            return text
+        case .number(let text):
+            if let value = Int(text) { return value }
+            return Double(text) ?? 0
+        case .bool(let flag):
+            return flag
+        case .null:
+            return NSNull()
+        }
+    }
+}
+
+/// JSON with the object keys in their written order, which `JSONSerialization` drops.
+private indirect enum JSONTextValue {
+    case object([(String, JSONTextValue)])
+    case array([JSONTextValue])
+    case string(String)
+    case number(String)
+    case bool(Bool)
+    case null
+}
+
+private struct JSONTextParser {
+    let bytes: [UInt8]
+    var index = 0
+
+    mutating func parse() throws -> JSONTextValue {
+        let value = try parseValue()
+        skipSpace()
+        guard index == bytes.count else { throw failure() }
+        return value
+    }
+
+    private func failure() -> EJSON.Failure {
+        EJSON.Failure(description: "invalid canonical text at byte \(index)")
+    }
+
+    private mutating func skipSpace() {
+        while index < bytes.count, [0x20, 0x09, 0x0a, 0x0d].contains(bytes[index]) { index += 1 }
+    }
+
+    private mutating func consume(_ byte: UInt8) -> Bool {
+        skipSpace()
+        guard index < bytes.count, bytes[index] == byte else { return false }
+        index += 1
+        return true
+    }
+
+    private mutating func expect(_ byte: UInt8) throws {
+        guard consume(byte) else { throw failure() }
+    }
+
+    private mutating func parseValue() throws -> JSONTextValue {
+        skipSpace()
+        guard index < bytes.count else { throw failure() }
+        switch bytes[index] {
+        case UInt8(ascii: "{"):
+            index += 1
+            var pairs: [(String, JSONTextValue)] = []
+            if consume(UInt8(ascii: "}")) { return .object(pairs) }
+            repeat {
+                skipSpace()
+                let key = try parseString()
+                try expect(UInt8(ascii: ":"))
+                pairs.append((key, try parseValue()))
+            } while consume(UInt8(ascii: ","))
+            try expect(UInt8(ascii: "}"))
+            return .object(pairs)
+        case UInt8(ascii: "["):
+            index += 1
+            var elements: [JSONTextValue] = []
+            if consume(UInt8(ascii: "]")) { return .array(elements) }
+            repeat { elements.append(try parseValue()) } while consume(UInt8(ascii: ","))
+            try expect(UInt8(ascii: "]"))
+            return .array(elements)
+        case UInt8(ascii: "\""):
+            return .string(try parseString())
+        case UInt8(ascii: "t"):
+            try literal("true")
+            return .bool(true)
+        case UInt8(ascii: "f"):
+            try literal("false")
+            return .bool(false)
+        case UInt8(ascii: "n"):
+            try literal("null")
+            return .null
+        default:
+            let start = index
+            while index < bytes.count, "+-.eE0123456789".utf8.contains(bytes[index]) { index += 1 }
+            guard index > start else { throw failure() }
+            return .number(String(decoding: bytes[start ..< index], as: UTF8.self))
+        }
+    }
+
+    private mutating func literal(_ word: String) throws {
+        let expected = Array(word.utf8)
+        guard bytes.count - index >= expected.count, Array(bytes[index ..< index + expected.count]) == expected else {
+            throw failure()
+        }
+        index += expected.count
+    }
+
+    private mutating func parseString() throws -> String {
+        guard index < bytes.count, bytes[index] == UInt8(ascii: "\"") else { throw failure() }
+        index += 1
+        var utf8: [UInt8] = []
+        while index < bytes.count {
+            let byte = bytes[index]
+            index += 1
+            if byte == UInt8(ascii: "\"") { return String(decoding: utf8, as: UTF8.self) }
+            guard byte == UInt8(ascii: "\\") else {
+                utf8.append(byte)
+                continue
+            }
+            guard index < bytes.count else { break }
+            let escape = bytes[index]
+            index += 1
+            switch escape {
+            case UInt8(ascii: "\""), UInt8(ascii: "\\"), UInt8(ascii: "/"): utf8.append(escape)
+            case UInt8(ascii: "b"): utf8.append(0x08)
+            case UInt8(ascii: "f"): utf8.append(0x0c)
+            case UInt8(ascii: "n"): utf8.append(0x0a)
+            case UInt8(ascii: "r"): utf8.append(0x0d)
+            case UInt8(ascii: "t"): utf8.append(0x09)
+            case UInt8(ascii: "u"):
+                var code = try hex4()
+                if (0xd800 ..< 0xdc00).contains(code), bytes[index...].starts(with: Array("\\u".utf8)) {
+                    index += 2
+                    let low = try hex4()
+                    code = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00)
+                }
+                guard let scalar = Unicode.Scalar(code) else { throw failure() }
+                utf8.append(contentsOf: Array(String(Character(scalar)).utf8))
+            default:
+                throw failure()
+            }
+        }
+        throw failure()
+    }
+
+    private mutating func hex4() throws -> UInt32 {
+        guard bytes.count - index >= 4,
+              let code = UInt32(String(decoding: bytes[index ..< index + 4], as: UTF8.self), radix: 16) else {
+            throw failure()
+        }
+        index += 4
+        return code
+    }
+}
