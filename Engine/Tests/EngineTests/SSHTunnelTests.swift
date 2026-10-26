@@ -69,6 +69,15 @@ final class SSHTunnelTests: XCTestCase {
         XCTAssertFalse(SSHPrivateKey.isRSA(Data(Self.ed25519.utf8)))
         XCTAssertFalse(SSHPrivateKey.isRSA(Data(Self.ed25519Encrypted.utf8)))
         XCTAssertFalse(SSHPrivateKey.isRSA(Data([0xFF, 0xFE])))
+        XCTAssertTrue(SSHPrivateKey.isRSA(Data(Self.rsaPKCS8.utf8)))
+        XCTAssertFalse(SSHPrivateKey.isRSA(Data(Self.ed25519PKCS8.utf8)))
+        XCTAssertTrue(SSHPrivateKey.isRSA(Data(Self.crlf(Self.rsaOpenSSH).utf8)))
+        XCTAssertFalse(SSHPrivateKey.isRSA(Data(Self.crlf(Self.ed25519).utf8)))
+    }
+
+    func testCRLFKey() throws {
+        _ = try SSHPrivateKey.authentication(user: "u", key: Data(Self.crlf(Self.ed25519).utf8), passphrase: nil)
+        _ = try SSHPrivateKey.authentication(user: "u", key: Data(Self.crlf(Self.ed25519Encrypted).utf8), passphrase: "test")
     }
 
     func testKeyAuthentication() throws {
@@ -107,6 +116,9 @@ final class SSHTunnelTests: XCTestCase {
         var srv = with(tunnel)
         srv["uri"] = "mongodb+srv://cluster.example.com"
         await assertFailure(engine, srv, "le tunnel ne gère pas mongodb+srv")
+        var tls = with(tunnel)
+        tls["uri"] = "mongodb://localhost/?tls=true"
+        await assertFailure(engine, tls, "le tunnel ne gère pas TLS")
         await assertFailure(engine, with(tunnel.merging(["user": ""]) { $1 }), "utilisateur SSH manquant")
         await assertFailure(engine, with(tunnel), "clé ou mot de passe SSH manquant")
         await assertFailure(
@@ -190,7 +202,31 @@ final class SSHTunnelTests: XCTestCase {
         }
     }
 
+    private static func crlf(_ text: String) -> String {
+        text.replacingOccurrences(of: "\n", with: "\r\n")
+    }
+
     // Throwaway keys generated for these tests only.
+    private static let rsaPKCS8 = """
+        -----BEGIN PRIVATE KEY-----
+        MIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEAuomlcSoJHE9ypSTw
+        NfX0GyMGj89vCYf1tWxnv4QAcMG+FnR9pzuPsi/jQZw4h77/b9wZexwahNYuddFZ
+        jLBo0QIDAQABAkAPWxNufGphlTy30ZGgr42XyktY/VeDrliQxcrInkI3Befwfhb3
+        H171E7aLcsjcMqvp9pHgJzyw+vWU2XeulQ5dAiEA49ZE+wMeSyxH6LH+ZHPn7TX9
+        OTkh32k2N6/QAym3SysCIQDRmH28YRjZ1MkzZmnCeVA1jBSxiAKjHGaRkZ3arbit
+        8wIgDe/ojlZVfxG5YGGrBygT8u3PjLWS/eCowWVO2zKtFLsCIQCfFm/ZnJmQPcK6
+        EPIVep83BaxvVB0sUVJJC44Vfea/oQIhAL1V/X1cP9B4Ag599fDFBPGVxZSRonfk
+        3TlUJefiCa17
+        -----END PRIVATE KEY-----
+        """
+
+    /// The RFC 8410 example key.
+    private static let ed25519PKCS8 = """
+        -----BEGIN PRIVATE KEY-----
+        MC4CAQAwBQYDK2VwBCIEINTuctv5E1hK1bbY8fdp+K06/nwoy/HU++CXqI9EdVhC
+        -----END PRIVATE KEY-----
+        """
+
     private static let rsaPEM = """
         -----BEGIN RSA PRIVATE KEY-----
         MIICXQIBAAKBgQC7

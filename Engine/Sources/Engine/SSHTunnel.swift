@@ -93,15 +93,33 @@ public enum SSHPrivateKey {
     public static let rsaUnsupported =
         "Les clés RSA ne sont pas encore prises en charge. Crée une clé ed25519 (ssh-keygen -t ed25519) et ajoute sa clé publique sur le serveur."
 
+    /// DER of the rsaEncryption OID, 1.2.840.113549.1.1.1.
+    private static let rsaEncryption = Data([0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01])
+
     public static func isRSA(_ key: Data) -> Bool {
-        guard let text = String(data: key, encoding: .utf8) else { return false }
+        guard let text = text(key) else { return false }
         if text.contains("-----BEGIN RSA PRIVATE KEY-----") { return true }
+        if let der = pkcs8(text), der.prefix(32).range(of: rsaEncryption) != nil { return true }
         return (try? SSHKeyDetection.detectPrivateKeyType(from: text)) == .rsa
+    }
+
+    /// Citadel's parser only strips `\n`: a key saved with CRLF would not decode.
+    private static func text(_ key: Data) -> String? {
+        String(data: key, encoding: .utf8)?.replacingOccurrences(of: "\r\n", with: "\n")
+    }
+
+    /// The body of an unencrypted PKCS#8 key (`openssl genpkey`), whose algorithm OID comes first.
+    private static func pkcs8(_ text: String) -> Data? {
+        let begin = "-----BEGIN PRIVATE KEY-----", end = "-----END PRIVATE KEY-----"
+        guard let start = text.range(of: begin), let stop = text.range(of: end, range: start.upperBound..<text.endIndex) else {
+            return nil
+        }
+        return Data(base64Encoded: String(text[start.upperBound..<stop.lowerBound]), options: .ignoreUnknownCharacters)
     }
 
     static func authentication(user: String, key: Data, passphrase: String?) throws -> SSHAuthenticationMethod {
         if isRSA(key) { throw SwiftEngineError.failure(rsaUnsupported) }
-        guard let text = String(data: key, encoding: .utf8),
+        guard let text = text(key),
               let type = try? SSHKeyDetection.detectPrivateKeyType(from: text) else {
             throw SwiftEngineError.failure("clé SSH illisible : seules les clés OpenSSH ed25519 sont prises en charge (ssh-keygen -t ed25519)")
         }
@@ -238,15 +256,18 @@ final class SSHTunnel {
             .childChannelOption(ChannelOptions.autoRead, value: false)
             .childChannelInitializer { local in
                 local.eventLoop.makeFutureWithTask {
+                    var opened: Channel?
                     do {
                         let remote = try await ssh.createDirectTCPIPChannel(
                             using: .init(targetHost: mongoHost, targetPort: mongoPort, originatorAddress: originator)
                         ) { remote in
                             remote.pipeline.addHandler(Forward(to: local))
                         }
+                        opened = remote
                         try await local.pipeline.addHandler(Forward(to: remote))
                         try await local.setOption(ChannelOptions.autoRead, value: true).get()
                     } catch {
+                        opened?.close(promise: nil)
                         FileHandle.standardError.write(Data("tunnel: forward SSH refusé: \(error)\n".utf8))
                         throw error
                     }

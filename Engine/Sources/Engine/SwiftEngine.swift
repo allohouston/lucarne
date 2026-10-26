@@ -1,7 +1,10 @@
 import BSON
 import Foundation
+import Logging
 import MongoClient
 import MongoKitten
+import NIOCore
+import NIOPosix
 
 public final class SwiftEngine {
     private let lock = NSLock()
@@ -218,6 +221,10 @@ public final class SwiftEngine {
             throw SwiftEngineError.failure("le tunnel ne gère pas mongodb+srv")
         }
         var settings = try ConnectionSettings(uri)
+        // TLS would check the certificate against 127.0.0.1, which NIOSSL refuses as a server name.
+        if ssh != nil, settings.useSSL {
+            throw SwiftEngineError.failure("le tunnel ne gère pas TLS")
+        }
         if let user = params["user"] as? String, !user.isEmpty {
             settings.authentication = .auto(username: user, password: params["password"] as? String ?? "")
         }
@@ -250,10 +257,12 @@ public final class SwiftEngine {
         readOnly: Bool
     ) async throws -> Session {
         let tunnel = try await SSHTunnel.open(request)
-        var direct = settings
-        direct.hosts = [ConnectionSettings.Host(hostname: "127.0.0.1", port: tunnel.port)]
-        let pool = MongoSingleConnectionPool { [direct] in
-            try await MongoConnection.connect(settings: direct)
+        let port = tunnel.port
+        let pool = MongoSingleConnectionPool(
+            authenticationSource: settings.authenticationSource ?? "admin",
+            credentials: settings.authentication
+        ) {
+            try await tunnelConnection(port: port)
         }
         let timer = Task {
             try await Task.sleep(nanoseconds: 20_000_000_000)
@@ -275,6 +284,21 @@ public final class SwiftEngine {
             throw failure!
         }
         return Session(cluster: pool, readOnly: readOnly, close: { await tunnel.close() })
+    }
+
+    /// `MongoConnection.connect(settings:)` starts an event loop group per call and never shuts it down;
+    /// the pool calls this again each time the tunnel drops. Pending queries fail when the tunnel closes
+    /// instead of waiting for MongoKitten's 30 s query timeout.
+    private static func tunnelConnection(port: Int) async throws -> MongoConnection {
+        let context = MongoClientContext(logger: Logger(label: "mongoexplorer.tunnel"))
+        let channel = try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .channelInitializer { MongoConnection.addHandlers(to: $0, context: context) }
+            .connect(host: "127.0.0.1", port: port)
+            .get()
+        channel.closeFuture.whenComplete { _ in
+            Task { await context.cancelQueries(SwiftEngineError.failure("tunnel SSH fermé")) }
+        }
+        return MongoConnection(channel: channel, context: context)
     }
 
     private func disconnect(_ id: String) async {

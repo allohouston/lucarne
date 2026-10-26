@@ -444,7 +444,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     if self.store.contains(favorite.id) {
                         try? self.store.markLast(favorite.id)
                     }
-                    guard self.sessions.contains(where: { $0.id == requested }) else { return }
+                    guard self.sessions.contains(where: { $0.id == requested }) else {
+                        // Closed while connecting: the engine opened it after the disconnect.
+                        rpc.request(method: "connections.disconnect", params: ["connection": requested]) { _ in }
+                        return
+                    }
                     self.listDatabases(requested)
                 case .failure(let error):
                     self.sessions.removeAll { $0.id == requested }

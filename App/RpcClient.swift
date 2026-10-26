@@ -90,13 +90,13 @@ final class EngineRouter: Engine {
         return key
     }
 
-    /// The favorite's key, when it is an RSA key the Swift engine refuses.
+    /// The key the tunnel would use, the favorite's or one from `~/.ssh/config`, is an RSA key the Swift engine refuses.
     static func hasRSAKey(_ ssh: SSHTunnel?) -> Bool {
-        guard isEnabled, let file = ssh?.identityFile, !file.isEmpty,
-              let key = FileManager.default.contents(atPath: (file as NSString).expandingTildeInPath) else {
-            return false
-        }
-        return SSHPrivateKey.isRSA(key)
+        guard isEnabled, let ssh else { return false }
+        var tunnel: [String: Any] = ["host": ssh.host]
+        if let file = ssh.identityFile, !file.isEmpty { tunnel["identityFile"] = file }
+        guard let files = (try? withSSHFiles(["ssh": tunnel]))?["ssh"] as? [String: Any] else { return false }
+        return [files["privateKey"], files["jumpPrivateKey"]].contains { ($0 as? Data).map(SSHPrivateKey.isRSA) == true }
     }
 }
 
