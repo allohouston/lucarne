@@ -11,11 +11,11 @@ final class ConnectionTests: XCTestCase {
         let engine = SwiftEngine()
         for method in [
             "ping", "connections.connect", "connections.disconnect", "databases.list", "collections.list",
-            "documents.find", "documents.count",
+            "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
+            "documents.replace",
         ] {
             XCTAssertTrue(engine.handles(method), method)
         }
-        XCTAssertFalse(engine.handles("documents.insert"))
     }
 
     func testFindCountMissingParams() async {
@@ -90,6 +90,130 @@ final class ConnectionTests: XCTestCase {
         let closed = try await call(engine, "connections.disconnect", ["connection": "a"])
         XCTAssertEqual((closed as? [String: Any])?["ok"] as? Bool, true)
         await assertFailure(engine, "databases.list", ["connection": "a"], "aucune connexion")
+    }
+
+    func testWriteMissingParams() async throws {
+        let engine = SwiftEngine()
+        for method in ["documents.insert", "documents.update", "documents.delete", "documents.replace"] {
+            await assertFailure(engine, method, [:], "connection manquant")
+            await assertFailure(engine, method, ["connection": "a"], "database manquant")
+            await assertFailure(engine, method, ["connection": "a", "database": "d"], "collection manquant")
+        }
+        await assertFailure(
+            engine, "documents.insert",
+            ["connection": "a", "database": "d", "collection": "c"], "document manquant"
+        )
+        await assertFailure(
+            engine, "documents.update",
+            ["connection": "a", "database": "d", "collection": "c"], "id manquant"
+        )
+        await assertFailure(
+            engine, "documents.delete",
+            ["connection": "a", "database": "d", "collection": "c"], "id manquant"
+        )
+        await assertFailure(
+            engine, "documents.replace",
+            ["connection": "a", "database": "d", "collection": "c"], "id manquant"
+        )
+        await assertFailure(
+            engine, "documents.replace",
+            ["connection": "a", "database": "d", "collection": "c", "id": ["$oid": "507f1f77bcf86cd799439011"]],
+            "document manquant"
+        )
+        await assertFailure(
+            engine, "documents.insert",
+            ["connection": "a", "database": "d", "collection": "c", "document": ["x": 1]], "aucune connexion"
+        )
+        await assertFailure(
+            engine, "documents.update",
+            [
+                "connection": "a", "database": "d", "collection": "c", "id": ["$oid": "507f1f77bcf86cd799439011"],
+                "set": ["x": 1],
+            ],
+            "aucune connexion"
+        )
+        let uri = try testURI()
+        _ = try await call(engine, "connections.connect", ["connection": "a", "uri": uri])
+        _ = try await call(engine, "connections.disconnect", ["connection": "a"])
+    }
+
+    func testInsertUpdateReplaceDelete() async throws {
+        let uri = try testURI()
+        let engine = SwiftEngine()
+        _ = try await call(engine, "connections.connect", ["connection": "a", "uri": uri])
+        let name = "mongoexplorer_test_\(UUID().uuidString.prefix(8))"
+        let cluster = try await MongoCluster(connectingTo: ConnectionSettings(uri))
+        do {
+            let inserted = try await call(
+                engine, "documents.insert",
+                ["connection": "a", "database": name, "collection": "c", "document": ["name": "one", "n": 1]]
+            ) as? [String: Any]
+            let insertedId = inserted?["insertedId"] as? [String: Any]
+            XCTAssertNotNil(insertedId?["$oid"] as? String)
+
+            let updated = try await call(
+                engine, "documents.update",
+                [
+                    "connection": "a", "database": name, "collection": "c", "id": insertedId as Any,
+                    "set": ["name": "two", "extra": 2],
+                ]
+            ) as? [String: Any]
+            XCTAssertEqual(updated?["matchedCount"] as? Int, 1)
+            XCTAssertEqual(updated?["modifiedCount"] as? Int, 1)
+
+            let found = try await call(
+                engine, "documents.find",
+                ["connection": "a", "database": name, "collection": "c", "filter": ["name": "two"], "limit": 1]
+            ) as? [String: Any]
+            let doc = (found?["documents"] as? [[String: Any]])?.first
+            XCTAssertEqual(doc?["name"] as? String, "two")
+            XCTAssertEqual(doc?["extra"] as? Int, 2)
+
+            let unset = try await call(
+                engine, "documents.update",
+                ["connection": "a", "database": name, "collection": "c", "id": insertedId as Any, "unset": ["extra": ""]]
+            ) as? [String: Any]
+            XCTAssertEqual(unset?["modifiedCount"] as? Int, 1)
+            let afterUnset = try await call(
+                engine, "documents.find",
+                ["connection": "a", "database": name, "collection": "c", "filter": ["name": "two"], "limit": 1]
+            ) as? [String: Any]
+            XCTAssertNil((afterUnset?["documents"] as? [[String: Any]])?.first?["extra"])
+
+            let replaced = try await call(
+                engine, "documents.replace",
+                [
+                    "connection": "a", "database": name, "collection": "c", "id": insertedId as Any,
+                    "document": ["name": "three"],
+                ]
+            ) as? [String: Any]
+            XCTAssertEqual(replaced?["matchedCount"] as? Int, 1)
+            let afterReplace = try await call(
+                engine, "documents.find",
+                ["connection": "a", "database": name, "collection": "c", "filter": ["_id": insertedId as Any], "limit": 1]
+            ) as? [String: Any]
+            let replacedDoc = (afterReplace?["documents"] as? [[String: Any]])?.first
+            XCTAssertEqual(replacedDoc?["name"] as? String, "three")
+            XCTAssertNil(replacedDoc?["n"])
+
+            let deleted = try await call(
+                engine, "documents.delete",
+                ["connection": "a", "database": name, "collection": "c", "id": insertedId as Any]
+            ) as? [String: Any]
+            XCTAssertEqual(deleted?["deletedCount"] as? Int, 1)
+            let count = try await call(
+                engine, "documents.count",
+                ["connection": "a", "database": name, "collection": "c"]
+            ) as? [String: Any]
+            XCTAssertEqual(count?["count"] as? Int, 0)
+
+            try await cluster[name].drop()
+        } catch {
+            try? await cluster[name].drop()
+            await cluster.disconnect()
+            throw error
+        }
+        await cluster.disconnect()
     }
 
     func testFindAndCount() async throws {

@@ -1,3 +1,4 @@
+import BSON
 import Foundation
 import MongoClient
 import MongoKitten
@@ -11,7 +12,8 @@ public final class SwiftEngine {
     public func handles(_ method: String) -> Bool {
         switch method {
         case "ping", "connections.connect", "connections.disconnect", "databases.list", "collections.list",
-            "documents.find", "documents.count":
+            "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
+            "documents.replace":
             return true
         default:
             return false
@@ -78,6 +80,73 @@ public final class SwiftEngine {
                 let filter = try Self.optionalDocument(params, "filter")
                 return ["count": try await cluster[database][collection].count(filter)]
             }
+        case "documents.insert":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                var document = try Self.requiredDocument(params, "document")
+                let session = try self.session(id)
+                try self.assertWritable(session)
+                if document["_id"] == nil {
+                    document["_id"] = ObjectId()
+                }
+                let reply = try await session.cluster[database][collection].insert(document)
+                try Self.checkWrite(reply.ok)
+                guard let insertedId = document["_id"] else {
+                    throw SwiftEngineError.failure("insertion sans _id")
+                }
+                return ["insertedId": Self.ejsonValueObject(insertedId)]
+            }
+        case "documents.update":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let filter = try Self.idFilter(params)
+                let session = try self.session(id)
+                try self.assertWritable(session)
+                let hasSet = Self.hasObjectKeys(params, "set")
+                let hasUnset = Self.hasObjectKeys(params, "unset")
+                if !hasSet, !hasUnset {
+                    return ["matchedCount": 0, "modifiedCount": 0]
+                }
+                var update = Document()
+                if hasSet { update["$set"] = try Self.optionalDocument(params, "set") }
+                if hasUnset { update["$unset"] = try Self.optionalDocument(params, "unset") }
+                let reply = try await session.cluster[database][collection].updateOne(where: filter, to: update)
+                try Self.checkWrite(reply.ok)
+                return ["matchedCount": reply.updatableCount, "modifiedCount": reply.updatedCount]
+            }
+        case "documents.delete":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let filter = try Self.idFilter(params)
+                let session = try self.session(id)
+                try self.assertWritable(session)
+                let reply = try await session.cluster[database][collection].deleteOne(where: filter)
+                try Self.checkWrite(reply.ok)
+                return ["deletedCount": reply.deletes]
+            }
+        case "documents.replace":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let filter = try Self.idFilter(params)
+                var replacement = try Self.requiredDocument(params, "document")
+                let session = try self.session(id)
+                try self.assertWritable(session)
+                replacement["_id"] = nil
+                let reply = try await session.cluster[database][collection].updateOne(
+                    where: filter,
+                    to: replacement
+                )
+                try Self.checkWrite(reply.ok)
+                return ["matchedCount": reply.updatableCount, "modifiedCount": reply.updatedCount]
+            }
         default:
             completion(.failure(SwiftEngineError.unknownMethod(method)))
         }
@@ -131,11 +200,21 @@ public final class SwiftEngine {
         await session?.cluster.disconnect()
     }
 
-    private func cluster(_ id: String) throws -> MongoCluster {
+    private func session(_ id: String) throws -> Session {
         guard let session = lock.withLock({ sessions[id] }) else {
             throw SwiftEngineError.failure("aucune connexion")
         }
-        return session.cluster
+        return session
+    }
+
+    private func cluster(_ id: String) throws -> MongoCluster {
+        try session(id).cluster
+    }
+
+    private func assertWritable(_ session: Session) throws {
+        if session.readOnly {
+            throw SwiftEngineError.failure("lecture seule")
+        }
     }
 
     private static func required(_ params: [String: Any], _ key: String) throws -> String {
@@ -148,12 +227,43 @@ public final class SwiftEngine {
     private static let pageLimit = 50
     private static let maxLimit = 200
 
+    private static func hasObjectKeys(_ params: [String: Any], _ key: String) -> Bool {
+        guard let object = params[key] as? [String: Any] else { return false }
+        return !object.isEmpty
+    }
+
     private static func optionalDocument(_ params: [String: Any], _ key: String) throws -> Document {
         guard let value = params[key] else { return Document() }
         guard let object = value as? [String: Any] else {
             throw SwiftEngineError.failure("\(key) illisible")
         }
         return try EJSON.document(from: object)
+    }
+
+    private static func requiredDocument(_ params: [String: Any], _ key: String) throws -> Document {
+        guard params[key] != nil else {
+            throw SwiftEngineError.failure("\(key) manquant")
+        }
+        return try optionalDocument(params, key)
+    }
+
+    private static func idFilter(_ params: [String: Any]) throws -> Document {
+        guard let id = params["id"] else {
+            throw SwiftEngineError.failure("id manquant")
+        }
+        return try EJSON.document(from: ["_id": id])
+    }
+
+    private static func ejsonValueObject(_ value: Primitive) -> Any {
+        var wrapper = Document()
+        wrapper["v"] = value
+        return EJSON.object(from: wrapper)["v"] as Any
+    }
+
+    private static func checkWrite(_ ok: Int) throws {
+        if ok != 1 {
+            throw SwiftEngineError.failure("écriture refusée")
+        }
     }
 
     private static func number(_ value: Any?) -> Double? {

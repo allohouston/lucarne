@@ -146,12 +146,67 @@ final class EJSONTests: XCTestCase {
         }
     }
 
-    func testReadonly() throws {
-        try XCTSkipIf(true, "needs the direct Mongo connection (P1-05)")
-        try XCTSkipIf(
-            ProcessInfo.processInfo.environment["MONGO_TEST_URI"] == nil,
-            "MONGO_TEST_URI not set"
+    func testReadonly() async throws {
+        guard let uri = ProcessInfo.processInfo.environment["MONGO_TEST_URI"] else {
+            throw XCTSkip("MONGO_TEST_URI not set")
+        }
+        let database = "mongoexplorer_test_\(UUID().uuidString.prefix(8))"
+        let engine = SwiftEngine()
+        _ = try await call(engine, "connections.connect", ["connection": "t", "uri": uri])
+        _ = try await call(
+            engine, "connections.connect",
+            ["connection": "ro", "uri": uri, "readOnly": true]
         )
+        do {
+            _ = try await call(
+                engine, "documents.insert",
+                ["connection": "ro", "database": database, "collection": "types", "document": ["name": "nope"]]
+            )
+            XCTFail("insert should fail in read-only mode")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "lecture seule")
+        }
+        _ = try await call(engine, "connections.disconnect", ["connection": "ro"])
+        _ = try await call(engine, "connections.disconnect", ["connection": "t"])
+    }
+
+    func testUpdateAndReplace() async throws {
+        try await withSeededCollection { engine, database in
+            let oid: [String: Any] = ["$oid": sampleOID]
+            _ = try await call(
+                engine, "documents.update",
+                [
+                    "connection": "t", "database": database, "collection": "types", "id": oid,
+                    "set": ["name": "apres"],
+                ]
+            )
+            let found = try await self.call(engine, "documents.find", [
+                "connection": "t", "database": database, "collection": "types",
+                "filter": ["name": "apres"], "limit": 10,
+                "projection": ["name": 1, "when": 1, "count": 1, "price": 1, "blob": 1, "nested": 1] as [String: Any],
+                "sort": ["name": 1],
+            ]) as? [String: Any]
+            let doc = (found?["documents"] as? [[String: Any]])?.first
+            assertJSONObjectEqual(doc?["_id"] as? [String: Any] ?? [:], ["$oid": sampleOID])
+            XCTAssertEqual(doc?["name"] as? String, "apres")
+
+            _ = try await call(
+                engine, "documents.replace",
+                [
+                    "connection": "t", "database": database, "collection": "types", "id": oid,
+                    "document": ["name": "remplace", "extra": 1],
+                ]
+            )
+            let replaced = try await self.call(engine, "documents.find", [
+                "connection": "t", "database": database, "collection": "types",
+                "filter": ["_id": oid], "limit": 10,
+            ]) as? [String: Any]
+            let after = (replaced?["documents"] as? [[String: Any]])?.first
+            assertJSONObjectEqual(after?["_id"] as? [String: Any] ?? [:], ["$oid": sampleOID])
+            XCTAssertEqual(after?["name"] as? String, "remplace")
+            XCTAssertEqual(after?["extra"] as? Int, 1)
+            XCTAssertNil(after?["when"], "replace dropped date")
+        }
     }
 
     // MARK: - Live helpers
