@@ -103,28 +103,72 @@ final class EJSONTests: XCTestCase {
 
     // MARK: - Live Mongo (Sidecar/ejson.test.ts server flow)
 
-    func testAggregate() throws {
-        try XCTSkipIf(true, "needs the direct Mongo connection (P1-05)")
-        try XCTSkipIf(
-            ProcessInfo.processInfo.environment["MONGO_TEST_URI"] == nil,
-            "MONGO_TEST_URI not set"
-        )
+    func testAggregate() async throws {
+        try await withSeededCollection { engine, database in
+            let oid: [String: Any] = ["$oid": sampleOID]
+            _ = try await call(
+                engine, "documents.replace",
+                [
+                    "connection": "t", "database": database, "collection": "types", "id": oid,
+                    "document": ["name": "remplace", "extra": 1],
+                ]
+            )
+            let result = try await call(
+                engine, "aggregate.run",
+                [
+                    "connection": "t", "database": database, "collection": "types",
+                    "pipeline": [["$match": ["name": "remplace"]]] as [Any],
+                ]
+            ) as? [String: Any]
+            XCTAssertEqual((result?["documents"] as? [Any])?.count, 1)
+        }
     }
 
-    func testIndex() throws {
-        try XCTSkipIf(true, "needs the direct Mongo connection (P1-05)")
-        try XCTSkipIf(
-            ProcessInfo.processInfo.environment["MONGO_TEST_URI"] == nil,
-            "MONGO_TEST_URI not set"
-        )
+    func testIndex() async throws {
+        try await withSeededCollection { engine, database in
+            guard let uri = ProcessInfo.processInfo.environment["MONGO_TEST_URI"] else {
+                throw XCTSkip("MONGO_TEST_URI not set")
+            }
+            let cluster = try await MongoCluster(connectingTo: ConnectionSettings(uri))
+            try await cluster[database]["types"].createIndex(named: "name_1", keys: ["name": 1])
+            await cluster.disconnect()
+
+            let result = try await call(
+                engine, "indexes.list",
+                ["connection": "t", "database": database, "collection": "types"]
+            ) as? [String: Any]
+            let json = String(data: try JSONSerialization.data(withJSONObject: result?["indexes"] as Any), encoding: .utf8) ?? ""
+            XCTAssertTrue(json.contains("name_1"))
+        }
     }
 
-    func testExplain() throws {
-        try XCTSkipIf(true, "needs the direct Mongo connection (P1-05)")
-        try XCTSkipIf(
-            ProcessInfo.processInfo.environment["MONGO_TEST_URI"] == nil,
-            "MONGO_TEST_URI not set"
-        )
+    func testExplain() async throws {
+        try await withSeededCollection { engine, database in
+            guard let uri = ProcessInfo.processInfo.environment["MONGO_TEST_URI"] else {
+                throw XCTSkip("MONGO_TEST_URI not set")
+            }
+            let cluster = try await MongoCluster(connectingTo: ConnectionSettings(uri))
+            try await cluster[database]["types"].createIndex(named: "name_1", keys: ["name": 1])
+            await cluster.disconnect()
+
+            let oid: [String: Any] = ["$oid": sampleOID]
+            _ = try await call(
+                engine, "documents.replace",
+                [
+                    "connection": "t", "database": database, "collection": "types", "id": oid,
+                    "document": ["name": "remplace", "extra": 1],
+                ]
+            )
+            let result = try await call(
+                engine, "explain.find",
+                [
+                    "connection": "t", "database": database, "collection": "types",
+                    "limit": 10, "filter": ["name": "remplace"] as [String: Any],
+                ]
+            ) as? [String: Any]
+            let json = String(data: try JSONSerialization.data(withJSONObject: result?["explain"] as Any), encoding: .utf8) ?? ""
+            XCTAssertTrue(json.contains("name_1"))
+        }
     }
 
     func testSkip() async throws {

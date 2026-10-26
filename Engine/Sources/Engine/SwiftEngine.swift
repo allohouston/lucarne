@@ -13,7 +13,7 @@ public final class SwiftEngine {
         switch method {
         case "ping", "connections.connect", "connections.disconnect", "databases.list", "collections.list",
             "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
-            "documents.replace":
+            "documents.replace", "aggregate.run", "indexes.list", "explain.find":
             return true
         default:
             return false
@@ -146,6 +146,45 @@ public final class SwiftEngine {
                 )
                 try Self.checkWrite(reply.ok)
                 return ["matchedCount": reply.updatableCount, "modifiedCount": reply.updatedCount]
+            }
+        case "aggregate.run":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let cluster = try self.cluster(id)
+                var stages = try Self.pipelineParam(params, "pipeline")
+                stages.append(["$limit": Self.maxLimit])
+                let mongoCollection = cluster[database][collection]
+                let pipeline = AggregateBuilderPipeline(
+                    stages: stages.map { DocumentAggregateStage(stage: $0) },
+                    collection: mongoCollection
+                )
+                let documents = try await pipeline.drain()
+                return ["documents": documents.map(EJSON.object(from:))]
+            }
+        case "indexes.list":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let cluster = try self.cluster(id)
+                let indexes = try await cluster[database][collection].listIndexes().drain()
+                return ["indexes": indexes.map(Self.indexObject(from:))]
+            }
+        case "explain.find":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let cluster = try self.cluster(id)
+                let filter = try Self.optionalDocument(params, "filter")
+                let limit = Self.clampLimit(Self.number(params["limit"]) ?? Double(Self.pageLimit))
+                let explanation = try await cluster[database][collection]
+                    .find(filter)
+                    .limit(limit)
+                    .explain(verbosity: .executionStats)
+                return ["explain": EJSON.object(from: explanation)]
             }
         default:
             completion(.failure(SwiftEngineError.unknownMethod(method)))
@@ -282,12 +321,55 @@ public final class SwiftEngine {
         return Int(min(limit.rounded(.down), Double(maxLimit)))
     }
 
+    private static func pipelineParam(_ params: [String: Any], _ key: String) throws -> [Document] {
+        guard let value = params[key] else {
+            throw SwiftEngineError.failure("\(key) requis")
+        }
+        guard let array = value as? [Any] else {
+            throw SwiftEngineError.failure("\(key) requis")
+        }
+        return try array.map { item in
+            guard let object = item as? [String: Any] else {
+                throw SwiftEngineError.failure("\(key) requis")
+            }
+            return try EJSON.document(from: object)
+        }
+    }
+
+    private static func indexObject(from index: MongoIndex) -> [String: Any] {
+        var document = Document()
+        document["v"] = index.version
+        document["name"] = index.name
+        document["key"] = index.key
+        if let namespace = index.namespace {
+            document["ns"] = namespace.description
+        }
+        if let unique = index.unique {
+            document["unique"] = unique
+        }
+        if let sparse = index.sparse {
+            document["sparse"] = sparse
+        }
+        if let expireAfterSeconds = index.expireAfterSeconds {
+            document["expireAfterSeconds"] = expireAfterSeconds
+        }
+        if let sphere2dIndexVersion = index.sphere2dIndexVersion {
+            document["2dsphereIndexVersion"] = sphere2dIndexVersion
+        }
+        return EJSON.object(from: document)
+    }
+
     private static func message(for error: Error) -> String {
         if let error = error as? LocalizedError, let description = error.errorDescription {
             return description
         }
         return String(describing: error)
     }
+}
+
+private struct DocumentAggregateStage: AggregateBuilderStage {
+    let stage: Document
+    var minimalVersionRequired: WireVersion?
 }
 
 public enum SwiftEngineError: LocalizedError {

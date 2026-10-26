@@ -12,7 +12,7 @@ final class ConnectionTests: XCTestCase {
         for method in [
             "ping", "connections.connect", "connections.disconnect", "databases.list", "collections.list",
             "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
-            "documents.replace",
+            "documents.replace", "aggregate.run", "indexes.list", "explain.find",
         ] {
             XCTAssertTrue(engine.handles(method), method)
         }
