@@ -1,0 +1,301 @@
+import Citadel
+import Crypto
+import Foundation
+import NIOCore
+import NIOPosix
+import NIOSSH
+
+/// Reads `~/.ssh/config` from its text: the engine never reads the disk, the app passes the file content.
+public enum SSHConfig {
+    public struct Host: Equatable {
+        public var hostname: String
+        public var port: Int
+        public var user: String?
+        /// Paths as written in the file (`~` not expanded).
+        public var identityFiles: [String]
+        public var proxyJump: String?
+    }
+
+    public static func resolve(_ config: String, host name: String) -> Host {
+        guard let block = blocks(config).first(where: { $0.patterns.contains(name) }) else {
+            return Host(hostname: name, port: 22, user: nil, identityFiles: [], proxyJump: nil)
+        }
+        let port = block.values["port"].flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil } ?? 22
+        return Host(
+            hostname: block.values["hostname"] ?? name,
+            port: port,
+            user: block.values["user"],
+            identityFiles: block.identityFiles,
+            proxyJump: block.values["proxyjump"]
+        )
+    }
+
+    /// Reads one `ProxyJump` value, `[user@]host[:port]`, where host may be an alias of the file.
+    public static func resolveJump(_ config: String, _ value: String) throws -> Host {
+        if value.contains(",") { throw SwiftEngineError.failure("un seul ProxyJump") }
+        if value.contains(where: \.isWhitespace) { throw SwiftEngineError.failure("ProxyJump illisible") }
+        var rest = Substring(value)
+        var user: String?
+        if let at = rest.firstIndex(of: "@") {
+            user = String(rest[..<at])
+            rest = rest[rest.index(after: at)...]
+        }
+        var port: Int?
+        if let colon = rest.firstIndex(of: ":") {
+            let digits = rest[rest.index(after: colon)...]
+            guard !digits.isEmpty, digits.allSatisfy(\.isASCII), digits.allSatisfy(\.isNumber), let number = Int(digits) else {
+                throw SwiftEngineError.failure("ProxyJump illisible")
+            }
+            port = number
+            rest = rest[..<colon]
+        }
+        if user?.isEmpty == true || rest.isEmpty { throw SwiftEngineError.failure("ProxyJump illisible") }
+        var resolved = resolve(config, host: String(rest))
+        if let user { resolved.user = user }
+        if let port { resolved.port = port }
+        return resolved
+    }
+
+    private struct Block {
+        var patterns: [String]
+        var values: [String: String] = [:]
+        var identityFiles: [String] = []
+    }
+
+    private static func blocks(_ text: String) -> [Block] {
+        var blocks: [Block] = []
+        for raw in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            let uncommented = raw.firstIndex(of: "#").map { raw[..<$0] } ?? raw
+            let line = uncommented.trimmingCharacters(in: .whitespaces)
+            guard let space = line.firstIndex(where: \.isWhitespace) else { continue }
+            let key = line[..<space].lowercased()
+            var value = line[space...].trimmingCharacters(in: .whitespaces)
+            if value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") {
+                value = String(value.dropFirst().dropLast())
+            }
+            if key == "host" {
+                blocks.append(Block(patterns: value.split(whereSeparator: \.isWhitespace).map(String.init)))
+                continue
+            }
+            guard !blocks.isEmpty else { continue }
+            if key == "identityfile" {
+                blocks[blocks.count - 1].identityFiles.append(value)
+            } else if blocks[blocks.count - 1].values[key] == nil {
+                blocks[blocks.count - 1].values[key] = value
+            }
+        }
+        return blocks
+    }
+}
+
+public enum SSHPrivateKey {
+    /// Citadel 0.12.1 reads neither PEM RSA keys nor signs with rsa-sha2, which OpenSSH 8.8+ requires.
+    public static let rsaUnsupported =
+        "Les clés RSA ne sont pas encore prises en charge. Crée une clé ed25519 (ssh-keygen -t ed25519) et ajoute sa clé publique sur le serveur."
+
+    public static func isRSA(_ key: Data) -> Bool {
+        guard let text = String(data: key, encoding: .utf8) else { return false }
+        if text.contains("-----BEGIN RSA PRIVATE KEY-----") { return true }
+        return (try? SSHKeyDetection.detectPrivateKeyType(from: text)) == .rsa
+    }
+
+    static func authentication(user: String, key: Data, passphrase: String?) throws -> SSHAuthenticationMethod {
+        if isRSA(key) { throw SwiftEngineError.failure(rsaUnsupported) }
+        guard let text = String(data: key, encoding: .utf8),
+              let type = try? SSHKeyDetection.detectPrivateKeyType(from: text) else {
+            throw SwiftEngineError.failure("clé SSH illisible : seules les clés OpenSSH ed25519 sont prises en charge (ssh-keygen -t ed25519)")
+        }
+        guard type == .ed25519 else {
+            throw SwiftEngineError.failure("clé SSH \(type) non prise en charge : crée une clé ed25519 (ssh-keygen -t ed25519)")
+        }
+        do {
+            let privateKey = try Curve25519.Signing.PrivateKey(sshEd25519: text, decryptionKey: passphrase.map { Data($0.utf8) })
+            return .ed25519(username: user, privateKey: privateKey)
+        } catch {
+            // A wrong passphrase decrypts to garbage and fails the check bytes; no passphrase fails before.
+            let reason = String(describing: error)
+            if reason.contains("missingDecryptionKey") { throw SwiftEngineError.failure("passphrase requise") }
+            if reason.contains("invalidCheck") {
+                throw SwiftEngineError.failure(passphrase == nil ? "passphrase requise" : "passphrase incorrecte")
+            }
+            throw SwiftEngineError.failure("clé SSH illisible")
+        }
+    }
+}
+
+/// A local port on 127.0.0.1 relayed through SSH to the Mongo host, like `Sidecar/tunnel.ts`.
+final class SSHTunnel {
+    struct Request {
+        var host: String
+        var user: String?
+        var mongoHost: String
+        var mongoPort: Int
+        var password: String?
+        var passphrase: String?
+        /// Text of `~/.ssh/config`, read by the app.
+        var config: String
+        /// Key file content for the target host, and for the ProxyJump host when there is one.
+        var privateKey: Data?
+        var jumpPrivateKey: Data?
+    }
+
+    let port: Int
+    private let server: Channel
+    private let clients: [SSHClient]
+
+    private init(port: Int, server: Channel, clients: [SSHClient]) {
+        self.port = port
+        self.server = server
+        self.clients = clients
+    }
+
+    /// `hostKeyValidator` accepts any key until P1-10 checks it against known hosts.
+    static func open(
+        _ request: Request,
+        hostKeyValidator: SSHHostKeyValidator = .acceptAnything()
+    ) async throws -> SSHTunnel {
+        var target = SSHConfig.resolve(request.config, host: request.host)
+        if let user = request.user { target.user = user }
+        var clients: [SSHClient] = []
+        do {
+            if let proxyJump = target.proxyJump {
+                if proxyJump.contains(",") || proxyJump.contains(where: \.isWhitespace) {
+                    throw SwiftEngineError.failure("un seul ProxyJump")
+                }
+                let jumpHost = try SSHConfig.resolveJump(request.config, proxyJump)
+                let jumpSettings = try settings(jumpHost, request, key: request.jumpPrivateKey, hostKeyValidator)
+                let targetSettings = try settings(target, request, key: request.privateKey, hostKeyValidator)
+                let jump = try await connect(jumpSettings)
+                clients.append(jump)
+                clients.insert(try await sshMessage { try await jump.jump(to: targetSettings) }, at: 0)
+            } else {
+                let targetSettings = try settings(target, request, key: request.privateKey, hostKeyValidator)
+                clients.append(try await connect(targetSettings))
+            }
+            let mongoHost = request.mongoHost == "localhost" || request.mongoHost == "::1" ? "127.0.0.1" : request.mongoHost
+            let server = try await listen(through: clients[0], mongoHost: mongoHost, mongoPort: request.mongoPort)
+            guard let port = server.localAddress?.port else {
+                try? await server.close()
+                throw SwiftEngineError.failure("port local du tunnel introuvable")
+            }
+            return SSHTunnel(port: port, server: server, clients: clients)
+        } catch {
+            for client in clients { try? await client.close() }
+            throw error
+        }
+    }
+
+    func close() async {
+        try? await server.close()
+        for client in clients { try? await client.close() }
+    }
+
+    private static func settings(
+        _ host: SSHConfig.Host,
+        _ request: Request,
+        key: Data?,
+        _ hostKeyValidator: SSHHostKeyValidator
+    ) throws -> SSHClientSettings {
+        guard let user = host.user, !user.isEmpty else { throw SwiftEngineError.failure("utilisateur SSH manquant") }
+        let authentication: SSHAuthenticationMethod
+        if let key {
+            authentication = try SSHPrivateKey.authentication(user: user, key: key, passphrase: request.passphrase)
+        } else if let password = request.password {
+            authentication = .passwordBased(username: user, password: password)
+        } else {
+            throw SwiftEngineError.failure("clé ou mot de passe SSH manquant")
+        }
+        var settings = SSHClientSettings(
+            host: host.hostname,
+            port: host.port,
+            authenticationMethod: { authentication },
+            hostKeyValidator: hostKeyValidator
+        )
+        settings.connectTimeout = .seconds(15)
+        return settings
+    }
+
+    /// Opens the TCP socket itself so that it is closed when the SSH handshake or login fails.
+    private static func connect(_ settings: SSHClientSettings) async throws -> SSHClient {
+        let channel = try await sshMessage {
+            try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+                .connectTimeout(settings.connectTimeout)
+                .channelOption(ChannelOptions.socket(SocketOptionLevel(IPPROTO_TCP), TCP_NODELAY), value: 1)
+                .connect(host: settings.host, port: settings.port)
+                .get()
+        }
+        do {
+            return try await sshMessage { try await SSHClient.connect(on: channel, settings: settings) }
+        } catch {
+            try? await channel.close()
+            throw error
+        }
+    }
+
+    private static func listen(through ssh: SSHClient, mongoHost: String, mongoPort: Int) async throws -> Channel {
+        let originator = try SocketAddress(ipAddress: "127.0.0.1", port: 0)
+        return try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .childChannelOption(ChannelOptions.autoRead, value: false)
+            .childChannelInitializer { local in
+                local.eventLoop.makeFutureWithTask {
+                    do {
+                        let remote = try await ssh.createDirectTCPIPChannel(
+                            using: .init(targetHost: mongoHost, targetPort: mongoPort, originatorAddress: originator)
+                        ) { remote in
+                            remote.pipeline.addHandler(Forward(to: local))
+                        }
+                        try await local.pipeline.addHandler(Forward(to: remote))
+                        try await local.setOption(ChannelOptions.autoRead, value: true).get()
+                    } catch {
+                        FileHandle.standardError.write(Data("tunnel: forward SSH refusé: \(error)\n".utf8))
+                        throw error
+                    }
+                }
+            }
+            .bind(host: "127.0.0.1", port: 0)
+            .get()
+    }
+
+    private static func sshMessage<T>(_ work: () async throws -> T) async throws -> T {
+        do {
+            return try await work()
+        } catch let error as SwiftEngineError {
+            throw error
+        } catch SSHClientError.allAuthenticationOptionsFailed {
+            throw SwiftEngineError.failure("authentification SSH refusée")
+        } catch is AuthenticationFailed {
+            throw SwiftEngineError.failure("authentification SSH refusée")
+        } catch is NIOConnectionError, is SocketAddressError, is IOError {
+            throw SwiftEngineError.failure("hôte SSH injoignable")
+        } catch ChannelError.connectTimeout(_) {
+            throw SwiftEngineError.failure("hôte SSH injoignable")
+        } catch {
+            throw SwiftEngineError.failure("tunnel SSH : \(error)")
+        }
+    }
+}
+
+private final class Forward: ChannelInboundHandler {
+    typealias InboundIn = ByteBuffer
+    let peer: Channel
+
+    init(to peer: Channel) {
+        self.peer = peer
+    }
+
+    func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+        peer.writeAndFlush(unwrapInboundIn(data), promise: nil)
+    }
+
+    func channelInactive(context: ChannelHandlerContext) {
+        peer.close(promise: nil)
+    }
+
+    func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+        if case ChannelEvent.inputClosed = event { peer.close(promise: nil) }
+    }
+
+    func errorCaught(context: ChannelHandlerContext, error: Error) {
+        context.close(promise: nil)
+    }
+}

@@ -192,8 +192,9 @@ public final class SwiftEngine {
     }
 
     private struct Session {
-        let cluster: MongoCluster
+        let cluster: MongoConnectionPool
         let readOnly: Bool
+        let close: () async -> Void
     }
 
     private func run(
@@ -212,8 +213,9 @@ public final class SwiftEngine {
     private func connect(_ params: [String: Any]) async throws {
         let id = try Self.required(params, "connection")
         let uri = try Self.required(params, "uri")
-        if params["ssh"] != nil {
-            throw SwiftEngineError.failure("SSH pas encore géré par le moteur Swift")
+        let ssh = try Self.sshRequest(params)
+        if ssh != nil, uri.hasPrefix("mongodb+srv:") {
+            throw SwiftEngineError.failure("le tunnel ne gère pas mongodb+srv")
         }
         var settings = try ConnectionSettings(uri)
         if let user = params["user"] as? String, !user.isEmpty {
@@ -228,15 +230,56 @@ public final class SwiftEngine {
             settings.connectTimeout = 4
         }
         await disconnect(id)
-        let cluster = try await MongoCluster(connectingTo: settings)
-        let session = Session(cluster: cluster, readOnly: params["readOnly"] as? Bool == true)
+        let readOnly = params["readOnly"] as? Bool == true
+        let session: Session
+        if let ssh {
+            session = try await Self.tunneledSession(ssh, settings, readOnly: readOnly)
+        } else {
+            let cluster = try await MongoCluster(connectingTo: settings)
+            session = Session(cluster: cluster, readOnly: readOnly, close: { await cluster.disconnect() })
+        }
         let previous = lock.withLock { sessions.updateValue(session, forKey: id) }
-        await previous?.cluster.disconnect()
+        await previous?.close()
+    }
+
+    /// One connection to the local port, without replica set discovery (the sidecar's
+    /// `directConnection`), and 20 seconds to reach Mongo (its `serverSelectionTimeoutMS`).
+    private static func tunneledSession(
+        _ request: SSHTunnel.Request,
+        _ settings: ConnectionSettings,
+        readOnly: Bool
+    ) async throws -> Session {
+        let tunnel = try await SSHTunnel.open(request)
+        var direct = settings
+        direct.hosts = [ConnectionSettings.Host(hostname: "127.0.0.1", port: tunnel.port)]
+        let pool = MongoSingleConnectionPool { [direct] in
+            try await MongoConnection.connect(settings: direct)
+        }
+        let timer = Task {
+            try await Task.sleep(nanoseconds: 20_000_000_000)
+            await tunnel.close()
+        }
+        var failure: Error?
+        do {
+            _ = try await pool.next(for: .basic)
+        } catch {
+            failure = error
+        }
+        timer.cancel()
+        let timedOut = (try? await timer.value) != nil
+        if timedOut || failure != nil {
+            await tunnel.close()
+            if timedOut {
+                throw SwiftEngineError.failure("Mongo ne répond pas par le tunnel SSH après 20 s")
+            }
+            throw failure!
+        }
+        return Session(cluster: pool, readOnly: readOnly, close: { await tunnel.close() })
     }
 
     private func disconnect(_ id: String) async {
         let session = lock.withLock { sessions.removeValue(forKey: id) }
-        await session?.cluster.disconnect()
+        await session?.close()
     }
 
     private func session(_ id: String) throws -> Session {
@@ -246,7 +289,7 @@ public final class SwiftEngine {
         return session
     }
 
-    private func cluster(_ id: String) throws -> MongoCluster {
+    private func cluster(_ id: String) throws -> MongoConnectionPool {
         try session(id).cluster
     }
 
@@ -261,6 +304,29 @@ public final class SwiftEngine {
             throw SwiftEngineError.failure("\(key) manquant")
         }
         return value
+    }
+
+    private static func sshRequest(_ params: [String: Any]) throws -> SSHTunnel.Request? {
+        guard let value = params["ssh"] else { return nil }
+        guard let ssh = value as? [String: Any] else { throw SwiftEngineError.failure("ssh illisible") }
+        guard let port = number(ssh["mongoPort"]), port >= 1, port <= 65535 else {
+            throw SwiftEngineError.failure("port Mongo manquant")
+        }
+        func optional(_ key: String) -> String? {
+            guard let text = ssh[key] as? String, !text.isEmpty else { return nil }
+            return text
+        }
+        return SSHTunnel.Request(
+            host: try required(ssh, "host"),
+            user: optional("user"),
+            mongoHost: try required(ssh, "mongoHost"),
+            mongoPort: Int(port),
+            password: optional("password"),
+            passphrase: optional("passphrase"),
+            config: ssh["config"] as? String ?? "",
+            privateKey: ssh["privateKey"] as? Data,
+            jumpPrivateKey: ssh["jumpPrivateKey"] as? Data
+        )
     }
 
     private static let pageLimit = 50

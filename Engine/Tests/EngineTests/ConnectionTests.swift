@@ -45,16 +45,6 @@ final class ConnectionTests: XCTestCase {
         await assertFailure(engine, "collections.list", ["connection": "a", "database": "d"], "aucune connexion")
     }
 
-    func testSSHNotHandled() async {
-        let engine = SwiftEngine()
-        await assertFailure(
-            engine,
-            "connections.connect",
-            ["connection": "a", "uri": "mongodb://localhost", "ssh": ["host": "h"]],
-            "SSH pas encore géré par le moteur Swift"
-        )
-    }
-
     func testDisconnectUnknownIsOk() async throws {
         let result = try await call(SwiftEngine(), "connections.disconnect", ["connection": "a"])
         XCTAssertEqual((result as? [String: Any])?["ok"] as? Bool, true)

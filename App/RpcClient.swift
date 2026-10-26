@@ -19,31 +19,17 @@ protocol Engine: AnyObject {
 final class EngineRouter: Engine {
     private let swift = SwiftEngine()
     private let sidecar: Engine
-    /// Connections opened by the sidecar (SSH tunnel, not handled by `SwiftEngine` yet):
-    /// every later request on them goes to the sidecar too.
-    private var sidecarConnections = Set<String>()
-    private let lock = NSLock()
 
     init(sidecar: Engine) {
         self.sidecar = sidecar
     }
 
-    private func isSidecarConnection(_ id: String) -> Bool {
-        lock.withLock { sidecarConnections.contains(id) }
-    }
-
-    private func setSidecarConnection(_ id: String, _ owned: Bool) {
-        lock.withLock {
-            if owned {
-                sidecarConnections.insert(id)
-            } else {
-                sidecarConnections.remove(id)
-            }
-        }
+    static var isEnabled: Bool {
+        ProcessInfo.processInfo.environment["MONGOEXPLORER_ENGINE"] == "swift"
     }
 
     static func make(sidecar: Engine) -> Engine {
-        if ProcessInfo.processInfo.environment["MONGOEXPLORER_ENGINE"] == "swift" {
+        if isEnabled {
             return EngineRouter(sidecar: sidecar)
         }
         return sidecar
@@ -54,30 +40,63 @@ final class EngineRouter: Engine {
         params: [String: Any]?,
         completion: @escaping (Result<Any, Error>) -> Void
     ) {
-        let id = params?["connection"] as? String
-        if method == "connections.connect", let id {
-            let tunneled = params?["ssh"] != nil
-            if !tunneled && isSidecarConnection(id) {
-                // Reconnecting without SSH: close the old tunnel held by the sidecar.
-                sidecar.request(method: "connections.disconnect", params: ["connection": id]) { _ in }
-            }
-            if tunneled {
-                sidecar.request(method: method, params: params) { [weak self] result in
-                    if case .success = result { self?.setSidecarConnection(id, true) }
-                    completion(result)
-                }
+        guard swift.handles(method) else {
+            sidecar.request(method: method, params: params, completion: completion)
+            return
+        }
+        var params = params
+        if method == "connections.connect" {
+            do {
+                params = try Self.withSSHFiles(params)
+            } catch {
+                completion(.failure(error))
                 return
             }
-            setSidecarConnection(id, false)
         }
-        if let id, isSidecarConnection(id) {
-            if method == "connections.disconnect" { setSidecarConnection(id, false) }
-            sidecar.request(method: method, params: params, completion: completion)
-        } else if swift.handles(method) {
-            swift.request(method: method, params: params, completion: completion)
-        } else {
-            sidecar.request(method: method, params: params, completion: completion)
+        swift.request(method: method, params: params, completion: completion)
+    }
+
+    /// `SwiftEngine` never reads the disk: pass it the text of `~/.ssh/config` and the content of
+    /// the key files, chosen like the sidecar (the favorite's key, then the IdentityFile entries).
+    private static func withSSHFiles(_ params: [String: Any]?) throws -> [String: Any]? {
+        guard var params, var ssh = params["ssh"] as? [String: Any], let host = ssh["host"] as? String else {
+            return params
         }
+        let configPath = ("~/.ssh/config" as NSString).expandingTildeInPath
+        var config = ""
+        if FileManager.default.fileExists(atPath: configPath) {
+            guard let text = try? String(contentsOfFile: configPath, encoding: .utf8) else {
+                throw RpcFailure(message: "~/.ssh/config illisible")
+            }
+            config = text
+        }
+        ssh["config"] = config
+        let requested = (ssh["identityFile"] as? String).map { [$0] } ?? []
+        let target = SSHConfig.resolve(config, host: host)
+        ssh["privateKey"] = try readKey(requested + target.identityFiles)
+        if let proxyJump = target.proxyJump, let jump = try? SSHConfig.resolveJump(config, proxyJump) {
+            ssh["jumpPrivateKey"] = try readKey(requested + jump.identityFiles)
+        }
+        params["ssh"] = ssh
+        return params
+    }
+
+    private static func readKey(_ paths: [String]) throws -> Data? {
+        let expanded = paths.filter { !$0.isEmpty }.map { ($0 as NSString).expandingTildeInPath }
+        guard let path = expanded.first(where: { FileManager.default.fileExists(atPath: $0) }) else { return nil }
+        guard let key = FileManager.default.contents(atPath: path) else {
+            throw RpcFailure(message: "clé SSH illisible")
+        }
+        return key
+    }
+
+    /// The favorite's key, when it is an RSA key the Swift engine refuses.
+    static func hasRSAKey(_ ssh: SSHTunnel?) -> Bool {
+        guard isEnabled, let file = ssh?.identityFile, !file.isEmpty,
+              let key = FileManager.default.contents(atPath: (file as NSString).expandingTildeInPath) else {
+            return false
+        }
+        return SSHPrivateKey.isRSA(key)
     }
 }
 

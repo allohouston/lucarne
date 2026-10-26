@@ -1,4 +1,5 @@
 import AppKit
+import Engine
 
 private final class FavoriteNode: NSObject {
     let id: String
@@ -45,6 +46,8 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private let sshMongoHostField = NSTextField()
     private let sshPortField = NSTextField(string: "27017")
     private let sshPasswordField = NSSecureTextField()
+    private let sshKeyWarning = NSTextField(wrappingLabelWithString: SSHPrivateKey.rsaUnsupported)
+    private var sshKeyWarningRow: NSGridRow?
     private var connectButton: NSButton?
     private var nodes: [String: FavoriteNode] = [:]
     private var editingId: String?
@@ -160,10 +163,14 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             [label("Hôte Mongo"), sshMongoHostField],
             [label("Port Mongo"), sshPortField],
             [label("Mot de passe SSH"), sshPasswordField],
+            [label(""), sshKeyWarning],
         ])
         grid.rowSpacing = 8
         grid.columnSpacing = 8
         grid.column(at: 1).xPlacement = .fill
+        sshKeyWarning.textColor = .systemOrange
+        sshKeyWarningRow = grid.row(at: grid.numberOfRows - 1)
+        sshKeyWarningRow?.isHidden = true
 
         let folderButton = button("Nouveau dossier", #selector(newFolder(_:)))
         let newButton = button("Nouveau", #selector(newFavorite(_:)))
@@ -251,6 +258,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         nameField.stringValue = store.folders.first { $0.id == id }?.name ?? ""
         passwordField.stringValue = ""
         sshPasswordField.stringValue = ""
+        sshKeyWarningRow?.isHidden = true
         setDetailsEnabled(false)
     }
 
@@ -273,6 +281,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshPortField.stringValue = favorite.ssh.map { String($0.mongoPort) } ?? "27017"
         sshPasswordField.stringValue = ""
         sshPasswordField.placeholderString = favorite.hasSshPassword ? "enregistré" : ""
+        sshKeyWarningRow?.isHidden = !EngineRouter.hasRSAKey(favorite.ssh)
         setDetailsEnabled(true)
     }
 
@@ -453,6 +462,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshUserField.stringValue = ""
         sshMongoHostField.stringValue = ""
         sshPortField.stringValue = "27017"
+        sshKeyWarningRow?.isHidden = true
         fillPopups(folderId: parent, color: nil)
         setDetailsEnabled(true)
     }
