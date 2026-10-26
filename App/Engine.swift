@@ -35,31 +35,35 @@ final class AppEngine {
 
     /// `SwiftEngine` never reads the disk: pass it the text of `~/.ssh/config` and the content of
     /// the key files, chosen like ssh does (the favorite's key, then the IdentityFile entries).
+    /// Under the sandbox the real `~/.ssh` is only readable through the folder the user granted.
     private static func withSSHFiles(_ params: [String: Any]?) throws -> [String: Any]? {
         guard var params, var ssh = params["ssh"] as? [String: Any], let host = ssh["host"] as? String else {
             return params
         }
-        let configPath = ("~/.ssh/config" as NSString).expandingTildeInPath
-        var config = ""
-        if FileManager.default.fileExists(atPath: configPath) {
-            guard let text = try? String(contentsOfFile: configPath, encoding: .utf8) else {
-                throw RpcFailure(message: "~/.ssh/config illisible")
+        return try SSHFolderAccess.withAccess {
+            let configPath = SSHPaths.directory() + "/config"
+            var config = ""
+            let granted = SSHFolderAccess.grantedPath.map { SSHPaths.isInside(configPath, directory: $0) } == true
+            if granted, FileManager.default.fileExists(atPath: configPath) {
+                guard let text = try? String(contentsOfFile: configPath, encoding: .utf8) else {
+                    throw RpcFailure(message: "~/.ssh/config illisible")
+                }
+                config = text
             }
-            config = text
+            ssh["config"] = config
+            let requested = (ssh["identityFile"] as? String).map { [$0] } ?? []
+            let target = SSHConfig.resolve(config, host: host)
+            ssh["privateKey"] = try readKey(requested + target.identityFiles)
+            if let proxyJump = target.proxyJump, let jump = try? SSHConfig.resolveJump(config, proxyJump) {
+                ssh["jumpPrivateKey"] = try readKey(requested + jump.identityFiles)
+            }
+            params["ssh"] = ssh
+            return params
         }
-        ssh["config"] = config
-        let requested = (ssh["identityFile"] as? String).map { [$0] } ?? []
-        let target = SSHConfig.resolve(config, host: host)
-        ssh["privateKey"] = try readKey(requested + target.identityFiles)
-        if let proxyJump = target.proxyJump, let jump = try? SSHConfig.resolveJump(config, proxyJump) {
-            ssh["jumpPrivateKey"] = try readKey(requested + jump.identityFiles)
-        }
-        params["ssh"] = ssh
-        return params
     }
 
     private static func readKey(_ paths: [String]) throws -> Data? {
-        let expanded = paths.filter { !$0.isEmpty }.map { ($0 as NSString).expandingTildeInPath }
+        let expanded = paths.filter { !$0.isEmpty }.map { SSHPaths.expand($0) }
         guard let path = expanded.first(where: { FileManager.default.fileExists(atPath: $0) }) else { return nil }
         guard let key = FileManager.default.contents(atPath: path) else {
             throw RpcFailure(message: "clé SSH illisible")

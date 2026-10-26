@@ -1,3 +1,4 @@
+import Engine
 import Foundation
 import Security
 
@@ -43,8 +44,14 @@ final class SSHIdentityAccess {
         try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
     }
 
+    static func hasWorkingBookmark(_ ssh: SSHTunnel) -> Bool {
+        guard let access = SSHIdentityAccess(ssh) else { return false }
+        access.stop()
+        return true
+    }
+
     static func isPermissionDenied(path: String) -> Bool {
-        let expanded = (path as NSString).expandingTildeInPath
+        let expanded = SSHPaths.expand(path)
         do {
             let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: expanded))
             try handle.close()

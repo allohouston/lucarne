@@ -405,7 +405,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func chooseIdentity(for favorite: Favorite, done: @escaping (Favorite?) -> Void) {
         let panel = NSOpenPanel()
-        panel.directoryURL = URL(fileURLWithPath: ("~/.ssh" as NSString).expandingTildeInPath)
+        panel.directoryURL = URL(fileURLWithPath: SSHPaths.directory(), isDirectory: true)
         panel.showsHiddenFiles = true
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -438,8 +438,19 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func connect(_ favorite: Favorite, secrets: ConnectSecrets, ask: Bool = true) {
         guard let rpc else { return }
-        if ask, let ssh = favorite.ssh, ssh.identityBookmark == nil,
-           let file = ssh.identityFile, !file.isEmpty, SSHIdentityAccess.isPermissionDenied(path: file) {
+        if ask, favorite.ssh != nil, SSHFolderAccess.grantedPath == nil, !SSHFolderAccess.declined {
+            SSHFolderAccess.request(on: window) { [weak self] _ in
+                self?.connect(favorite, secrets: secrets)
+            }
+            return
+        }
+        if ask, let ssh = favorite.ssh, let file = ssh.identityFile, !file.isEmpty,
+           SSHPaths.keyAccess(
+               file,
+               hasKeyBookmark: SSHIdentityAccess.hasWorkingBookmark(ssh),
+               grantedFolder: SSHFolderAccess.grantedPath
+           ) == .none,
+           SSHIdentityAccess.isPermissionDenied(path: file) {
             chooseIdentity(for: favorite) { [weak self] chosen in
                 guard let self else { return }
                 guard let chosen else {

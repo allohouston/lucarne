@@ -49,6 +49,8 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private let sshKeyChooseButton = NSButton(title: "Choisir…", target: nil, action: nil)
     private let sshKeyClearButton = NSButton(title: "Retirer", target: nil, action: nil)
     private let sshKeyWarning = NSTextField(wrappingLabelWithString: SSHPrivateKey.rsaUnsupported)
+    private let sshFolderButton = NSButton(title: "Autoriser l’accès à ~/.ssh…", target: nil, action: nil)
+    private var sshFolderRow: NSGridRow?
     private var sshKeyWarningRow: NSGridRow?
     private var sshRows: [NSGridRow] = []
     private var connectButton: NSButton?
@@ -166,6 +168,10 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         }
         sshKeyChooseButton.action = #selector(chooseSSHKey(_:))
         sshKeyClearButton.action = #selector(clearSSHKey(_:))
+        sshFolderButton.target = self
+        sshFolderButton.action = #selector(authorizeSSHFolder(_:))
+        sshFolderButton.bezelStyle = .inline
+        sshFolderButton.font = .systemFont(ofSize: 11, weight: .regular)
         let sshKeyRow = NSStackView(views: [sshKeyLabel, sshKeyChooseButton, sshKeyClearButton])
         sshKeyRow.spacing = 8
         showIdentity(file: nil, bookmark: nil)
@@ -187,6 +193,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             [label("Hôte Mongo"), sshMongoHostField],
             [label("Port Mongo"), sshPortField],
             [label("Clé SSH"), sshKeyRow],
+            [NSGridCell.emptyContentView, sshFolderButton],
             [NSGridCell.emptyContentView, sshKeyWarning],
         ])
         grid.translatesAutoresizingMaskIntoConstraints = false
@@ -209,8 +216,10 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshKeyWarning.textColor = .systemOrange
         sshKeyWarning.font = .systemFont(ofSize: 11, weight: .regular)
         sshKeyWarning.preferredMaxLayoutWidth = 420
+        grid.cell(for: sshFolderButton)?.xPlacement = .leading
         sshRows = (9...13).map { grid.row(at: $0) }
-        sshKeyWarningRow = grid.row(at: 14)
+        sshFolderRow = grid.row(at: 14)
+        sshKeyWarningRow = grid.row(at: 15)
         sshKeyWarningRow?.isHidden = true
 
         let folderButton = button("Nouveau dossier", #selector(newFolder(_:)))
@@ -438,6 +447,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         connectButton?.isEnabled = enabled
         let sshOn = enabled && sshBox.state == .on
         for row in sshRows { row.isHidden = !sshOn }
+        sshFolderRow?.isHidden = !sshOn || SSHFolderAccess.grantedPath != nil
         for control in [sshHostField, sshUserField, sshMongoHostField, sshPortField, sshKeyChooseButton] {
             control.isEnabled = sshOn
         }
@@ -460,7 +470,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
 
     @objc private func chooseSSHKey(_ sender: Any?) {
         let panel = NSOpenPanel()
-        panel.directoryURL = URL(fileURLWithPath: Self.realHome).appendingPathComponent(".ssh", isDirectory: true)
+        panel.directoryURL = URL(fileURLWithPath: SSHPaths.directory(), isDirectory: true)
         panel.showsHiddenFiles = true
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -473,6 +483,14 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             self.showIdentity(file: url.path, bookmark: SSHIdentityAccess.bookmark(for: url))
             self.refreshKeyWarning()
             self.saveIdentity()
+        }
+    }
+
+    @objc private func authorizeSSHFolder(_ sender: Any?) {
+        SSHFolderAccess.request(on: window) { [weak self] granted in
+            guard granted, let self else { return }
+            self.sshFolderRow?.isHidden = true
+            self.refreshKeyWarning()
         }
     }
 
@@ -491,10 +509,8 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         }
     }
 
-    private static let realHome = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
-
     private func abbreviated(_ path: String) -> String {
-        let home = Self.realHome
+        let home = SSHPaths.realHome
         if path == home { return "~" }
         return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
