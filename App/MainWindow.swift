@@ -305,6 +305,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         results.onOpenValue = { [weak self] row, key in
             self?.editValue(row: row, key: key)
         }
+        results.onCommit = { [weak self] update in
+            self?.write(update)
+        }
+        results.onEditError = { [weak self] message in
+            self?.showStatus(message, ok: false)
+        }
         results.onSelection = { [weak self] count in
             guard let self else { return }
             self.selectionLabel.stringValue = count == 0
@@ -548,6 +554,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             showStatus("aucune modification", ok: true)
             return
         }
+        write(update)
+    }
+
+    private func write(_ update: DocumentUpdate) {
         guard var params = contextParams() else { return }
         params["id"] = update.id
         if !update.set.isEmpty { params["set"] = update.set }
@@ -856,6 +866,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                         self.runFind(database: selection.database, collection: selection.collection, record: false)
                     }
                 case .failure(let error):
+                    self.results.refresh()
                     self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
                 }
             }

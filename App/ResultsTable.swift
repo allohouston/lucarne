@@ -9,7 +9,10 @@ struct DocumentUpdate {
 final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     var onOpenValue: ((Int, String) -> Void)?
     var onSelection: ((Int) -> Void)?
+    var onCommit: ((DocumentUpdate) -> Void)?
+    var onEditError: ((String) -> Void)?
     private let table = DragTable()
+    private var boolTarget: (row: Int, key: String)?
     private var documents: [[String: Any]] = []
     private var keys: [String] = []
     private var edits: [String: String] = [:]
@@ -61,6 +64,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         onSelection?(0)
     }
 
+    func refresh() {
+        edits = [:]
+        table.reloadData()
+    }
+
     func document(at row: Int) -> [String: Any]? {
         documents.indices.contains(row) ? documents[row] : nil
     }
@@ -84,18 +92,15 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
               let document = document(at: row),
               let id = document["_id"] else { return nil }
         var set: [String: Any] = [:]
-        var unset: [String: String] = [:]
         for (key, text) in edits where key.hasPrefix("\(row)\u{1e}") {
             let field = String(key.dropFirst("\(row)\u{1e}".count))
             guard field != "_id" else { continue }
-            if text.isEmpty {
-                unset[field] = ""
-            } else {
-                set[field] = parsedEdit(text, original: document[field])
+            if case .success(let value) = typedEdit(text, original: document[field]) {
+                set[field] = value
             }
         }
-        if set.isEmpty && unset.isEmpty { return nil }
-        return DocumentUpdate(id: id, set: set, unset: unset)
+        if set.isEmpty { return nil }
+        return DocumentUpdate(id: id, set: set, unset: [:])
     }
 
     func copySelectedRow() -> Bool {
@@ -145,7 +150,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         let editKey = "\(row)\u{1e}\(key)"
         let value = document[key]
         cell.field.stringValue = edits[editKey] ?? cellText(value, truncate: false)
-        cell.field.isEditable = key != "_id" && isScalar(value)
+        cell.field.isEditable = key != "_id" && isInlineEditable(value)
         cell.field.isSelectable = true
         cell.field.identifier = NSUserInterfaceItemIdentifier(editKey)
         cell.icon.image = valueSymbol(value).flatMap { typeIcon($0, pointSize: 10) }
@@ -162,16 +167,30 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
               let raw = field.identifier?.rawValue else { return }
         let parts = raw.split(separator: "\u{1e}", maxSplits: 1).map(String.init)
         guard parts.count == 2, let row = Int(parts[0]), let document = document(at: row) else { return }
+        let key = parts[1]
+        let original = cellText(document[key], truncate: false)
         if NSApp.currentEvent?.keyCode == 53 {
             edits.removeValue(forKey: raw)
-            field.stringValue = cellText(document[parts[1]], truncate: false)
+            field.stringValue = original
             return
         }
-        let original = cellText(document[parts[1]], truncate: false)
         if field.stringValue == original {
             edits.removeValue(forKey: raw)
-        } else {
-            edits[raw] = field.stringValue
+            return
+        }
+        switch typedEdit(field.stringValue, original: document[key]) {
+        case .failure(let error):
+            edits.removeValue(forKey: raw)
+            field.stringValue = original
+            onEditError?(error.message)
+        case .success(let value):
+            let returned = (notification.userInfo?["NSTextMovement"] as? Int) == NSTextMovement.return.rawValue
+            if returned, let id = document["_id"] {
+                edits.removeValue(forKey: raw)
+                onCommit?(DocumentUpdate(id: id, set: [key: value], unset: [:]))
+            } else {
+                edits[raw] = field.stringValue
+            }
         }
     }
 
@@ -181,11 +200,35 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         guard row >= 0, column >= 0, column < table.tableColumns.count else { return }
         let key = table.tableColumns[column].identifier.rawValue
         guard key != "_id", let value = document(at: row)?[key] else { return }
-        if isScalar(value) {
+        if let flag = boolValue(value) {
+            chooseBool(row: row, column: column, key: key, current: flag)
+        } else if isInlineEditable(value) {
             table.editColumn(column, row: row, with: nil, select: true)
-            return
+        } else {
+            onOpenValue?(row, key)
         }
-        onOpenValue?(row, key)
+    }
+
+    private func chooseBool(row: Int, column: Int, key: String, current: Bool) {
+        let menu = NSMenu()
+        for (title, flag) in [("vrai", true), ("faux", false)] {
+            let item = NSMenuItem(title: title, action: #selector(boolChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = flag ? 1 : 0
+            item.state = flag == current ? .on : .off
+            menu.addItem(item)
+        }
+        boolTarget = (row, key)
+        let frame = table.frameOfCell(atColumn: column, row: row)
+        menu.popUp(positioning: nil, at: NSPoint(x: frame.minX, y: frame.maxY), in: table)
+    }
+
+    @objc private func boolChosen(_ sender: NSMenuItem) {
+        guard let target = boolTarget, let document = document(at: target.row), let id = document["_id"] else { return }
+        boolTarget = nil
+        let flag = sender.tag == 1
+        guard boolValue(document[target.key]) != flag else { return }
+        onCommit?(DocumentUpdate(id: id, set: [target.key: flag], unset: [:]))
     }
 
     private func resultCell(in tableView: NSTableView) -> ResultCell {
@@ -326,30 +369,79 @@ func cellText(_ value: Any?, truncate: Bool = true) -> String {
     return String(text.prefix(77)) + "…"
 }
 
-func parsedEdit(_ text: String, original: Any?) -> Any {
-    if original is String { return text }
+struct EditError: Error {
+    var message: String
+}
+
+func boolValue(_ value: Any?) -> Bool? {
+    guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+    return number.boolValue
+}
+
+// Les booléens passent par un menu, les binaires par l'éditeur JSON.
+func isInlineEditable(_ value: Any?) -> Bool {
+    if boolValue(value) != nil { return false }
+    if let object = value as? [String: Any], object["$binary"] != nil { return false }
+    return isScalar(value)
+}
+
+// Convertit le texte saisi en valeur EJSON du même type que l'original.
+func typedEdit(_ text: String, original: Any?) -> Result<Any, EditError> {
+    if original is String { return .success(text) }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    if trimmed == "null" { return NSNull() }
-    if let number = original as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() {
-        return trimmed == "true"
-    }
-    if dateText(original) != nil {
-        if let date = utcDateFormat.date(from: trimmed) ?? parseISO(trimmed) {
-            return ["$date": isoWithFraction.string(from: date)]
+    if trimmed.isEmpty { return .failure(EditError(message: "valeur vide")) }
+    if boolValue(original) != nil {
+        guard trimmed == "true" || trimmed == "false" else {
+            return .failure(EditError(message: "booléen attendu : true ou false"))
         }
+        return .success(trimmed == "true")
     }
-    if original is NSNumber || original == nil || original is NSNull {
-        if trimmed == "true" { return true }
-        if trimmed == "false" { return false }
-        if let int = Int(trimmed), String(int) == trimmed { return int }
-        if let double = Double(trimmed) { return double }
-        return text
+    if let number = original as? NSNumber {
+        if CFNumberIsFloatType(number) {
+            guard let double = Double(trimmed), double.isFinite else {
+                return .failure(EditError(message: "nombre attendu"))
+            }
+            return .success(["$numberDouble": "\(double)"])
+        }
+        guard let int = Int(trimmed) else {
+            return .failure(EditError(message: "entier attendu"))
+        }
+        return .success(Int(Int32.min) <= int && int <= Int(Int32.max) ? int : ["$numberLong": String(int)])
     }
-    if let data = trimmed.data(using: .utf8),
-       let parsed = try? JSONSerialization.jsonObject(with: data) {
-        return parsed
+    if let object = original as? [String: Any], object.count == 1 {
+        if object["$numberLong"] != nil {
+            guard let long = Int64(trimmed) else { return .failure(EditError(message: "entier attendu")) }
+            return .success(["$numberLong": String(long)])
+        }
+        if object["$numberDecimal"] != nil {
+            guard Decimal(string: trimmed, locale: Locale(identifier: "en_US_POSIX")) != nil else {
+                return .failure(EditError(message: "décimal attendu"))
+            }
+            return .success(["$numberDecimal": trimmed])
+        }
+        if object["$oid"] != nil {
+            guard trimmed.count == 24, trimmed.allSatisfy(\.isHexDigit) else {
+                return .failure(EditError(message: "ObjectId attendu : 24 caractères hexadécimaux"))
+            }
+            return .success(["$oid": trimmed.lowercased()])
+        }
+        if object["$date"] != nil {
+            guard let date = utcDateFormat.date(from: trimmed) ?? parseISO(trimmed) else {
+                return .failure(EditError(message: "date ISO attendue, par exemple 2024-01-31T10:00:00.000Z"))
+            }
+            return .success(["$date": isoWithFraction.string(from: date)])
+        }
+        return .failure(EditError(message: "type non modifiable ici"))
     }
-    return text
+    if original == nil || original is NSNull {
+        if trimmed == "null" { return .success(NSNull()) }
+        if trimmed == "true" { return .success(true) }
+        if trimmed == "false" { return .success(false) }
+        if let int = Int(trimmed) { return .success(int) }
+        if let double = Double(trimmed), double.isFinite { return .success(double) }
+        return .success(text)
+    }
+    return .failure(EditError(message: "type non modifiable ici"))
 }
 
 private let utcDateFormat: DateFormatter = {
