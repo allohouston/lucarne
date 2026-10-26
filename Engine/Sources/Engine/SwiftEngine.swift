@@ -9,8 +9,15 @@ import NIOPosix
 public final class SwiftEngine {
     private let lock = NSLock()
     private var sessions: [String: Session] = [:]
+    private var verifier: SSHHostKeyVerifier?
 
     public init() {}
+
+    /// Without one, a connection through an SSH tunnel is refused rather than trusting any host key.
+    public var hostKeyVerifier: SSHHostKeyVerifier? {
+        get { lock.withLock { verifier } }
+        set { lock.withLock { verifier = newValue } }
+    }
 
     public func handles(_ method: String) -> Bool {
         switch method {
@@ -240,7 +247,10 @@ public final class SwiftEngine {
         let readOnly = params["readOnly"] as? Bool == true
         let session: Session
         if let ssh {
-            session = try await Self.tunneledSession(ssh, settings, readOnly: readOnly)
+            guard let verifier = hostKeyVerifier else {
+                throw SwiftEngineError.failure("vérification de la clé d’hôte SSH indisponible")
+            }
+            session = try await Self.tunneledSession(ssh, settings, readOnly: readOnly, verifier: verifier)
         } else {
             let cluster = try await MongoCluster(connectingTo: settings)
             session = Session(cluster: cluster, readOnly: readOnly, close: { await cluster.disconnect() })
@@ -254,9 +264,10 @@ public final class SwiftEngine {
     private static func tunneledSession(
         _ request: SSHTunnel.Request,
         _ settings: ConnectionSettings,
-        readOnly: Bool
+        readOnly: Bool,
+        verifier: SSHHostKeyVerifier
     ) async throws -> Session {
-        let tunnel = try await SSHTunnel.open(request)
+        let tunnel = try await SSHTunnel.open(request, verifier: verifier)
         let port = tunnel.port
         let pool = MongoSingleConnectionPool(
             authenticationSource: settings.authenticationSource ?? "admin",

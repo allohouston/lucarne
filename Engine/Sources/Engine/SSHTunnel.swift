@@ -167,11 +167,8 @@ final class SSHTunnel {
         self.clients = clients
     }
 
-    /// `hostKeyValidator` accepts any key until P1-10 checks it against known hosts.
-    static func open(
-        _ request: Request,
-        hostKeyValidator: SSHHostKeyValidator = .acceptAnything()
-    ) async throws -> SSHTunnel {
+    /// Each server's host key is checked by `verifier`, the user being asked the first time.
+    static func open(_ request: Request, verifier: SSHHostKeyVerifier) async throws -> SSHTunnel {
         var target = SSHConfig.resolve(request.config, host: request.host)
         if let user = request.user { target.user = user }
         var clients: [SSHClient] = []
@@ -181,14 +178,17 @@ final class SSHTunnel {
                     throw SwiftEngineError.failure("un seul ProxyJump")
                 }
                 let jumpHost = try SSHConfig.resolveJump(request.config, proxyJump)
-                let jumpSettings = try settings(jumpHost, request, key: request.jumpPrivateKey, hostKeyValidator)
-                let targetSettings = try settings(target, request, key: request.privateKey, hostKeyValidator)
-                let jump = try await connect(jumpSettings)
+                let jumpSettings = try settings(jumpHost, request, key: request.jumpPrivateKey)
+                let targetSettings = try settings(target, request, key: request.privateKey)
+                let jump = try await verified(jumpHost, verifier) { try await connect(jumpSettings.with($0)) }
                 clients.append(jump)
-                clients.insert(try await sshMessage { try await jump.jump(to: targetSettings) }, at: 0)
+                let inner = try await verified(target, verifier) { validator in
+                    try await sshMessage { try await jump.jump(to: targetSettings.with(validator)) }
+                }
+                clients.insert(inner, at: 0)
             } else {
-                let targetSettings = try settings(target, request, key: request.privateKey, hostKeyValidator)
-                clients.append(try await connect(targetSettings))
+                let targetSettings = try settings(target, request, key: request.privateKey)
+                clients.append(try await verified(target, verifier) { try await connect(targetSettings.with($0)) })
             }
             let mongoHost = request.mongoHost == "localhost" || request.mongoHost == "::1" ? "127.0.0.1" : request.mongoHost
             let server = try await listen(through: clients[0], mongoHost: mongoHost, mongoPort: request.mongoPort)
@@ -211,8 +211,7 @@ final class SSHTunnel {
     private static func settings(
         _ host: SSHConfig.Host,
         _ request: Request,
-        key: Data?,
-        _ hostKeyValidator: SSHHostKeyValidator
+        key: Data?
     ) throws -> SSHClientSettings {
         guard let user = host.user, !user.isEmpty else { throw SwiftEngineError.failure("utilisateur SSH manquant") }
         let authentication: SSHAuthenticationMethod
@@ -227,10 +226,45 @@ final class SSHTunnel {
             host: host.hostname,
             port: host.port,
             authenticationMethod: { authentication },
-            hostKeyValidator: hostKeyValidator
+            // Replaced by `with(_:)` before any connection: this one trusts nothing.
+            hostKeyValidator: .trustedKeys([])
         )
         settings.connectTimeout = .seconds(15)
         return settings
+    }
+
+    /// Connects to `host` with a validator that pins its key. An unknown key ends the handshake, the user is
+    /// asked, then the connection is opened again with the accepted key. A changed key is refused.
+    static func verified<Connection>(
+        _ host: SSHConfig.Host,
+        _ verifier: SSHHostKeyVerifier,
+        _ open: (SSHHostKeyValidator) async throws -> Connection
+    ) async throws -> Connection {
+        let id = SSHHostKeyVerifier.identifier(host: host.hostname, port: host.port)
+        var known: String?
+        do {
+            known = try verifier.store.fingerprint(for: id)
+        } catch {
+            throw SwiftEngineError.failure("known_hosts.json illisible : \(error.localizedDescription)")
+        }
+        while true {
+            let recorder = SSHHostKeyRecorder()
+            do {
+                return try await open(.custom(SSHHostKeyDelegate(id: id, known: known, recorder: recorder)))
+            } catch {
+                if let failure = recorder.failure { throw failure }
+                guard known == nil, let presented = recorder.unknown else { throw error }
+                guard await verifier.prompt(host.hostname, host.port, presented) else {
+                    throw SwiftEngineError.failure("Connexion annulée : clé d’hôte SSH non acceptée")
+                }
+                do {
+                    try verifier.store.save(presented, for: id)
+                } catch {
+                    throw SwiftEngineError.failure("known_hosts.json non enregistré : \(error.localizedDescription)")
+                }
+                known = presented
+            }
+        }
     }
 
     /// Opens the TCP socket itself so that it is closed when the SSH handshake or login fails.
@@ -293,6 +327,14 @@ final class SSHTunnel {
         } catch {
             throw SwiftEngineError.failure("tunnel SSH : \(error)")
         }
+    }
+}
+
+private extension SSHClientSettings {
+    func with(_ validator: SSHHostKeyValidator) -> SSHClientSettings {
+        var copy = self
+        copy.hostKeyValidator = validator
+        return copy
     }
 }
 

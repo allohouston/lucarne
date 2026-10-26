@@ -460,6 +460,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     }
                     self.reloadSidebar()
                     self.showStatus(error.localizedDescription, ok: false)
+                    if error.localizedDescription.hasPrefix(SSHHostKeyVerifier.changedTitle) {
+                        KnownHosts.showRefusal(error.localizedDescription, on: self.window)
+                    }
                     if let activeId = self.activeId, self.databasesByConnection[activeId] == nil {
                         self.listDatabases(activeId)
                     }

@@ -287,7 +287,7 @@ final class ConnectionStore {
         return try? JSONDecoder().decode(FavoriteFile.self, from: data)
     }
 
-    private static func defaultDirectory() -> URL {
+    static func defaultDirectory() -> URL {
         let base = (try? FileManager.default.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,

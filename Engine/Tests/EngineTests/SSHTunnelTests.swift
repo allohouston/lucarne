@@ -1,4 +1,7 @@
 import MongoClient
+import NIOCore
+import NIOEmbedded
+import NIOSSH
 import XCTest
 @testable import Engine
 
@@ -101,10 +104,134 @@ final class SSHTunnelTests: XCTestCase {
         }
     }
 
+    // MARK: - Host keys
+
+    private static let keyA = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHfcqw9ryCzOBE4Jp7wz+G45Wp1vyurhmHQR+cWJk8e0"
+    private static let fingerprintA = "SHA256:SaN3ZoTaaDS1pjUkrZlDvZQaPsEHElRGeW7KnkkHTI4"
+    private static let keyB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG8WoBUuYeOt4/hnhxNz9PflvVHEFdSZ5RET2rgpy3q6"
+    private static let fingerprintB = "SHA256:47boDle1+TYLeX7x+YrzRDRh0+j2cKOXu2WfbQORUvo"
+
+    func testFingerprintMatchesSSHKeygen() throws {
+        XCTAssertEqual(SSHHostKeyVerifier.fingerprint(of: try NIOSSHPublicKey(openSSHPublicKey: Self.keyA)), Self.fingerprintA)
+        XCTAssertEqual(SSHHostKeyVerifier.fingerprint(of: try NIOSSHPublicKey(openSSHPublicKey: Self.keyB)), Self.fingerprintB)
+        XCTAssertEqual(
+            SSHHostKeyVerifier.fingerprint(blob: Data()), "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"
+        )
+    }
+
+    func testHostKeyDecision() {
+        XCTAssertEqual(SSHHostKeyVerifier.decide(stored: nil, presented: Self.fingerprintA), .ask)
+        XCTAssertEqual(SSHHostKeyVerifier.decide(stored: Self.fingerprintA, presented: Self.fingerprintA), .trust)
+        XCTAssertEqual(
+            SSHHostKeyVerifier.decide(stored: Self.fingerprintA, presented: Self.fingerprintB),
+            .changed(old: Self.fingerprintA)
+        )
+        XCTAssertEqual(SSHHostKeyVerifier.identifier(host: "Demo.Example.com", port: 2222), "demo.example.com:2222")
+        let message = SSHHostKeyVerifier.changedMessage(id: "h:22", old: "OLD", new: "NEW")
+        for part in ["Clé d’hôte SSH modifiée", "OLD", "NEW", "known_hosts.json", "« h:22 »"] {
+            XCTAssertTrue(message.contains(part), part)
+        }
+    }
+
+    /// Runs `SSHTunnel.verified` with a handshake that only presents `key`, and no server.
+    private func connect(
+        key: String, store: MemoryHostKeys, accept: Bool, host: String = "h", port: Int = 22
+    ) async throws -> (opened: Int, asked: [String]) {
+        let presented = try NIOSSHPublicKey(openSSHPublicKey: key)
+        let asked = Asked()
+        let verifier = SSHHostKeyVerifier(store: store) { host, port, fingerprint in
+            asked.add("\(host):\(port) \(fingerprint)")
+            return accept
+        }
+        let loop = EmbeddedEventLoop()
+        let opened = Asked()
+        let target = SSHConfig.Host(hostname: host, port: port, user: nil, identityFiles: [], proxyJump: nil)
+        try await SSHTunnel.verified(target, verifier) { validator -> Void in
+            opened.add("")
+            let promise = loop.makePromise(of: Void.self)
+            validator.validateHostKey(hostKey: presented, validationCompletePromise: promise)
+            try await promise.futureResult.get()
+        }
+        return (opened.values.count, asked.values)
+    }
+
+    func testUnknownHostKeyIsAskedThenStored() async throws {
+        let store = MemoryHostKeys()
+        let result = try await connect(key: Self.keyA, store: store, accept: true, host: "Demo", port: 2222)
+        XCTAssertEqual(result.asked, ["Demo:2222 \(Self.fingerprintA)"])
+        XCTAssertEqual(result.opened, 2)
+        XCTAssertEqual(store.entries, ["demo:2222": Self.fingerprintA])
+    }
+
+    func testUnknownHostKeyRefusedIsNotStored() async throws {
+        let store = MemoryHostKeys()
+        do {
+            _ = try await connect(key: Self.keyA, store: store, accept: false)
+            XCTFail("should be refused")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "Connexion annulée : clé d’hôte SSH non acceptée")
+        }
+        XCTAssertTrue(store.entries.isEmpty)
+    }
+
+    func testKnownHostKeyConnectsWithoutAsking() async throws {
+        let store = MemoryHostKeys(["h:22": Self.fingerprintA])
+        let result = try await connect(key: Self.keyA, store: store, accept: false)
+        XCTAssertEqual(result.asked, [])
+        XCTAssertEqual(result.opened, 1)
+    }
+
+    func testChangedHostKeyIsRefusedWithoutAsking() async throws {
+        let store = MemoryHostKeys(["h:22": Self.fingerprintA])
+        let asked = Asked()
+        let verifier = SSHHostKeyVerifier(store: store) { _, _, _ in
+            asked.add("asked")
+            return true
+        }
+        let presented = try NIOSSHPublicKey(openSSHPublicKey: Self.keyB)
+        let loop = EmbeddedEventLoop()
+        let target = SSHConfig.Host(hostname: "h", port: 22, user: nil, identityFiles: [], proxyJump: nil)
+        do {
+            try await SSHTunnel.verified(target, verifier) { validator -> Void in
+                let promise = loop.makePromise(of: Void.self)
+                validator.validateHostKey(hostKey: presented, validationCompletePromise: promise)
+                // Like Citadel, which reports a refused key as a generic failure.
+                do { try await promise.futureResult.get() } catch { throw SwiftEngineError.failure("handshake") }
+            }
+            XCTFail("should be refused")
+        } catch {
+            let message = error.localizedDescription
+            XCTAssertTrue(message.contains(Self.fingerprintA) && message.contains(Self.fingerprintB), message)
+            XCTAssertTrue(message.hasPrefix(SSHHostKeyVerifier.changedTitle), message)
+        }
+        XCTAssertTrue(asked.values.isEmpty)
+        XCTAssertEqual(store.entries, ["h:22": Self.fingerprintA])
+    }
+
+    func testUnreadableKnownHostsIsAnError() async throws {
+        let store = MemoryHostKeys()
+        store.failure = "illisible"
+        do {
+            _ = try await connect(key: Self.keyA, store: store, accept: true)
+            XCTFail("should fail")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.hasPrefix("known_hosts.json illisible"))
+        }
+    }
+
+    func testEngineRefusesTunnelWithoutVerifier() async {
+        let params: [String: Any] = [
+            "connection": "a", "uri": "mongodb://localhost",
+            "ssh": ["host": "h", "user": "u", "mongoHost": "localhost", "mongoPort": 27017, "password": "p"],
+        ]
+        await assertFailure(SwiftEngine(), params, "vérification de la clé d’hôte SSH indisponible")
+    }
+
     // MARK: - connections.connect, before any network
 
     func testConnectSSHParams() async {
         let engine = SwiftEngine()
+        engine.hostKeyVerifier = SSHHostKeyVerifier(store: MemoryHostKeys()) { _, _, _ in false }
         let base: [String: Any] = ["connection": "a", "uri": "mongodb://localhost"]
         func with(_ ssh: Any) -> [String: Any] { base.merging(["ssh": ssh]) { $1 } }
         let tunnel: [String: Any] = ["host": "h", "user": "u", "mongoHost": "localhost", "mongoPort": 27017]
@@ -154,6 +281,7 @@ final class SSHTunnelTests: XCTestCase {
         ]
         if let passphrase = environment["SSH_TEST_PASSPHRASE"] { ssh["passphrase"] = passphrase }
         let engine = SwiftEngine()
+        engine.hostKeyVerifier = SSHHostKeyVerifier(store: MemoryHostKeys()) { _, _, _ in true }
         let params: [String: Any] = ["connection": "a", "uri": uri, "ssh": ssh]
 
         _ = try await call(engine, "connections.connect", params)
@@ -169,6 +297,31 @@ final class SSHTunnelTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    private final class Asked: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [String] = []
+        var values: [String] { lock.withLock { items } }
+        func add(_ item: String) { lock.withLock { items.append(item) } }
+    }
+
+    private final class MemoryHostKeys: SSHHostKeyStore, @unchecked Sendable {
+        private let lock = NSLock()
+        private var map: [String: String]
+        var failure: String?
+        var entries: [String: String] { lock.withLock { map } }
+
+        init(_ map: [String: String] = [:]) { self.map = map }
+
+        func fingerprint(for id: String) throws -> String? {
+            if let failure { throw SwiftEngineError.failure(failure) }
+            return lock.withLock { map[id] }
+        }
+
+        func save(_ fingerprint: String, for id: String) throws {
+            lock.withLock { map[id] = fingerprint }
+        }
+    }
 
     private func call(_ engine: SwiftEngine, _ method: String, _ params: [String: Any]) async throws -> Any {
         try await withCheckedThrowingContinuation { continuation in

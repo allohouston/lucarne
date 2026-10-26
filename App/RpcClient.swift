@@ -22,6 +22,7 @@ final class EngineRouter: Engine {
 
     init(sidecar: Engine) {
         self.sidecar = sidecar
+        swift.hostKeyVerifier = SSHHostKeyVerifier(store: KnownHosts(), prompt: KnownHosts.ask)
     }
 
     static var isEnabled: Bool {
