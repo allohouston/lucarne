@@ -509,6 +509,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             if !secrets.passphrase.isEmpty { tunnel["passphrase"] = secrets.passphrase }
             params["ssh"] = tunnel
         }
+        if let connectTimeout = favorite.connectTimeout { params["connectTimeout"] = connectTimeout }
+        if let serverSelectionTimeout = favorite.serverSelectionTimeout {
+            params["serverSelectionTimeout"] = serverSelectionTimeout
+        }
+        if let socketTimeout = favorite.socketTimeout { params["socketTimeout"] = socketTimeout }
         let requested = favorite.id
         rpc.request(method: "connections.connect", params: params) { [weak self] result in
             access?.stop()

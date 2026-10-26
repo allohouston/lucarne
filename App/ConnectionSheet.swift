@@ -50,6 +50,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private let sshKeyClearButton = NSButton(title: "Retirer", target: nil, action: nil)
     private let sshKeyWarning = NSTextField(wrappingLabelWithString: SSHPrivateKey.rsaUnsupported)
     private let sshFolderButton = NSButton(title: "Autoriser l’accès à ~/.ssh…", target: nil, action: nil)
+    private let connectTimeoutField = NSTextField()
+    private let serverSelectionTimeoutField = NSTextField()
+    private let socketTimeoutField = NSTextField()
     private var sshFolderRow: NSGridRow?
     private var sshKeyWarningRow: NSGridRow?
     private var sshRows: [NSGridRow] = []
@@ -149,6 +152,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         nameField.font = .systemFont(ofSize: 13, weight: .regular)
         let textFields = [
             uriField, userField, sshHostField, sshUserField, sshMongoHostField, sshPortField,
+            connectTimeoutField, serverSelectionTimeoutField, socketTimeoutField,
         ]
         for field in textFields {
             field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -178,6 +182,11 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
 
         let separator = NSBox()
         separator.boxType = .separator
+        let advancedSeparator = NSBox()
+        advancedSeparator.boxType = .separator
+        let advancedTitle = NSTextField(labelWithString: "Avancé")
+        advancedTitle.font = .systemFont(ofSize: 11, weight: .semibold)
+        advancedTitle.textColor = .secondaryLabelColor
         let grid = NSGridView(views: [
             [label("Nom"), nameField],
             [label("Dossier"), folderPopup],
@@ -195,6 +204,11 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             [label("Clé SSH"), sshKeyRow],
             [NSGridCell.emptyContentView, sshFolderButton],
             [NSGridCell.emptyContentView, sshKeyWarning],
+            [advancedSeparator, NSGridCell.emptyContentView],
+            [NSGridCell.emptyContentView, advancedTitle],
+            [label("Connexion (s)"), connectTimeoutField],
+            [label("Sélection serveur (s)"), serverSelectionTimeoutField],
+            [label("Socket (s)"), socketTimeoutField],
         ])
         grid.translatesAutoresizingMaskIntoConstraints = false
         grid.rowSpacing = 10
@@ -221,6 +235,13 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshFolderRow = grid.row(at: 14)
         sshKeyWarningRow = grid.row(at: 15)
         sshKeyWarningRow?.isHidden = true
+        grid.row(at: 16).mergeCells(in: NSRange(location: 0, length: 2))
+        grid.row(at: 16).topPadding = 6
+        grid.row(at: 16).bottomPadding = 2
+        grid.cell(for: advancedTitle)?.xPlacement = .leading
+        for field in [connectTimeoutField, serverSelectionTimeoutField, socketTimeoutField] {
+            field.placeholderString = "défaut"
+        }
 
         let folderButton = button("Nouveau dossier", #selector(newFolder(_:)))
         let newButton = button("Nouveau", #selector(newFavorite(_:)))
@@ -331,6 +352,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshPortField.stringValue = favorite.ssh.map { String($0.mongoPort) } ?? "27017"
         showIdentity(file: favorite.ssh?.identityFile, bookmark: favorite.ssh?.identityBookmark)
         sshKeyWarningRow?.isHidden = !AppEngine.hasRSAKey(favorite.ssh)
+        connectTimeoutField.stringValue = favorite.connectTimeout.map { formatTimeout($0) } ?? ""
+        serverSelectionTimeoutField.stringValue = favorite.serverSelectionTimeout.map { formatTimeout($0) } ?? ""
+        socketTimeoutField.stringValue = favorite.socketTimeout.map { formatTimeout($0) } ?? ""
         setDetailsEnabled(true)
     }
 
@@ -369,7 +393,10 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             folderId: folder?.isEmpty == false ? folder : nil,
             color: color?.isEmpty == false ? color : nil,
             ssh: ssh,
-            hasPassword: previous?.hasPassword ?? false
+            hasPassword: previous?.hasPassword ?? false,
+            connectTimeout: try optionalTimeout(connectTimeoutField, label: "Connexion"),
+            serverSelectionTimeout: try optionalTimeout(serverSelectionTimeoutField, label: "Sélection serveur"),
+            socketTimeout: try optionalTimeout(socketTimeoutField, label: "Socket")
         )
     }
 
@@ -452,6 +479,22 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             control.isEnabled = sshOn
         }
         sshKeyClearButton.isEnabled = sshOn && identityFile != nil
+        for field in [connectTimeoutField, serverSelectionTimeoutField, socketTimeoutField] {
+            field.isEnabled = enabled
+        }
+    }
+
+    private func optionalTimeout(_ field: NSTextField, label: String) throws -> Double? {
+        let text = trimmed(field)
+        if text.isEmpty { return nil }
+        guard let value = Double(text), value.isFinite, value > 0 else {
+            throw SheetError(message: "\(label) : nombre strictement positif requis.")
+        }
+        return value
+    }
+
+    private func formatTimeout(_ value: Double) -> String {
+        value.rounded(.towardZero) == value ? String(Int(value)) : String(value)
     }
 
     private func trimmed(_ field: NSTextField) -> String {
@@ -582,6 +625,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshUserField.stringValue = ""
         sshMongoHostField.stringValue = ""
         sshPortField.stringValue = "27017"
+        connectTimeoutField.stringValue = ""
+        serverSelectionTimeoutField.stringValue = ""
+        socketTimeoutField.stringValue = ""
         sshKeyWarningRow?.isHidden = true
         showIdentity(file: nil, bookmark: nil)
         fillPopups(folderId: parent, color: nil)

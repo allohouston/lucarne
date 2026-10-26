@@ -285,8 +285,14 @@ public final class SwiftEngine {
         if settings.authenticationSource == nil {
             settings.authenticationSource = settings.targetDatabase
         }
+        let connectTimeout = try Self.optionalPositiveSeconds(params, key: "connectTimeout")
+        let serverSelectionTimeout = try Self.optionalPositiveSeconds(params, key: "serverSelectionTimeout")
+        let socketTimeout = try Self.optionalPositiveSeconds(params, key: "socketTimeout")
         if settings.queryParameters["connectTimeoutMS"] == nil {
-            settings.connectTimeout = 4
+            settings.connectTimeout = connectTimeout ?? 4
+        }
+        if settings.queryParameters["socketTimeoutMS"] == nil, let socketTimeout {
+            settings.socketTimeout = socketTimeout
         }
         await disconnect(id)
         let readOnly = params["readOnly"] as? Bool == true
@@ -295,9 +301,16 @@ public final class SwiftEngine {
             guard let verifier = hostKeyVerifier else {
                 throw SwiftEngineError.failure("vérification de la clé d’hôte SSH indisponible")
             }
-            session = try await Self.tunneledSession(ssh, settings, readOnly: readOnly, verifier: verifier)
+            session = try await Self.tunneledSession(
+                ssh, settings, readOnly: readOnly, verifier: verifier,
+                serverSelectionTimeout: serverSelectionTimeout
+            )
         } else {
-            let cluster = try await MongoCluster(connectingTo: settings)
+            let cluster = try await Self.mongoCluster(
+                connectingTo: settings,
+                connectTimeout: connectTimeout,
+                serverSelectionTimeout: serverSelectionTimeout
+            )
             session = Session(cluster: cluster, readOnly: readOnly, close: { await cluster.disconnect() })
         }
         let previous = lock.withLock { sessions.updateValue(session, forKey: id) }
@@ -305,12 +318,13 @@ public final class SwiftEngine {
     }
 
     /// One connection to the local port, without replica set discovery (`directConnection`),
-    /// and 20 seconds to reach Mongo (`serverSelectionTimeoutMS`).
+    /// and up to 20 seconds by default to reach Mongo (MongoKitten has no `serverSelectionTimeoutMS`).
     private static func tunneledSession(
         _ request: SSHTunnel.Request,
         _ settings: ConnectionSettings,
         readOnly: Bool,
-        verifier: SSHHostKeyVerifier
+        verifier: SSHHostKeyVerifier,
+        serverSelectionTimeout: TimeInterval? = nil
     ) async throws -> Session {
         let tunnel = try await SSHTunnel.open(request, verifier: verifier)
         let port = tunnel.port
@@ -320,8 +334,9 @@ public final class SwiftEngine {
         ) {
             try await tunnelConnection(port: port)
         }
+        let selectionLimit = serverSelectionTimeout ?? 20
         let timer = Task {
-            try await Task.sleep(nanoseconds: 20_000_000_000)
+            try await Task.sleep(nanoseconds: UInt64(selectionLimit * 1_000_000_000))
             await tunnel.close()
         }
         var failure: Error?
@@ -335,11 +350,56 @@ public final class SwiftEngine {
         if timedOut || failure != nil {
             await tunnel.close()
             if timedOut {
-                throw SwiftEngineError.failure("Mongo ne répond pas par le tunnel SSH après 20 s")
+                let seconds = selectionLimit == selectionLimit.rounded(.towardZero)
+                    ? String(Int(selectionLimit)) : String(selectionLimit)
+                throw SwiftEngineError.failure("Mongo ne répond pas par le tunnel SSH après \(seconds) s")
             }
             throw failure!
         }
         return Session(cluster: pool, readOnly: readOnly, close: { await tunnel.close() })
+    }
+
+    /// MongoKitten stores `connectTimeout` on `ConnectionSettings` but does not pass it to NIO; enforce it here.
+    private static func mongoCluster(
+        connectingTo settings: ConnectionSettings,
+        connectTimeout: TimeInterval?,
+        serverSelectionTimeout: TimeInterval?
+    ) async throws -> MongoCluster {
+        if let serverSelectionTimeout {
+            return try await timedMongoCluster(settings, seconds: serverSelectionTimeout, onTimeout: "Délai de sélection du serveur dépassé.")
+        }
+        if let connectTimeout {
+            return try await timedMongoCluster(settings, seconds: connectTimeout, onTimeout: "Délai de connexion dépassé.")
+        }
+        return try await MongoCluster(connectingTo: settings)
+    }
+
+    private static func timedMongoCluster(
+        _ settings: ConnectionSettings,
+        seconds: TimeInterval,
+        onTimeout: String
+    ) async throws -> MongoCluster {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<MongoCluster, Error>) in
+            let gate = NSLock()
+            var finished = false
+            func finish(_ result: Result<MongoCluster, Error>) {
+                gate.lock()
+                defer { gate.unlock() }
+                guard !finished else { return }
+                finished = true
+                continuation.resume(with: result)
+            }
+            Task.detached {
+                do {
+                    finish(.success(try await MongoCluster(connectingTo: settings)))
+                } catch {
+                    finish(.failure(error))
+                }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+                finish(.failure(SwiftEngineError.failure(onTimeout)))
+            }
+        }
     }
 
     /// `MongoConnection.connect(settings:)` starts an event loop group per call and never shuts it down;
@@ -558,6 +618,24 @@ public final class SwiftEngine {
         // Like JSON `typeof === "number"`: booleans are not numbers.
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
         return number.doubleValue
+    }
+
+    private static func optionalPositiveSeconds(_ params: [String: Any], key: String) throws -> TimeInterval? {
+        guard let value = params[key] else { return nil }
+        let seconds: Double
+        if let number = number(value) {
+            seconds = number
+        } else if let integer = value as? Int {
+            seconds = Double(integer)
+        } else if let double = value as? Double {
+            seconds = double
+        } else {
+            throw SwiftEngineError.failure("\(key) invalide")
+        }
+        guard seconds.isFinite, seconds > 0 else {
+            throw SwiftEngineError.failure("\(key) invalide")
+        }
+        return seconds
     }
 
     private static func clampSkip(_ skip: Double) -> Int {

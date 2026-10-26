@@ -79,6 +79,9 @@ struct Favorite: Codable, Equatable {
     var color: String?
     var ssh: SSHTunnel?
     var hasPassword: Bool = false
+    var connectTimeout: Double?
+    var serverSelectionTimeout: Double?
+    var socketTimeout: Double?
 
     static func prefersReadOnly(uri: String) -> Bool {
         guard let host = URL(string: uri)?.host?.lowercased() else { return true }
@@ -99,6 +102,7 @@ struct ConnectionStoreError: LocalizedError {
 extension Favorite {
     private enum ExtraKeys: String, CodingKey {
         case id, name, uri, user, readOnly, folderId, color, ssh, hasPassword
+        case connectTimeout, serverSelectionTimeout, socketTimeout
     }
 
     init(from decoder: Decoder) throws {
@@ -112,6 +116,9 @@ extension Favorite {
         color = try container.decodeIfPresent(String.self, forKey: .color)
         ssh = try container.decodeIfPresent(SSHTunnel.self, forKey: .ssh)
         hasPassword = try container.decodeIfPresent(Bool.self, forKey: .hasPassword) ?? false
+        connectTimeout = try container.decodeIfPresent(Double.self, forKey: .connectTimeout)
+        serverSelectionTimeout = try container.decodeIfPresent(Double.self, forKey: .serverSelectionTimeout)
+        socketTimeout = try container.decodeIfPresent(Double.self, forKey: .socketTimeout)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -125,6 +132,9 @@ extension Favorite {
         try container.encodeIfPresent(color, forKey: .color)
         try container.encodeIfPresent(ssh, forKey: .ssh)
         try container.encode(hasPassword, forKey: .hasPassword)
+        try container.encodeIfPresent(connectTimeout, forKey: .connectTimeout)
+        try container.encodeIfPresent(serverSelectionTimeout, forKey: .serverSelectionTimeout)
+        try container.encodeIfPresent(socketTimeout, forKey: .socketTimeout)
     }
 }
 

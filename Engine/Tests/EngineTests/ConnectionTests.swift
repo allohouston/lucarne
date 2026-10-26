@@ -273,6 +273,27 @@ final class ConnectionTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 15)
     }
 
+    func testConnectTimeoutOnNonRoutableHost() async throws {
+        let started = Date()
+        let engine = SwiftEngine(journalURL: nil)
+        do {
+            _ = try await call(
+                engine, "connections.connect",
+                [
+                    "connection": "a",
+                    "uri": "mongodb://10.255.255.1:27017",
+                    "connectTimeout": 3,
+                ]
+            )
+            XCTFail("connect should fail")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "Délai de connexion dépassé.")
+        }
+        let elapsed = Date().timeIntervalSince(started)
+        XCTAssertGreaterThanOrEqual(elapsed, 2)
+        XCTAssertLessThan(elapsed, 8)
+    }
+
     // MARK: - Helpers
 
     private func testURI() throws -> String {
