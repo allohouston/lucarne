@@ -12,6 +12,8 @@ public final class SwiftEngine {
     private let lock = NSLock()
     private var sessions: [String: Session] = [:]
     private var reconnections: [String: Task<Session, Error>] = [:]
+    /// The finds and aggregations the app gave a `requestId`, until they finish or are cancelled.
+    private var queries: [String: RunningQuery] = [:]
     private var verifier: SSHHostKeyVerifier?
     private let journalURL: URL?
     private var openedJournal: Journal?
@@ -37,7 +39,7 @@ public final class SwiftEngine {
             "databases.list",
             "collections.list", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
             "documents.replace", "aggregate.run", "indexes.list", "explain.find", "journal.operations",
-            "journal.documents":
+            "journal.documents", "queries.cancel":
             return true
         default:
             return false
@@ -87,14 +89,17 @@ public final class SwiftEngine {
                 }
             }
         case "documents.find":
-            run(completion) {
+            runQuery(params, completion) { running in
                 let id = try Self.required(params, "connection")
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
-                let filter = try Self.optionalDocument(params, "filter")
+                var filter = try Self.optionalDocument(params, "filter")
+                // Marks the operation on the server, for `queries.cancel` to find it in `$currentOp`.
+                if let tag = running.tag { filter["$comment"] = tag }
                 let projection = params["projection"] != nil ? try Self.optionalDocument(params, "projection") : nil
                 let sort = params["sort"] != nil ? try Self.optionalDocument(params, "sort") : nil
                 let documents = try await self.reconnecting(id) { session in
+                    try self.attach(running, to: session)
                     var query = session.cluster[database][collection].find(filter)
                     if let projection {
                         query = query.project(projection)
@@ -191,7 +196,7 @@ public final class SwiftEngine {
                 return ["matchedCount": reply.updatableCount, "modifiedCount": reply.updatedCount]
             }
         case "aggregate.run":
-            run(completion) {
+            runQuery(params, completion) { running in
                 let id = try Self.required(params, "connection")
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
@@ -199,10 +204,11 @@ public final class SwiftEngine {
                 let writes = stages.contains { $0.keys.contains("$out") || $0.keys.contains("$merge") }
                 stages.append(["$limit": Self.maxLimit])
                 func drain(_ session: Session) async throws -> [Document] {
-                    try await AggregateBuilderPipeline(
+                    try self.attach(running, to: session)
+                    return try await AggregateBuilderPipeline(
                         stages: stages.map { DocumentAggregateStage(stage: $0) },
                         collection: session.cluster[database][collection]
-                    ).drain()
+                    ).comment(running.tag).drain()
                 }
                 let documents: [Document]
                 if writes {
@@ -263,6 +269,8 @@ public final class SwiftEngine {
                     "bson": documents.map { $0.makeData().base64EncodedString() },
                 ]
             }
+        case "queries.cancel":
+            cancelQuery(params, completion)
         default:
             completion(.failure(SwiftEngineError.unknownMethod(method)))
         }
@@ -275,12 +283,148 @@ public final class SwiftEngine {
         let close: () async -> Void
         /// What the session was opened with, SSH key and passphrase included, kept to reopen it without asking again.
         let prepared: Prepared?
+        /// A connection of its own, closed by the caller: a busy one does not answer before its operation ends.
+        let extraConnection: () async throws -> MongoConnection
 
-        init(cluster: MongoConnectionPool, readOnly: Bool, close: @escaping () async -> Void, prepared: Prepared? = nil) {
+        init(
+            cluster: MongoConnectionPool,
+            readOnly: Bool,
+            close: @escaping () async -> Void,
+            extraConnection: @escaping () async throws -> MongoConnection,
+            prepared: Prepared? = nil
+        ) {
             self.cluster = cluster
             self.readOnly = readOnly
             self.close = close
+            self.extraConnection = extraConnection
             self.prepared = prepared
+        }
+    }
+
+    /// A find or aggregation the app can cancel. Its `tag` is its `requestId`, sent to the server as a comment.
+    /// Every field is guarded by the engine lock.
+    final class RunningQuery {
+        let tag: String?
+        /// Taken by whoever answers first: the end of the query, or its cancellation.
+        var completion: ((Result<Any, Error>) -> Void)?
+        var task: Task<Void, Never>?
+        var session: Session?
+        var finished = false
+
+        init(tag: String?, completion: @escaping (Result<Any, Error>) -> Void) {
+            self.tag = tag
+            self.completion = completion
+        }
+    }
+
+    /// `run`, for a request that `queries.cancel` can end: the app's `completion` is called once, with the
+    /// result or with the cancellation, whichever comes first.
+    private func runQuery(
+        _ params: [String: Any],
+        _ completion: @escaping (Result<Any, Error>) -> Void,
+        _ work: @escaping (RunningQuery) async throws -> Any
+    ) {
+        let requestId = params["requestId"] as? String
+        let query = RunningQuery(tag: requestId.map { "mongoexplorer:" + $0 }, completion: completion)
+        let task = Task {
+            let result: Result<Any, Error>
+            do {
+                result = .success(try await work(query))
+            } catch {
+                result = .failure(Self.reported(error))
+            }
+            let answer: ((Result<Any, Error>) -> Void)? = lock.withLock {
+                query.finished = true
+                if let requestId, queries[requestId] === query { queries[requestId] = nil }
+                defer { query.completion = nil }
+                return query.completion
+            }
+            answer?(result)
+        }
+        lock.withLock {
+            query.task = task
+            if let requestId, !query.finished { queries[requestId] = query }
+        }
+    }
+
+    /// Records the session a query runs on, to kill it there; a query cancelled before this is not sent.
+    private func attach(_ query: RunningQuery, to session: Session) throws {
+        lock.withLock { query.session = session }
+        try Task.checkCancellation()
+    }
+
+    /// Answers the query at once with a cancellation, then kills its operation on the server. `completion` gets
+    /// `serverKilled`: false when the server refused (not enough privileges, say) and the operation may still run.
+    private func cancelQuery(_ params: [String: Any], _ completion: @escaping (Result<Any, Error>) -> Void) {
+        let requestId: String
+        do {
+            requestId = try Self.required(params, "requestId")
+        } catch {
+            return completion(.failure(Self.reported(error)))
+        }
+        let found: (query: RunningQuery, answer: ((Result<Any, Error>) -> Void)?)? = lock.withLock {
+            guard let query = queries.removeValue(forKey: requestId) else { return nil }
+            defer { query.completion = nil }
+            return (query, query.completion)
+        }
+        guard let (query, answer) = found else {
+            return completion(.success(["cancelled": false]))
+        }
+        query.task?.cancel()
+        answer?(.failure(SwiftEngineError.cancelled))
+        Task {
+            let killed = await self.killOperations(of: query)
+            completion(.success(["cancelled": true, "serverKilled": killed]))
+        }
+    }
+
+    /// Kills the operations tagged by `query` with `killOp`, found in `$currentOp`, through a connection of their own.
+    /// An operation not found yet is looked for again while the query runs: its command may still be on the way.
+    /// Nothing to kill counts as killed.
+    private func killOperations(of query: RunningQuery) async -> Bool {
+        guard let tag = query.tag, let session = lock.withLock({ query.session }) else { return true }
+        let connection: MongoConnection
+        do {
+            connection = try await session.extraConnection()
+        } catch {
+            return false
+        }
+        var killed = true
+        do {
+            for attempt in 0 ..< 5 {
+                let operations = try await Self.operationIds(tagged: tag, on: connection)
+                for operation in operations {
+                    try await connection.execute(["killOp": 1, "op": operation], namespace: .administrativeCommand).assertOK()
+                }
+                if !operations.isEmpty || lock.withLock({ query.finished }) { break }
+                if attempt < 4 { try await Task.sleep(nanoseconds: 100_000_000) }
+            }
+        } catch {
+            killed = false
+        }
+        await connection.close()
+        return killed
+    }
+
+    /// The `opid` of this connection's user's operations whose command (or the one that opened their cursor) carries `tag`.
+    private static func operationIds(tagged tag: String, on connection: MongoConnection) async throws -> [Primitive] {
+        let reply = try await connection.execute(
+            [
+                "aggregate": 1,
+                "pipeline": [["$currentOp": ["allUsers": false] as Document] as Document] as Document,
+                "cursor": ["batchSize": 10_000] as Document,
+            ],
+            namespace: .administrativeCommand
+        )
+        try reply.assertOK()
+        let batch = ((try reply.getDocument())["cursor"] as? Document)?["firstBatch"] as? Document
+        return (batch?.values ?? []).compactMap { value in
+            guard let operation = value as? Document, let opid = operation["opid"] else { return nil }
+            let commands = [operation["command"], operation["originatingCommand"]].compactMap { $0 as? Document }
+            let tagged = commands.contains { command in
+                (command["comment"] as? String) == tag || ((command["filter"] as? Document)?["$comment"] as? String) == tag
+            }
+            return tagged ? opid : nil
         }
     }
 
@@ -300,7 +444,7 @@ public final class SwiftEngine {
     static func reported(_ error: Error) -> SwiftEngineError {
         if let error = error as? SwiftEngineError {
             switch error {
-            case .hostKeyChanged, .connectionLost: return error
+            case .hostKeyChanged, .connectionLost, .cancelled: return error
             case .unknownMethod, .failure: break
             }
         }
@@ -403,7 +547,10 @@ public final class SwiftEngine {
         } else {
             session = try await Self.plainSession(prepared)
         }
-        return Session(cluster: session.cluster, readOnly: session.readOnly, close: session.close, prepared: prepared)
+        return Session(
+            cluster: session.cluster, readOnly: session.readOnly, close: session.close,
+            extraConnection: session.extraConnection, prepared: prepared
+        )
     }
 
     /// Reopens the session of `id`, tunnel then client, with what `connect` got. Callers share the reconnection in
@@ -447,7 +594,7 @@ public final class SwiftEngine {
         let session = try await ready(id)
         do {
             return try await work(session)
-        } catch let error where Self.isConnectionLost(error) {
+        } catch let error where Self.isConnectionLost(error) && !Task.isCancelled {
             return try await work(try await reconnect(id, after: session))
         }
     }
@@ -514,7 +661,10 @@ public final class SwiftEngine {
             }
             throw error
         }
-        return Session(cluster: cluster, readOnly: prepared.readOnly, close: { await cluster.disconnect() })
+        return Session(
+            cluster: cluster, readOnly: prepared.readOnly, close: { await cluster.disconnect() },
+            extraConnection: { try await cluster.next(for: [.notPooled]) }
+        )
     }
 
     private static let unverifiedTLSOptions: Set<String> = [
@@ -596,7 +746,18 @@ public final class SwiftEngine {
             }
             throw failure!
         }
-        return Session(cluster: pool, readOnly: readOnly, close: { await tunnel.close() })
+        return Session(
+            cluster: pool, readOnly: readOnly, close: { await tunnel.close() },
+            extraConnection: {
+                let connection = try await tunnelConnection(port: port)
+                try await connection.authenticate(
+                    clientDetails: nil,
+                    using: settings.authentication,
+                    to: settings.authenticationSource ?? "admin"
+                )
+                return connection
+            }
+        )
     }
 
     /// MongoKitten stores `connectTimeout` on `ConnectionSettings` but does not pass it to NIO; enforce it here.
@@ -949,6 +1110,8 @@ public enum SwiftEngineError: LocalizedError {
     case hostKeyChanged(String)
     /// A write whose connection died after it was sent: the app offers to reconnect, the write is not sent again.
     case connectionLost(String)
+    /// `queries.cancel` ended the request: not a failure to show.
+    case cancelled
 
     public var errorDescription: String? {
         switch self {
@@ -956,6 +1119,8 @@ public enum SwiftEngineError: LocalizedError {
             return "Unknown method: \(method)"
         case .failure(let message), .hostKeyChanged(let message), .connectionLost(let message):
             return message
+        case .cancelled:
+            return "Requête annulée"
         }
     }
 }

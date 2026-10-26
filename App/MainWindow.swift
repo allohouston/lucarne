@@ -12,6 +12,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let connectionButton = NSButton(title: "Connexion…", target: nil, action: nil)
     private let reloadButton = NSButton(title: "Recharger", target: nil, action: nil)
     private let reconnectButton = NSButton(title: "Reconnecter", target: nil, action: nil)
+    private let cancelButton = NSButton(title: "Annuler", target: nil, action: nil)
+    /// The find or aggregation the cancel button and Escape cancel; nil when none runs or it was left behind.
+    private var runningRequestId: String?
+    private lazy var statusBeforeCancel = status.trailingAnchor.constraint(
+        lessThanOrEqualTo: cancelButton.leadingAnchor, constant: -8
+    )
     /// The connection the reconnect button reopens, shown after a write whose outcome is unknown.
     private var reconnectId: String?
     private lazy var statusBeforeReconnect = status.trailingAnchor.constraint(
@@ -26,7 +32,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var sessions: [Favorite] = []
     private var activeId: String?
     private var selection: (database: String, collection: String)?
-    private var findToken = 0
+    /// Each new query, and each change of connection or tab, drops the answer of the one before.
+    private var findToken = 0 {
+        didSet { hideCancel() }
+    }
     private var databasesByConnection: [String: [String]] = [:]
     private var suppressChrome = false
     private let filterField = queryField("Filtre")
@@ -125,6 +134,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         reconnectButton.toolTip = "Rouvrir la connexion sans renvoyer l’écriture"
         reconnectButton.isHidden = true
         reconnectButton.translatesAutoresizingMaskIntoConstraints = false
+
+        cancelButton.target = self
+        cancelButton.action = #selector(cancelRunningQuery(_:))
+        cancelButton.bezelStyle = .rounded
+        cancelButton.font = .systemFont(ofSize: 12, weight: .regular)
+        cancelButton.toolTip = "Annuler la requête en cours (Échap)"
+        cancelButton.isHidden = true
+        cancelButton.translatesAutoresizingMaskIntoConstraints = false
 
         status.font = .systemFont(ofSize: 12, weight: .regular)
         status.textColor = .secondaryLabelColor
@@ -289,6 +306,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         content.addSubview(countButton)
         content.addSubview(reloadButton)
         content.addSubview(reconnectButton)
+        content.addSubview(cancelButton)
         window.contentView = content
 
         NSLayoutConstraint.activate([
@@ -314,6 +332,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             reloadButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
             reconnectButton.trailingAnchor.constraint(equalTo: countButton.leadingAnchor, constant: -8),
             reconnectButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
+            cancelButton.trailingAnchor.constraint(equalTo: countButton.leadingAnchor, constant: -8),
+            cancelButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
             status.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -8),
         ])
 
@@ -960,6 +980,16 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         guard let rpc, let id = activeId else { return }
         findToken += 1
         let token = findToken
+        let requestId = UUID().uuidString
+        runningRequestId = requestId
+        var params = params
+        params["requestId"] = requestId
+        // A query that lasts offers its cancellation.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.findToken == token else { return }
+            self.cancelButton.isHidden = false
+            self.statusBeforeCancel.isActive = true
+        }
         selection = (database, collection)
         reloadButton.isEnabled = true
         reloadHistory()
@@ -968,6 +998,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         rpc.request(method: method, params: params) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.findToken == token, self.activeId == id else { return }
+                self.hideCancel()
                 switch result {
                 case .success(let value):
                     let documents = documentList(value)
@@ -981,10 +1012,44 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                         elapsed: Date().timeIntervalSince(started)
                     )
                 case .failure(let error):
-                    self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
+                    let cancelled: Bool
+                    if case .cancelled? = error as? SwiftEngineError { cancelled = true } else { cancelled = false }
+                    self.showStatus(error.localizedDescription, ok: cancelled, elapsed: Date().timeIntervalSince(started))
                     self.offerReconnect(after: error, on: id)
                 }
             }
+        }
+    }
+
+    private func hideCancel() {
+        runningRequestId = nil
+        cancelButton.isHidden = true
+        statusBeforeCancel.isActive = false
+    }
+
+    /// Ends the running find or aggregation, here at once and on the server.
+    @objc func cancelRunningQuery(_ sender: Any?) {
+        guard let rpc, let requestId = runningRequestId else { return }
+        let token = findToken
+        hideCancel()
+        rpc.request(method: "queries.cancel", params: ["requestId": requestId]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.findToken == token else { return }
+                if case .success(let value) = result, (value as? [String: Any])?["serverKilled"] as? Bool == false {
+                    self.showStatus("Requête annulée · arrêt côté serveur impossible", ok: false)
+                } else if case .failure(let error) = result {
+                    self.showStatus(error.localizedDescription, ok: false)
+                }
+            }
+        }
+    }
+
+    /// Escape cancels the running query.
+    override func cancelOperation(_ sender: Any?) {
+        if runningRequestId == nil {
+            super.cancelOperation(sender)
+        } else {
+            cancelRunningQuery(sender)
         }
     }
 
