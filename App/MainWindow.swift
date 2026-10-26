@@ -1436,6 +1436,9 @@ private struct StoredTab: Codable {
 
 extension MainWindowController: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(insertDocument(_:)) {
+            return selection != nil && sessions.first(where: { $0.id == activeId })?.readOnly == false
+        }
         if item.action == #selector(showTableView(_:)) || item.action == #selector(showTreeView(_:)) {
             let tree = tabs.indices.contains(tabIndex) && tabs[tabIndex].tree
             item.state = (item.action == #selector(showTreeView(_:))) == tree ? .on : .off

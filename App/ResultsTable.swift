@@ -28,7 +28,7 @@ private struct Crumb {
     var component: String
 }
 
-final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
+final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate, NSMenuItemValidation {
     var onOpenValue: ((Any, String, Any?) -> Void)?
     var onSelection: ((Int) -> Void)?
     var onCommit: ((DocumentUpdate) -> Void)?
@@ -242,21 +242,51 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     func copySelectedRow() -> Bool {
-        let payload: Any
+        let selected: Any
         if showsTree {
             guard let root = selectedTreeRoot() else { return false }
-            payload = documents[root]
+            selected = documents[root]
         } else {
             let row = table.selectedRow
             guard lines.indices.contains(row) else { return false }
-            let line = lines[row]
-            payload = trail.isEmpty ? documents[line.root] : (line.wrapped ? line.fields["valeur"] ?? NSNull() : line.fields)
+            selected = payload(of: lines[row])
         }
-        let text = prettyJSON(payload)
+        let text = prettyJSON(selected)
         guard !text.isEmpty else { return false }
+        writeToPasteboard(text)
+        return true
+    }
+
+    private func payload(of line: Line) -> Any {
+        trail.isEmpty ? documents[line.root] : (line.wrapped ? line.fields["valeur"] ?? NSNull() : line.fields)
+    }
+
+    private func writeToPasteboard(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        return true
+    }
+
+    private func selectedPayloads() -> [Any] {
+        if showsTree { return treeSource.selectedRoots(in: outline).sorted().map { documents[$0] } }
+        return table.selectedRowIndexes.filter { lines.indices.contains($0) }.map { payload(of: lines[$0]) }
+    }
+
+    private func selectedFieldValue() -> Any? {
+        if showsTree { return (outline.item(atRow: outline.selectedRow) as? TreeNode)?.value }
+        let row = table.selectedRow
+        guard lines.indices.contains(row), let index = modelColumn(table.pressedColumn) else { return nil }
+        return value(lines[row], columns[index])
+    }
+
+    @objc func copy(_ sender: Any?) {
+        let payloads = selectedPayloads()
+        guard !payloads.isEmpty else { return }
+        writeToPasteboard(prettyJSON(payloads.count == 1 ? payloads[0] : payloads))
+    }
+
+    @objc func copyValue(_ sender: Any?) {
+        guard let text = selectedFieldValue().flatMap(copyText) else { return }
+        writeToPasteboard(text)
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
@@ -433,6 +463,12 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         }
     }
 
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(copy(_:)) { return selectionCount > 0 }
+        if item.action == #selector(copyValue(_:)) { return selectedFieldValue() != nil }
+        return true
+    }
+
     @objc private func expandClicked(_ sender: NSMenuItem) {
         guard columns.indices.contains(sender.tag) else { return }
         expanded[trail.count].insert(columns[sender.tag].path)
@@ -508,6 +544,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         lines = makeLines()
         columns = makeColumns()
         edits = [:]
+        table.pressedColumn = -1
         table.tableColumns.forEach { table.removeTableColumn($0) }
         for (index, column) in columns.enumerated() {
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(String(index)))
@@ -646,6 +683,16 @@ private func isSubdocument(_ value: Any?) -> Bool {
 
 private func isContainer(_ value: Any?) -> Bool {
     isSubdocument(value) || value is [Any]
+}
+
+private func copyText(_ value: Any) -> String? {
+    if let object = value as? [String: Any], object.count == 1 {
+        if let oid = object["$oid"] as? String { return oid }
+        for key in ["$numberLong", "$numberDecimal", "$numberInt", "$numberDouble"] {
+            if let number = object[key] as? String { return number }
+        }
+    }
+    return dateText(value) ?? prettyJSON(value)
 }
 
 private func resolve(_ value: Any?, _ components: [String]) -> Any? {

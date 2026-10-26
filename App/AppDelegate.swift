@@ -51,12 +51,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let documentItem = NSMenuItem(title: "Document", action: nil, keyEquivalent: "")
         main.addItem(documentItem)
         let documentMenu = NSMenu(title: "Document")
-        documentMenu.addItem(withTitle: "Insérer", action: #selector(MainWindowController.insertDocument(_:)), keyEquivalent: "")
+        documentMenu.addItem(withTitle: "Insérer", action: #selector(MainWindowController.insertDocument(_:)), keyEquivalent: "d")
         documentMenu.addItem(withTitle: "Document JSON", action: #selector(MainWindowController.editDocument(_:)), keyEquivalent: "j")
         documentMenu.addItem(withTitle: "Enregistrer la ligne", action: #selector(MainWindowController.saveRow(_:)), keyEquivalent: "s")
         documentMenu.addItem(withTitle: "Supprimer", action: #selector(MainWindowController.deleteRow(_:)), keyEquivalent: "")
-        let copy = documentMenu.addItem(withTitle: "Copier la ligne", action: #selector(MainWindowController.copyRow(_:)), keyEquivalent: "c")
-        copy.keyEquivalentModifierMask = [.command, .shift]
+        documentMenu.addItem(withTitle: "Copier la ligne", action: #selector(MainWindowController.copyRow(_:)), keyEquivalent: "")
+        documentMenu.addItem(withTitle: "Copier", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        let copyValue = documentMenu.addItem(withTitle: "Copier la valeur", action: #selector(ResultsTable.copyValue(_:)), keyEquivalent: "c")
+        copyValue.keyEquivalentModifierMask = [.command, .shift]
         documentMenu.addItem(.separator())
         documentMenu.addItem(withTitle: "Vue table", action: #selector(MainWindowController.showTableView(_:)), keyEquivalent: "1")
         documentMenu.addItem(withTitle: "Vue arbre", action: #selector(MainWindowController.showTreeView(_:)), keyEquivalent: "2")
