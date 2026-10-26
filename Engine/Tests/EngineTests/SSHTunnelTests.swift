@@ -112,11 +112,20 @@ final class SSHTunnelTests: XCTestCase {
     private static let fingerprintB = "SHA256:47boDle1+TYLeX7x+YrzRDRh0+j2cKOXu2WfbQORUvo"
 
     func testFingerprintMatchesSSHKeygen() throws {
-        XCTAssertEqual(SSHHostKeyVerifier.fingerprint(of: try NIOSSHPublicKey(openSSHPublicKey: Self.keyA)), Self.fingerprintA)
-        XCTAssertEqual(SSHHostKeyVerifier.fingerprint(of: try NIOSSHPublicKey(openSSHPublicKey: Self.keyB)), Self.fingerprintB)
+        XCTAssertEqual(try SSHHostKeyVerifier.fingerprint(of: NIOSSHPublicKey(openSSHPublicKey: Self.keyA)), Self.fingerprintA)
+        XCTAssertEqual(try SSHHostKeyVerifier.fingerprint(of: NIOSSHPublicKey(openSSHPublicKey: Self.keyB)), Self.fingerprintB)
         XCTAssertEqual(
             SSHHostKeyVerifier.fingerprint(blob: Data()), "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"
         )
+    }
+
+    func testFingerprintOfUnreadableKeyIsAnError() throws {
+        XCTAssertEqual(try SSHHostKeyVerifier.fingerprint(openSSHPublicKey: Self.keyA), Self.fingerprintA)
+        for line in ["", "ssh-ed25519", "ssh-ed25519 !!!", "ssh-ed25519 ="] {
+            XCTAssertThrowsError(try SSHHostKeyVerifier.fingerprint(openSSHPublicKey: line), line) {
+                XCTAssertEqual($0.localizedDescription, "clé d’hôte SSH illisible")
+            }
+        }
     }
 
     func testHostKeyDecision() {
@@ -134,13 +143,16 @@ final class SSHTunnelTests: XCTestCase {
     }
 
     /// Runs `SSHTunnel.verified` with a handshake that only presents `key`, and no server.
+    /// `whileOpening` and `whileAsking` let another connection change the store meanwhile.
     private func connect(
-        key: String, store: MemoryHostKeys, accept: Bool, host: String = "h", port: Int = 22
+        key: String, store: MemoryHostKeys, accept: Bool, host: String = "h", port: Int = 22,
+        whileOpening: @escaping @Sendable () -> Void = {}, whileAsking: @escaping @Sendable () -> Void = {}
     ) async throws -> (opened: Int, asked: [String]) {
         let presented = try NIOSSHPublicKey(openSSHPublicKey: key)
         let asked = Asked()
         let verifier = SSHHostKeyVerifier(store: store) { host, port, fingerprint in
             asked.add("\(host):\(port) \(fingerprint)")
+            whileAsking()
             return accept
         }
         let loop = EmbeddedEventLoop()
@@ -148,6 +160,7 @@ final class SSHTunnelTests: XCTestCase {
         let target = SSHConfig.Host(hostname: host, port: port, user: nil, identityFiles: [], proxyJump: nil)
         try await SSHTunnel.verified(target, verifier) { validator -> Void in
             opened.add("")
+            whileOpening()
             let promise = loop.makePromise(of: Void.self)
             validator.validateHostKey(hostKey: presented, validationCompletePromise: promise)
             try await promise.futureResult.get()
@@ -200,12 +213,64 @@ final class SSHTunnelTests: XCTestCase {
             }
             XCTFail("should be refused")
         } catch {
-            let message = error.localizedDescription
-            XCTAssertTrue(message.contains(Self.fingerprintA) && message.contains(Self.fingerprintB), message)
-            XCTAssertTrue(message.hasPrefix(SSHHostKeyVerifier.changedTitle), message)
+            assertChanged(error)
         }
         XCTAssertTrue(asked.values.isEmpty)
         XCTAssertEqual(store.entries, ["h:22": Self.fingerprintA])
+    }
+
+    func testSameKeyRecordedMeanwhileConnectsWithoutAsking() async throws {
+        let store = MemoryHostKeys()
+        let result = try await connect(key: Self.keyA, store: store, accept: false, whileOpening: {
+            store.put(Self.fingerprintA, for: "h:22")
+        })
+        XCTAssertEqual(result.asked, [])
+        XCTAssertEqual(result.opened, 2)
+    }
+
+    func testOtherKeyRecordedBeforeAskingIsRefused() async throws {
+        let store = MemoryHostKeys()
+        do {
+            _ = try await connect(key: Self.keyB, store: store, accept: true, whileOpening: {
+                store.put(Self.fingerprintA, for: "h:22")
+            })
+            XCTFail("should be refused")
+        } catch {
+            assertChanged(error)
+        }
+        XCTAssertEqual(store.entries, ["h:22": Self.fingerprintA])
+    }
+
+    func testOtherKeyRecordedWhileAskingIsNotReplaced() async throws {
+        let store = MemoryHostKeys()
+        do {
+            let result = try await connect(key: Self.keyB, store: store, accept: true, whileAsking: {
+                store.put(Self.fingerprintA, for: "h:22")
+            })
+            XCTFail("should be refused, opened \(result.opened)")
+        } catch {
+            assertChanged(error)
+        }
+        XCTAssertEqual(store.entries, ["h:22": Self.fingerprintA])
+    }
+
+    func testChangedHostKeyKeepsItsCaseThroughTheEngine() {
+        let changed = SSHHostKeyVerifier.changed(id: "h:22", old: "OLD", new: "NEW")
+        guard case .hostKeyChanged(let message) = SwiftEngine.reported(changed) else {
+            return XCTFail("hostKeyChanged expected")
+        }
+        XCTAssertEqual(message, changed.localizedDescription)
+        guard case .failure("x") = SwiftEngine.reported(SwiftEngineError.failure("x")) else {
+            return XCTFail("failure expected")
+        }
+    }
+
+    private func assertChanged(_ error: Error, file: StaticString = #filePath, line: UInt = #line) {
+        guard case .hostKeyChanged(let message)? = error as? SwiftEngineError else {
+            return XCTFail("hostKeyChanged expected, got \(error)", file: file, line: line)
+        }
+        XCTAssertTrue(message.contains(Self.fingerprintA) && message.contains(Self.fingerprintB), message, file: file, line: line)
+        XCTAssertTrue(message.hasPrefix(SSHHostKeyVerifier.changedTitle), message, file: file, line: line)
     }
 
     func testUnreadableKnownHostsIsAnError() async throws {
@@ -296,6 +361,56 @@ final class SSHTunnelTests: XCTestCase {
         }
     }
 
+    /// Host key on first use through Citadel: asked once without waiting for its 10 s handshake limit, then
+    /// trusted, and refused when the store holds another key. With SSH_TEST_JUMP (a ProxyJump value such as
+    /// `user@bastion`), the target is reached through that jump host.
+    func testHostKeyLive() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let host = environment["SSH_TEST_HOST"] else { throw XCTSkip("SSH_TEST_HOST not set") }
+        guard let user = environment["SSH_TEST_USER"], let keyPath = environment["SSH_TEST_KEY"] else {
+            return XCTFail("SSH_TEST_USER and SSH_TEST_KEY are required with SSH_TEST_HOST")
+        }
+        let key = try Data(contentsOf: URL(fileURLWithPath: (keyPath as NSString).expandingTildeInPath))
+        var request = SSHTunnel.Request(
+            host: host, user: user, mongoHost: "127.0.0.1", mongoPort: 27017, password: nil,
+            passphrase: environment["SSH_TEST_PASSPHRASE"], config: "", privateKey: key, jumpPrivateKey: nil
+        )
+        if let jump = environment["SSH_TEST_JUMP"] {
+            request.host = "target"
+            request.config = "Host target\n  HostName \(host)\n  ProxyJump \(jump)\n"
+            request.jumpPrivateKey = key
+        }
+        let id = SSHHostKeyVerifier.identifier(host: host, port: 22)
+        let store = MemoryHostKeys()
+        let asked = Asked()
+        let verifier = SSHHostKeyVerifier(store: store) { host, port, fingerprint in
+            asked.add("\(host):\(port) \(fingerprint)")
+            return true
+        }
+
+        let start = Date()
+        try await SSHTunnel.open(request, verifier: verifier).close()
+        XCTAssertLessThan(Date().timeIntervalSince(start), 10)
+        XCTAssertNotNil(store.entries[id])
+        XCTAssertEqual(asked.values.count, store.entries.count)
+        try await SSHTunnel.open(request, verifier: verifier).close()
+        XCTAssertEqual(asked.values.count, store.entries.count)
+
+        let wrong = MemoryHostKeys(store.entries.merging([id: Self.fingerprintA]) { $1 })
+        let askedAgain = Asked()
+        do {
+            try await SSHTunnel.open(request, verifier: SSHHostKeyVerifier(store: wrong) { _, _, _ in
+                askedAgain.add("asked")
+                return true
+            }).close()
+            XCTFail("should be refused")
+        } catch {
+            guard case .hostKeyChanged? = error as? SwiftEngineError else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(askedAgain.values, [])
+        XCTAssertEqual(wrong.entries[id], Self.fingerprintA)
+    }
+
     // MARK: - Helpers
 
     private final class Asked: @unchecked Sendable {
@@ -318,7 +433,15 @@ final class SSHTunnelTests: XCTestCase {
             return lock.withLock { map[id] }
         }
 
-        func save(_ fingerprint: String, for id: String) throws {
+        func save(_ fingerprint: String, for id: String) throws -> String {
+            lock.withLock {
+                if let existing = map[id] { return existing }
+                map[id] = fingerprint
+                return fingerprint
+            }
+        }
+
+        func put(_ fingerprint: String, for id: String) {
             lock.withLock { map[id] = fingerprint }
         }
     }

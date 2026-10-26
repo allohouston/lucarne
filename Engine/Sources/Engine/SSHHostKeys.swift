@@ -9,7 +9,8 @@ import NIOSSH
 public protocol SSHHostKeyStore: AnyObject, Sendable {
     /// The accepted fingerprint for `host:port`, if any.
     func fingerprint(for id: String) throws -> String?
-    func save(_ fingerprint: String, for id: String) throws
+    /// Records `fingerprint` unless `id` already has one, which is never replaced, and returns the one now stored.
+    func save(_ fingerprint: String, for id: String) throws -> String
 }
 
 public enum SSHHostKeyDecision: Equatable {
@@ -50,10 +51,21 @@ public struct SSHHostKeyVerifier: Sendable {
             + "(dossier Application Support/MongoExplorer), puis reconnecte-toi."
     }
 
+    static func changed(id: String, old: String, new: String) -> SwiftEngineError {
+        .hostKeyChanged(changedMessage(id: id, old: old, new: new))
+    }
+
     /// OpenSSH format: `SHA256:` and the base64 of the SHA-256 of the key blob, without padding.
-    static func fingerprint(of key: NIOSSHPublicKey) -> String {
-        let line = String(openSSHPublicKey: key)
-        let blob = line.split(separator: " ").dropFirst().first.flatMap { Data(base64Encoded: String($0)) } ?? Data()
+    static func fingerprint(of key: NIOSSHPublicKey) throws -> String {
+        try fingerprint(openSSHPublicKey: String(openSSHPublicKey: key))
+    }
+
+    /// A line without a key blob is an error: every such key would otherwise share one fingerprint.
+    static func fingerprint(openSSHPublicKey line: String) throws -> String {
+        let fields = line.split(separator: " ")
+        guard fields.count >= 2, let blob = Data(base64Encoded: String(fields[1])), !blob.isEmpty else {
+            throw SwiftEngineError.failure("clé d’hôte SSH illisible")
+        }
         return fingerprint(blob: blob)
     }
 
@@ -86,7 +98,15 @@ struct SSHHostKeyDelegate: NIOSSHClientServerAuthenticationDelegate {
     let recorder: SSHHostKeyRecorder
 
     func validateHostKey(hostKey: NIOSSHPublicKey, validationCompletePromise: EventLoopPromise<Void>) {
-        let presented = SSHHostKeyVerifier.fingerprint(of: hostKey)
+        let presented: String
+        do {
+            presented = try SSHHostKeyVerifier.fingerprint(of: hostKey)
+        } catch {
+            let failure = SwiftEngineError.failure("clé d’hôte SSH illisible")
+            recorder.record(failure)
+            validationCompletePromise.fail(failure)
+            return
+        }
         switch SSHHostKeyVerifier.decide(stored: known, presented: presented) {
         case .trust:
             validationCompletePromise.succeed(())
@@ -94,7 +114,7 @@ struct SSHHostKeyDelegate: NIOSSHClientServerAuthenticationDelegate {
             recorder.recordUnknown(presented)
             validationCompletePromise.fail(Unknown())
         case .changed(let old):
-            let failure = SwiftEngineError.failure(SSHHostKeyVerifier.changedMessage(id: id, old: old, new: presented))
+            let failure = SSHHostKeyVerifier.changed(id: id, old: old, new: presented)
             recorder.record(failure)
             validationCompletePromise.fail(failure)
         }

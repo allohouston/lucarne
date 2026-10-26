@@ -215,9 +215,14 @@ public final class SwiftEngine {
             do {
                 completion(.success(try await work()))
             } catch {
-                completion(.failure(SwiftEngineError.failure(Self.message(for: error))))
+                completion(.failure(Self.reported(error)))
             }
         }
+    }
+
+    static func reported(_ error: Error) -> SwiftEngineError {
+        if let error = error as? SwiftEngineError, case .hostKeyChanged = error { return error }
+        return .failure(message(for: error))
     }
 
     private func connect(_ params: [String: Any]) async throws {
@@ -476,12 +481,14 @@ private struct DocumentAggregateStage: AggregateBuilderStage {
 public enum SwiftEngineError: LocalizedError {
     case unknownMethod(String)
     case failure(String)
+    /// A host key that differs from the accepted one: the app shows the message in full.
+    case hostKeyChanged(String)
 
     public var errorDescription: String? {
         switch self {
         case .unknownMethod(let method):
             return "Unknown method: \(method)"
-        case .failure(let message):
+        case .failure(let message), .hostKeyChanged(let message):
             return message
         }
     }

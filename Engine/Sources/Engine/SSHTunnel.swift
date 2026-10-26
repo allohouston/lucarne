@@ -180,12 +180,17 @@ final class SSHTunnel {
                 let jumpHost = try SSHConfig.resolveJump(request.config, proxyJump)
                 let jumpSettings = try settings(jumpHost, request, key: request.jumpPrivateKey)
                 let targetSettings = try settings(target, request, key: request.privateKey)
-                let jump = try await verified(jumpHost, verifier) { try await connect(jumpSettings.with($0)) }
-                clients.append(jump)
-                let inner = try await verified(target, verifier) { validator in
-                    try await sshMessage { try await jump.jump(to: targetSettings.with(validator)) }
+                // Each attempt has its own jump connection: Citadel leaves the channel of a refused handshake open.
+                let (jump, inner) = try await verified(target, verifier) { validator in
+                    let jump = try await verified(jumpHost, verifier) { try await connect(jumpSettings.with($0)) }
+                    do {
+                        return (jump, try await sshMessage { try await jump.jump(to: targetSettings.with(validator)) })
+                    } catch {
+                        try? await jump.close()
+                        throw error
+                    }
                 }
-                clients.insert(inner, at: 0)
+                clients = [inner, jump]
             } else {
                 let targetSettings = try settings(target, request, key: request.privateKey)
                 clients.append(try await verified(target, verifier) { try await connect(targetSettings.with($0)) })
@@ -234,19 +239,22 @@ final class SSHTunnel {
     }
 
     /// Connects to `host` with a validator that pins its key. An unknown key ends the handshake, the user is
-    /// asked, then the connection is opened again with the accepted key. A changed key is refused.
+    /// asked, then the connection is opened again with the accepted key. A changed key is refused, also when
+    /// another connection recorded a different key for the same host in the meantime.
     static func verified<Connection>(
         _ host: SSHConfig.Host,
         _ verifier: SSHHostKeyVerifier,
         _ open: (SSHHostKeyValidator) async throws -> Connection
     ) async throws -> Connection {
         let id = SSHHostKeyVerifier.identifier(host: host.hostname, port: host.port)
-        var known: String?
-        do {
-            known = try verifier.store.fingerprint(for: id)
-        } catch {
-            throw SwiftEngineError.failure("known_hosts.json illisible : \(error.localizedDescription)")
+        func stored() throws -> String? {
+            do {
+                return try verifier.store.fingerprint(for: id)
+            } catch {
+                throw SwiftEngineError.failure("known_hosts.json illisible : \(error.localizedDescription)")
+            }
         }
+        var known = try stored()
         while true {
             let recorder = SSHHostKeyRecorder()
             do {
@@ -254,14 +262,23 @@ final class SSHTunnel {
             } catch {
                 if let failure = recorder.failure { throw failure }
                 guard known == nil, let presented = recorder.unknown else { throw error }
+                if let current = try stored() {
+                    guard current == presented else {
+                        throw SSHHostKeyVerifier.changed(id: id, old: current, new: presented)
+                    }
+                    known = current
+                    continue
+                }
                 guard await verifier.prompt(host.hostname, host.port, presented) else {
                     throw SwiftEngineError.failure("Connexion annulée : clé d’hôte SSH non acceptée")
                 }
+                let saved: String
                 do {
-                    try verifier.store.save(presented, for: id)
+                    saved = try verifier.store.save(presented, for: id)
                 } catch {
                     throw SwiftEngineError.failure("known_hosts.json non enregistré : \(error.localizedDescription)")
                 }
+                guard saved == presented else { throw SSHHostKeyVerifier.changed(id: id, old: saved, new: presented) }
                 known = presented
             }
         }
