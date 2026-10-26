@@ -11,6 +11,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let closeSessionButton = NSButton(title: "Déconnecter", target: nil, action: nil)
     private let connectionButton = NSButton(title: "Connexion…", target: nil, action: nil)
     private let reloadButton = NSButton(title: "Recharger", target: nil, action: nil)
+    private let reconnectButton = NSButton(title: "Reconnecter", target: nil, action: nil)
+    /// The connection the reconnect button reopens, shown after a write whose outcome is unknown.
+    private var reconnectId: String?
+    private lazy var statusBeforeReconnect = status.trailingAnchor.constraint(
+        lessThanOrEqualTo: reconnectButton.leadingAnchor, constant: -8
+    )
     private let store = ConnectionStore()
     private var connectionSheet: ConnectionSheetController?
     private let sidebar = SidebarView()
@@ -111,6 +117,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         reloadButton.font = .systemFont(ofSize: 12, weight: .regular)
         reloadButton.isEnabled = false
         reloadButton.translatesAutoresizingMaskIntoConstraints = false
+
+        reconnectButton.target = self
+        reconnectButton.action = #selector(reconnectSession(_:))
+        reconnectButton.bezelStyle = .rounded
+        reconnectButton.font = .systemFont(ofSize: 12, weight: .regular)
+        reconnectButton.toolTip = "Rouvrir la connexion sans renvoyer l’écriture"
+        reconnectButton.isHidden = true
+        reconnectButton.translatesAutoresizingMaskIntoConstraints = false
 
         status.font = .systemFont(ofSize: 12, weight: .regular)
         status.textColor = .secondaryLabelColor
@@ -274,6 +288,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         content.addSubview(status)
         content.addSubview(countButton)
         content.addSubview(reloadButton)
+        content.addSubview(reconnectButton)
         window.contentView = content
 
         NSLayoutConstraint.activate([
@@ -297,6 +312,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             countButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
             reloadButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
             reloadButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
+            reconnectButton.trailingAnchor.constraint(equalTo: countButton.leadingAnchor, constant: -8),
+            reconnectButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
             status.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -8),
         ])
 
@@ -357,6 +374,36 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         let timing = elapsed.map { " · \(max(0, Int($0 * 1000))) ms" } ?? ""
         status.stringValue = "\(connectionLabel.stringValue) · \(text)\(timing)"
         status.textColor = ok ? .labelColor : .systemRed
+        showReconnect(nil)
+    }
+
+    /// After a write that lost its connection, offers to reopen `id`; nil hides the offer.
+    private func showReconnect(_ id: String?) {
+        reconnectId = id
+        reconnectButton.isHidden = id == nil
+        statusBeforeReconnect.isActive = id != nil
+    }
+
+    private func offerReconnect(after error: Error, on id: String) {
+        if case .connectionLost? = error as? SwiftEngineError { showReconnect(id) }
+    }
+
+    /// Reopens the session (tunnel then client) without sending the lost write again.
+    @objc func reconnectSession(_ sender: Any?) {
+        guard let rpc, let id = reconnectId else { return }
+        showStatus("reconnexion…", ok: true)
+        rpc.request(method: "connections.reconnect", params: ["connection": id]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.activeId == id else { return }
+                switch result {
+                case .success:
+                    self.showStatus("reconnecté", ok: true)
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, ok: false)
+                    self.showReconnect(id)
+                }
+            }
+        }
     }
 
     @objc func showConnectionSheet(_ sender: Any?) {
@@ -935,6 +982,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     )
                 case .failure(let error):
                     self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
+                    self.offerReconnect(after: error, on: id)
                 }
             }
         }
@@ -1071,6 +1119,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 case .failure(let error):
                     self.results.refresh()
                     self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
+                    self.offerReconnect(after: error, on: id)
                 }
             }
         }

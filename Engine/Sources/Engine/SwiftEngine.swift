@@ -11,6 +11,7 @@ import NIOSSL
 public final class SwiftEngine {
     private let lock = NSLock()
     private var sessions: [String: Session] = [:]
+    private var reconnections: [String: Task<Session, Error>] = [:]
     private var verifier: SSHHostKeyVerifier?
     private let journalURL: URL?
     private var openedJournal: Journal?
@@ -32,7 +33,8 @@ public final class SwiftEngine {
 
     public func handles(_ method: String) -> Bool {
         switch method {
-        case "ping", "connections.connect", "connections.test", "connections.disconnect", "databases.list",
+        case "ping", "connections.connect", "connections.test", "connections.disconnect", "connections.reconnect",
+            "databases.list",
             "collections.list", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
             "documents.replace", "aggregate.run", "indexes.list", "explain.find", "journal.operations",
             "journal.documents":
@@ -64,35 +66,47 @@ public final class SwiftEngine {
                 await self.disconnect(id)
                 return ["ok": true]
             }
+        case "connections.reconnect":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                _ = try await self.reconnect(id, after: try self.session(id))
+                return ["ok": true]
+            }
         case "databases.list":
             run(completion) {
-                let cluster = try self.cluster(try Self.required(params, "connection"))
-                return try await cluster.listDatabases().map(\.name).sorted()
+                try await self.reconnecting(try Self.required(params, "connection")) { session in
+                    try await session.cluster.listDatabases().map(\.name).sorted()
+                }
             }
         case "collections.list":
             run(completion) {
                 let id = try Self.required(params, "connection")
                 let database = try Self.required(params, "database")
-                let cluster = try self.cluster(id)
-                return try await cluster[database].listCollections().map(\.name).sorted()
+                return try await self.reconnecting(id) { session in
+                    try await session.cluster[database].listCollections().map(\.name).sorted()
+                }
             }
         case "documents.find":
             run(completion) {
                 let id = try Self.required(params, "connection")
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
-                let cluster = try self.cluster(id)
-                var query = cluster[database][collection].find(try Self.optionalDocument(params, "filter"))
-                if params["projection"] != nil {
-                    query = query.project(try Self.optionalDocument(params, "projection"))
+                let filter = try Self.optionalDocument(params, "filter")
+                let projection = params["projection"] != nil ? try Self.optionalDocument(params, "projection") : nil
+                let sort = params["sort"] != nil ? try Self.optionalDocument(params, "sort") : nil
+                let documents = try await self.reconnecting(id) { session in
+                    var query = session.cluster[database][collection].find(filter)
+                    if let projection {
+                        query = query.project(projection)
+                    }
+                    if let sort {
+                        query = query.sort(sort)
+                    }
+                    return try await query
+                        .skip(Self.clampSkip(Self.number(params["skip"]) ?? 0))
+                        .limit(Self.clampLimit(Self.number(params["limit"]) ?? Double(Self.pageLimit)))
+                        .drain()
                 }
-                if params["sort"] != nil {
-                    query = query.sort(try Self.optionalDocument(params, "sort"))
-                }
-                let documents = try await query
-                    .skip(Self.clampSkip(Self.number(params["skip"]) ?? 0))
-                    .limit(Self.clampLimit(Self.number(params["limit"]) ?? Double(Self.pageLimit)))
-                    .drain()
                 return ["documents": documents.map(EJSON.object(from:))]
             }
         case "documents.count":
@@ -100,9 +114,8 @@ public final class SwiftEngine {
                 let id = try Self.required(params, "connection")
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
-                let cluster = try self.cluster(id)
                 let filter = try Self.optionalDocument(params, "filter")
-                return ["count": try await cluster[database][collection].count(filter)]
+                return ["count": try await self.reconnecting(id) { try await $0.cluster[database][collection].count(filter) }]
             }
         case "documents.insert":
             run(completion) {
@@ -110,12 +123,11 @@ public final class SwiftEngine {
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
                 var document = try Self.requiredDocument(params, "document")
-                let session = try self.session(id)
-                try self.assertWritable(session)
+                let (session, _) = try await self.beforeWrite(id) { _ in }
                 if document["_id"] == nil {
                     document["_id"] = ObjectId()
                 }
-                let reply = try await session.cluster[database][collection].insert(document)
+                let reply = try await Self.once { try await session.cluster[database][collection].insert(document) }
                 try Self.checkWrite(reply.ok)
                 guard let insertedId = document["_id"] else {
                     throw SwiftEngineError.failure("insertion sans _id")
@@ -128,17 +140,18 @@ public final class SwiftEngine {
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
                 let filter = try Self.idFilter(params)
-                let session = try self.session(id)
-                try self.assertWritable(session)
                 let hasSet = Self.hasObjectKeys(params, "set")
                 let hasUnset = Self.hasObjectKeys(params, "unset")
-                if !hasSet, !hasUnset {
-                    return ["matchedCount": 0, "modifiedCount": 0]
-                }
                 var update = Document()
                 if hasSet { update["$set"] = try Self.optionalDocument(params, "set") }
                 if hasUnset { update["$unset"] = try Self.optionalDocument(params, "unset") }
-                let entry = try await self.journalBefore("update", session, id, database, collection, filter)
+                let (session, entry) = try await self.beforeWrite(id) { session in
+                    hasSet || hasUnset
+                        ? try await self.journalBefore("update", session, id, database, collection, filter) : nil
+                }
+                if !hasSet, !hasUnset {
+                    return ["matchedCount": 0, "modifiedCount": 0]
+                }
                 let reply = try await Self.write(entry, applied: Self.applied) {
                     try await session.cluster[database][collection].updateOne(where: filter, to: update)
                 }
@@ -151,9 +164,9 @@ public final class SwiftEngine {
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
                 let filter = try Self.idFilter(params)
-                let session = try self.session(id)
-                try self.assertWritable(session)
-                let entry = try await self.journalBefore("delete", session, id, database, collection, filter)
+                let (session, entry) = try await self.beforeWrite(id) { session in
+                    try await self.journalBefore("delete", session, id, database, collection, filter)
+                }
                 let reply = try await Self.write(entry, applied: { $0.ok == 1 && ($0.writeErrors ?? []).isEmpty }) {
                     try await session.cluster[database][collection].deleteOne(where: filter)
                 }
@@ -167,10 +180,10 @@ public final class SwiftEngine {
                 let collection = try Self.required(params, "collection")
                 let filter = try Self.idFilter(params)
                 var replacement = try Self.requiredDocument(params, "document")
-                let session = try self.session(id)
-                try self.assertWritable(session)
                 replacement["_id"] = nil
-                let entry = try await self.journalBefore("replace", session, id, database, collection, filter)
+                let (session, entry) = try await self.beforeWrite(id) { session in
+                    try await self.journalBefore("replace", session, id, database, collection, filter)
+                }
                 let reply = try await Self.write(entry, applied: Self.applied) {
                     try await session.cluster[database][collection].updateOne(where: filter, to: replacement)
                 }
@@ -182,15 +195,25 @@ public final class SwiftEngine {
                 let id = try Self.required(params, "connection")
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
-                let cluster = try self.cluster(id)
                 var stages = try Self.pipelineParam(params, "pipeline")
+                let writes = stages.contains { $0.keys.contains("$out") || $0.keys.contains("$merge") }
                 stages.append(["$limit": Self.maxLimit])
-                let mongoCollection = cluster[database][collection]
-                let pipeline = AggregateBuilderPipeline(
-                    stages: stages.map { DocumentAggregateStage(stage: $0) },
-                    collection: mongoCollection
-                )
-                let documents = try await pipeline.drain()
+                func drain(_ session: Session) async throws -> [Document] {
+                    try await AggregateBuilderPipeline(
+                        stages: stages.map { DocumentAggregateStage(stage: $0) },
+                        collection: session.cluster[database][collection]
+                    ).drain()
+                }
+                let documents: [Document]
+                if writes {
+                    let session = try await self.reconnecting(id) { session in
+                        _ = try await session.cluster.next(for: .writable)
+                        return session
+                    }
+                    documents = try await Self.once { try await drain(session) }
+                } else {
+                    documents = try await self.reconnecting(id, drain)
+                }
                 return ["documents": documents.map(EJSON.object(from:))]
             }
         case "indexes.list":
@@ -198,8 +221,7 @@ public final class SwiftEngine {
                 let id = try Self.required(params, "connection")
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
-                let cluster = try self.cluster(id)
-                let indexes = try await cluster[database][collection].listIndexes().drain()
+                let indexes = try await self.reconnecting(id) { try await $0.cluster[database][collection].listIndexes().drain() }
                 return ["indexes": indexes.map(Self.indexObject(from:))]
             }
         case "explain.find":
@@ -207,13 +229,14 @@ public final class SwiftEngine {
                 let id = try Self.required(params, "connection")
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
-                let cluster = try self.cluster(id)
                 let filter = try Self.optionalDocument(params, "filter")
                 let limit = Self.clampLimit(Self.number(params["limit"]) ?? Double(Self.pageLimit))
-                let explanation = try await cluster[database][collection]
-                    .find(filter)
-                    .limit(limit)
-                    .explain(verbosity: .executionStats)
+                let explanation = try await self.reconnecting(id) { session in
+                    try await session.cluster[database][collection]
+                        .find(filter)
+                        .limit(limit)
+                        .explain(verbosity: .executionStats)
+                }
                 return ["explain": EJSON.object(from: explanation)]
             }
         case "journal.operations":
@@ -245,10 +268,20 @@ public final class SwiftEngine {
         }
     }
 
-    struct Session {
+    /// A class: a reconnection replaces the session only when it is still the one that failed.
+    final class Session {
         let cluster: MongoConnectionPool
         let readOnly: Bool
         let close: () async -> Void
+        /// What the session was opened with, SSH key and passphrase included, kept to reopen it without asking again.
+        let prepared: Prepared?
+
+        init(cluster: MongoConnectionPool, readOnly: Bool, close: @escaping () async -> Void, prepared: Prepared? = nil) {
+            self.cluster = cluster
+            self.readOnly = readOnly
+            self.close = close
+            self.prepared = prepared
+        }
     }
 
     func run(
@@ -265,7 +298,12 @@ public final class SwiftEngine {
     }
 
     static func reported(_ error: Error) -> SwiftEngineError {
-        if let error = error as? SwiftEngineError, case .hostKeyChanged = error { return error }
+        if let error = error as? SwiftEngineError {
+            switch error {
+            case .hostKeyChanged, .connectionLost: return error
+            case .unknownMethod, .failure: break
+            }
+        }
         return .failure(message(for: error))
     }
 
@@ -347,6 +385,12 @@ public final class SwiftEngine {
         let id = try Self.required(params, "connection")
         let prepared = try await Self.prepare(params)
         await disconnect(id)
+        let session = try await open(prepared)
+        let previous = lock.withLock { sessions.updateValue(session, forKey: id) }
+        await previous?.close()
+    }
+
+    private func open(_ prepared: Prepared) async throws -> Session {
         let session: Session
         if let ssh = prepared.ssh {
             guard let verifier = hostKeyVerifier else {
@@ -359,8 +403,95 @@ public final class SwiftEngine {
         } else {
             session = try await Self.plainSession(prepared)
         }
-        let previous = lock.withLock { sessions.updateValue(session, forKey: id) }
-        await previous?.close()
+        return Session(cluster: session.cluster, readOnly: session.readOnly, close: session.close, prepared: prepared)
+    }
+
+    /// Reopens the session of `id`, tunnel then client, with what `connect` got. Callers share the reconnection in
+    /// progress; one whose failed session was already replaced gets the new one without reconnecting again.
+    private func reconnect(_ id: String, after failed: Session) async throws -> Session {
+        let task: Task<Session, Error> = try lock.withLock {
+            if let running = reconnections[id] { return running }
+            guard let current = sessions[id] else { throw SwiftEngineError.failure("aucune connexion") }
+            if current !== failed { return Task { current } }
+            let task = Task { try await self.reopen(id, failed) }
+            reconnections[id] = task
+            return task
+        }
+        return try await task.value
+    }
+
+    /// The failed session stays in place until the new one is open: while its tunnel listens, the next request
+    /// fails as a lost connection again and retries, instead of finding the local port closed.
+    private func reopen(_ id: String, _ failed: Session) async throws -> Session {
+        defer { lock.withLock { reconnections[id] = nil } }
+        guard let prepared = failed.prepared else { throw SwiftEngineError.failure("aucune connexion") }
+        let fresh = try await open(prepared)
+        let current: Session? = lock.withLock {
+            guard sessions[id] === failed else { return sessions[id] }
+            sessions[id] = fresh
+            return fresh
+        }
+        guard current === fresh else {
+            // Disconnected or connected again meanwhile.
+            await fresh.close()
+            guard let current else { throw SwiftEngineError.failure("aucune connexion") }
+            return current
+        }
+        await failed.close()
+        return fresh
+    }
+
+    /// Runs `work` on the session of `id`; when the connection turns out lost, reopens it once and runs `work` again.
+    /// Only for what can run twice: a read, or what comes before a write is sent.
+    private func reconnecting<T>(_ id: String, _ work: (Session) async throws -> T) async throws -> T {
+        let session = try await ready(id)
+        do {
+            return try await work(session)
+        } catch let error where Self.isConnectionLost(error) {
+            return try await work(try await reconnect(id, after: session))
+        }
+    }
+
+    /// A writable session with a live connection, then `prepare` (the journal): nothing of the write is sent yet,
+    /// so a lost connection here is reopened and both run again. The write itself goes through `once`.
+    private func beforeWrite<T>(
+        _ id: String,
+        _ prepare: (Session) async throws -> T
+    ) async throws -> (Session, T) {
+        try await reconnecting(id) { session in
+            try self.assertWritable(session)
+            _ = try await session.cluster.next(for: .writable)
+            return (session, try await prepare(session))
+        }
+    }
+
+    /// Sends a write once. Its connection may have died after the server applied it: never send it again,
+    /// say that its outcome is unknown.
+    private static func once<T>(_ write: () async throws -> T) async throws -> T {
+        do {
+            return try await write()
+        } catch let error where isConnectionLost(error) {
+            throw SwiftEngineError.connectionLost(
+                "Connexion perdue pendant l’écriture : elle a peut-être été appliquée. Vérifiez avant de la refaire."
+            )
+        }
+    }
+
+    /// The tunnel or the socket died. Not an authentication refusal, a server error, or a timeout:
+    /// reconnecting would not change those.
+    static func isConnectionLost(_ error: Error) -> Bool {
+        switch error {
+        case is TunnelClosed:
+            return true
+        case let error as MongoError:
+            return error.reason == .connectionClosed || error.reason == .noAvailableHosts
+        case ChannelError.ioOnClosedChannel, ChannelError.alreadyClosed, ChannelError.eof, ChannelError.outputClosed:
+            return true
+        case let error as IOError:
+            return [ECONNRESET, EPIPE, ECONNABORTED, ENOTCONN].contains(error.errnoCode)
+        default:
+            return false
+        }
     }
 
     static func plainSession(_ prepared: Prepared) async throws -> Session {
@@ -521,7 +652,7 @@ public final class SwiftEngine {
             .connect(host: "127.0.0.1", port: port)
             .get()
         channel.closeFuture.whenComplete { _ in
-            Task { await context.cancelQueries(SwiftEngineError.failure("tunnel SSH fermé")) }
+            Task { await context.cancelQueries(TunnelClosed()) }
         }
         return MongoConnection(channel: channel, context: context)
     }
@@ -538,8 +669,12 @@ public final class SwiftEngine {
         return session
     }
 
-    private func cluster(_ id: String) throws -> MongoConnectionPool {
-        try session(id).cluster
+    /// The session of `id`, after the reconnection in progress if there is one.
+    private func ready(_ id: String) async throws -> Session {
+        if let running = lock.withLock({ reconnections[id] }) {
+            return try await running.value
+        }
+        return try session(id)
     }
 
     private func assertWritable(_ session: Session) throws {
@@ -611,8 +746,10 @@ public final class SwiftEngine {
     ) async throws -> Reply {
         let reply: Reply
         do {
-            reply = try await work()
+            reply = try await once(work)
         } catch {
+            // Maybe applied: the operation stays `pending`, neither `applied` nor `failed`.
+            if case SwiftEngineError.connectionLost = error { throw error }
             entry?.settle(applied: false)
             throw error
         }
@@ -810,13 +947,20 @@ public enum SwiftEngineError: LocalizedError {
     case failure(String)
     /// A host key that differs from the accepted one: the app shows the message in full.
     case hostKeyChanged(String)
+    /// A write whose connection died after it was sent: the app offers to reconnect, the write is not sent again.
+    case connectionLost(String)
 
     public var errorDescription: String? {
         switch self {
         case .unknownMethod(let method):
             return "Unknown method: \(method)"
-        case .failure(let message), .hostKeyChanged(let message):
+        case .failure(let message), .hostKeyChanged(let message), .connectionLost(let message):
             return message
         }
     }
+}
+
+/// Pending queries fail with this when the local connection to the tunnel closes.
+struct TunnelClosed: LocalizedError {
+    var errorDescription: String? { "tunnel SSH fermé" }
 }
