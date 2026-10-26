@@ -300,6 +300,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         sidebar.onSelectConnection = { [weak self] id in
             self?.focus(id)
         }
+        sidebar.onOpenConnection = { [weak self] in
+            self?.showConnectionSheet(nil)
+        }
         sidebar.onNeedDatabases = { [weak self] id in
             self?.ensureDatabases(id)
         }
@@ -534,9 +537,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func reloadSidebar() {
         sidebar.show(
-            folders: store.folders,
-            favorites: store.favorites,
-            openIds: Set(sessions.map(\.id)),
+            sessions: sessions.map { session in store.favorites.first { $0.id == session.id } ?? session },
+            activeId: activeId,
             databases: databasesByConnection
         )
         closeSessionButton.isEnabled = activeId != nil

@@ -1,7 +1,6 @@
 import AppKit
 
 enum SideKind {
-    case folder
     case connection
     case database
     case collection
@@ -27,7 +26,6 @@ final class SideNode: NSObject {
 
     var key: String {
         switch kind {
-        case .folder: return "f:\(id)"
         case .connection: return "c:\(id)"
         case .database: return "d:\(connectionId)\u{1e}\(name)"
         case .collection: return "l:\(connectionId)\u{1e}\(database ?? "")\u{1e}\(name)"
@@ -37,16 +35,18 @@ final class SideNode: NSObject {
 
 final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate {
     var onSelectConnection: (String) -> Void = { _ in }
+    var onOpenConnection: () -> Void = {}
     var onNeedDatabases: (String) -> Void = { _ in }
     var onOpenDatabase: (String, String, @escaping ([String]?) -> Void) -> Void = { _, _, done in done([]) }
     var onSelectCollection: (String, String, String) -> Void = { _, _, _ in }
     var onOpenCollection: (String, String, String) -> Void = { _, _, _ in }
 
     private let outline = NSOutlineView()
+    private let emptyState = NSStackView()
     private var roots: [SideNode] = []
     private var expanded: Set<String> = []
     private var selectedKey: String?
-    private var openIds: Set<String> = []
+    private var selectedConnection: String?
     private var seenOpen: Set<String> = []
     private var generation = 0
     private var suppressSelection = false
@@ -71,6 +71,24 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         scroll.drawsBackground = false
         scroll.documentView = outline
         pin(scroll, to: self)
+
+        let emptyLabel = NSTextField(labelWithString: "Aucune connexion ouverte")
+        emptyLabel.font = .systemFont(ofSize: 13, weight: .regular)
+        emptyLabel.textColor = .secondaryLabelColor
+        let emptyButton = NSButton(title: "Ouvrir une connexion…", target: self, action: #selector(openConnectionClicked))
+        emptyButton.bezelStyle = .rounded
+        emptyButton.font = .systemFont(ofSize: 12, weight: .regular)
+        emptyState.setViews([emptyLabel, emptyButton], in: .center)
+        emptyState.orientation = .vertical
+        emptyState.spacing = 10
+        emptyState.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(emptyState)
+        NSLayoutConstraint.activate([
+            emptyState.centerXAnchor.constraint(equalTo: centerXAnchor),
+            emptyState.centerYAnchor.constraint(equalTo: centerYAnchor),
+            emptyState.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 8),
+            emptyState.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
+        ])
     }
 
     @available(*, unavailable)
@@ -78,36 +96,39 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         fatalError("init(coder:) has not been implemented")
     }
 
-    func show(
-        folders: [FavoriteFolder],
-        favorites: [Favorite],
-        openIds: Set<String>,
-        databases: [String: [String]]
-    ) {
+    func show(sessions: [Favorite], activeId: String?, databases: [String: [String]]) {
         if let node = outline.item(atRow: outline.selectedRow) as? SideNode {
             selectedKey = node.key
+            selectedConnection = node.connectionId
         }
         captureExpanded()
+        let openIds = Set(sessions.map(\.id))
         seenOpen.formIntersection(openIds)
         for id in openIds where !seenOpen.contains(id) {
             expanded.insert("c:\(id)")
-            var folder = favorites.first { $0.id == id }?.folderId
-            var guardCount = 0
-            while let folderId = folder, guardCount < 20 {
-                expanded.insert("f:\(folderId)")
-                folder = folders.first { $0.id == folderId }?.parentId
-                guardCount += 1
-            }
             seenOpen.insert(id)
+        }
+        if let selectedConnection, !openIds.contains(selectedConnection) {
+            selectedKey = activeId.map { "c:\($0)" }
         }
         generation += 1
         suppressSelection = true
-        self.openIds = openIds
-        roots = nodes(parent: nil, folders: folders, favorites: favorites, databases: databases)
+        roots = sessions.map { favorite in
+            let node = SideNode(kind: .connection, id: favorite.id, name: favorite.name, connectionId: favorite.id, color: favorite.color)
+            node.children = databases[favorite.id]?.map {
+                SideNode(kind: .database, id: $0, name: $0, connectionId: favorite.id, database: $0)
+            }
+            return node
+        }
+        emptyState.isHidden = !roots.isEmpty
         outline.reloadData()
         restore(roots)
         select(selectedKey)
         suppressSelection = false
+    }
+
+    @objc private func openConnectionClicked() {
+        onOpenConnection()
     }
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
@@ -123,8 +144,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
         guard let node = item as? SideNode else { return false }
         switch node.kind {
-        case .folder: return true
-        case .connection: return openIds.contains(node.id)
+        case .connection: return true
         case .database: return true
         case .collection: return false
         }
@@ -133,7 +153,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
         guard let node = item as? SideNode else { return 24 }
         switch node.kind {
-        case .folder, .connection: return 28
+        case .connection: return 28
         case .database, .collection: return 24
         }
     }
@@ -143,26 +163,18 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         let cell = treeCell(in: outlineView, kind: node.kind)
         cell.label.stringValue = node.name
         switch node.kind {
-        case .folder:
-            cell.label.font = .systemFont(ofSize: 13, weight: .regular)
-            cell.label.textColor = .labelColor
-            cell.icon.image = symbol("folder", pointSize: 13)
-            cell.icon.contentTintColor = .secondaryLabelColor
-            cell.dot.isHidden = true
         case .connection:
             cell.label.font = .systemFont(ofSize: 13, weight: .semibold)
             cell.icon.image = symbol("server.rack", pointSize: 13)
-            let open = openIds.contains(node.id)
             if let tint = favoriteColor(node.color) {
-                cell.label.textColor = open ? tint : tint.withAlphaComponent(0.55)
-                cell.icon.contentTintColor = open ? tint : tint.withAlphaComponent(0.55)
+                cell.label.textColor = tint
+                cell.icon.contentTintColor = tint
                 cell.dot.isHidden = false
-                cell.dot.layer?.backgroundColor = open ? tint.cgColor : NSColor.clear.cgColor
-                cell.dot.layer?.borderColor = tint.cgColor
-                cell.dot.layer?.borderWidth = open ? 0 : 1
+                cell.dot.layer?.backgroundColor = tint.cgColor
+                cell.dot.layer?.borderWidth = 0
             } else {
-                cell.label.textColor = open ? .labelColor : .secondaryLabelColor
-                cell.icon.contentTintColor = open ? .secondaryLabelColor : .tertiaryLabelColor
+                cell.label.textColor = .labelColor
+                cell.icon.contentTintColor = .secondaryLabelColor
                 cell.dot.isHidden = true
             }
         case .database:
@@ -186,11 +198,8 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
 
     private func sideAccessibilityLabel(_ node: SideNode) -> String {
         switch node.kind {
-        case .folder:
-            return "Dossier, \(node.name)"
         case .connection:
-            let state = openIds.contains(node.id) ? "ouverte" : "fermée"
-            return "Connexion \(node.name), \(state)"
+            return "Connexion \(node.name)"
         case .database:
             return "Base de données, \(node.name)"
         case .collection:
@@ -230,7 +239,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         pendingClick?.invalidate()
         guard !suppressSelection, let node = outline.item(atRow: outline.selectedRow) as? SideNode else { return }
         switch node.kind {
-        case .connection where openIds.contains(node.id):
+        case .connection:
             outline.expandItem(node)
             onSelectConnection(node.id)
         case .collection:
@@ -261,34 +270,6 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         } else {
             outline.expandItem(node)
         }
-    }
-
-    private func nodes(
-        parent: String?,
-        folders: [FavoriteFolder],
-        favorites: [Favorite],
-        databases: [String: [String]]
-    ) -> [SideNode] {
-        var rows: [SideNode] = []
-        for folder in folders.filter({ $0.parentId == parent }).sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) {
-            let children = nodes(parent: folder.id, folders: folders, favorites: favorites, databases: databases)
-            let node = SideNode(kind: .folder, id: folder.id, name: folder.name, connectionId: "")
-            node.children = children
-            rows.append(node)
-        }
-        let here = favorites
-            .filter { $0.folderId == parent }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        for favorite in here {
-            let node = SideNode(kind: .connection, id: favorite.id, name: favorite.name, connectionId: favorite.id, color: favorite.color)
-            if let names = databases[favorite.id] {
-                node.children = names.map {
-                    SideNode(kind: .database, id: $0, name: $0, connectionId: favorite.id, database: $0)
-                }
-            }
-            rows.append(node)
-        }
-        return rows
     }
 
     private func captureExpanded() {
