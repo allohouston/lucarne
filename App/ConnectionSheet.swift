@@ -47,9 +47,10 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private let sshPortField = NSTextField(string: "27017")
     private let sshKeyLabel = NSTextField(labelWithString: "")
     private let sshKeyChooseButton = NSButton(title: "Choisir…", target: nil, action: nil)
-    private let sshKeyClearButton = NSButton(title: "Par défaut", target: nil, action: nil)
+    private let sshKeyClearButton = NSButton(title: "Retirer", target: nil, action: nil)
     private let sshKeyWarning = NSTextField(wrappingLabelWithString: SSHPrivateKey.rsaUnsupported)
     private var sshKeyWarningRow: NSGridRow?
+    private var sshRows: [NSGridRow] = []
     private var connectButton: NSButton?
     private var nodes: [String: FavoriteNode] = [:]
     private var editingId: String?
@@ -153,11 +154,15 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         passwordField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         sshKeyLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         sshKeyLabel.lineBreakMode = .byTruncatingMiddle
+        sshKeyLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
         sshKeyLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        sshKeyLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 140).isActive = true
         for keyButton in [sshKeyChooseButton, sshKeyClearButton] {
             keyButton.target = self
             keyButton.bezelStyle = .rounded
             keyButton.font = .systemFont(ofSize: 12, weight: .regular)
+            keyButton.setContentHuggingPriority(.required, for: .horizontal)
+            keyButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
         sshKeyChooseButton.action = #selector(chooseSSHKey(_:))
         sshKeyClearButton.action = #selector(clearSSHKey(_:))
@@ -165,6 +170,8 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshKeyRow.spacing = 8
         showIdentity(file: nil, bookmark: nil)
 
+        let separator = NSBox()
+        separator.boxType = .separator
         let grid = NSGridView(views: [
             [label("Nom"), nameField],
             [label("Dossier"), folderPopup],
@@ -172,20 +179,38 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             [label("URI"), uriField],
             [label("Utilisateur"), userField],
             [label("Mot de passe"), passwordField],
-            [label(""), readOnlyBox],
-            [label(""), sshBox],
+            [NSGridCell.emptyContentView, readOnlyBox],
+            [separator, NSGridCell.emptyContentView],
+            [NSGridCell.emptyContentView, sshBox],
             [label("Hôte SSH"), sshHostField],
             [label("Utilisateur SSH"), sshUserField],
             [label("Hôte Mongo"), sshMongoHostField],
             [label("Port Mongo"), sshPortField],
             [label("Clé SSH"), sshKeyRow],
-            [label(""), sshKeyWarning],
+            [NSGridCell.emptyContentView, sshKeyWarning],
         ])
-        grid.rowSpacing = 8
-        grid.columnSpacing = 8
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        grid.rowSpacing = 10
+        grid.columnSpacing = 12
+        grid.column(at: 0).width = 110
+        grid.column(at: 0).xPlacement = .trailing
         grid.column(at: 1).xPlacement = .fill
+        grid.row(at: 7).mergeCells(in: NSRange(location: 0, length: 2))
+        grid.row(at: 7).topPadding = 6
+        grid.row(at: 7).bottomPadding = 2
+        for control in [folderPopup, colorPopup] {
+            control.widthAnchor.constraint(equalToConstant: 240).isActive = true
+            grid.cell(for: control)?.xPlacement = .leading
+        }
+        sshPortField.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        grid.cell(for: sshPortField)?.xPlacement = .leading
+        grid.cell(for: readOnlyBox)?.xPlacement = .leading
+        grid.cell(for: sshBox)?.xPlacement = .leading
         sshKeyWarning.textColor = .systemOrange
-        sshKeyWarningRow = grid.row(at: grid.numberOfRows - 1)
+        sshKeyWarning.font = .systemFont(ofSize: 11, weight: .regular)
+        sshKeyWarning.preferredMaxLayoutWidth = 420
+        sshRows = (9...13).map { grid.row(at: $0) }
+        sshKeyWarningRow = grid.row(at: 14)
         sshKeyWarningRow?.isHidden = true
 
         let folderButton = button("Nouveau dossier", #selector(newFolder(_:)))
@@ -412,6 +437,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshBox.isEnabled = enabled
         connectButton?.isEnabled = enabled
         let sshOn = enabled && sshBox.state == .on
+        for row in sshRows { row.isHidden = !sshOn }
         for control in [sshHostField, sshUserField, sshMongoHostField, sshPortField, sshKeyChooseButton] {
             control.isEnabled = sshOn
         }
@@ -429,11 +455,12 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     @objc private func sshChanged(_ sender: Any?) {
         guard !folderMode else { return }
         setDetailsEnabled(true)
+        refreshKeyWarning()
     }
 
     @objc private func chooseSSHKey(_ sender: Any?) {
         let panel = NSOpenPanel()
-        panel.directoryURL = URL(fileURLWithPath: ("~/.ssh" as NSString).expandingTildeInPath)
+        panel.directoryURL = URL(fileURLWithPath: Self.realHome).appendingPathComponent(".ssh", isDirectory: true)
         panel.showsHiddenFiles = true
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -445,23 +472,44 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             guard response == .OK, let self, let url = panel.url else { return }
             self.showIdentity(file: url.path, bookmark: SSHIdentityAccess.bookmark(for: url))
             self.refreshKeyWarning()
+            self.saveIdentity()
         }
     }
 
     @objc private func clearSSHKey(_ sender: Any?) {
         showIdentity(file: nil, bookmark: nil)
         refreshKeyWarning()
+        saveIdentity()
+    }
+
+    private func saveIdentity() {
+        guard !folderMode, let id = editingId, store.contains(id), let favorite = try? editedFavorite() else { return }
+        do {
+            try store.upsert(favorite, makeLast: false)
+        } catch {
+            alert(error)
+        }
+    }
+
+    private static let realHome = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
+
+    private func abbreviated(_ path: String) -> String {
+        let home = Self.realHome
+        if path == home { return "~" }
+        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
     private func showIdentity(file: String?, bookmark: Data?) {
         identityFile = file?.isEmpty == false ? file : nil
         identityBookmark = identityFile == nil ? nil : bookmark
         if let identityFile {
-            sshKeyLabel.stringValue = (identityFile as NSString).abbreviatingWithTildeInPath
+            sshKeyLabel.stringValue = abbreviated(identityFile)
             sshKeyLabel.textColor = .labelColor
+            sshKeyLabel.toolTip = identityFile
         } else {
-            sshKeyLabel.stringValue = "Aucune (clés de ~/.ssh/config)"
+            sshKeyLabel.stringValue = "Aucune clé choisie"
             sshKeyLabel.textColor = .secondaryLabelColor
+            sshKeyLabel.toolTip = nil
         }
         sshKeyClearButton.isEnabled = identityFile != nil
     }
@@ -475,7 +523,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             identityFile: identityFile,
             identityBookmark: identityBookmark
         )
-        sshKeyWarningRow?.isHidden = !AppEngine.hasRSAKey(tunnel)
+        sshKeyWarningRow?.isHidden = sshBox.state != .on || !AppEngine.hasRSAKey(tunnel)
     }
 
     @objc private func newFolder(_ sender: Any?) {
@@ -637,6 +685,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private func label(_ title: String) -> NSTextField {
         let field = NSTextField(labelWithString: title)
         field.alignment = .right
+        field.setContentHuggingPriority(.required, for: .horizontal)
         return field
     }
 

@@ -235,7 +235,12 @@ final class ConnectionStore {
             favorite.readOnly = item.readOnly
             favorite.folderId = parent
             favorite.color = item.color
+            let chosenKey = favorite.ssh?.identityBookmark == nil ? nil : favorite.ssh
             favorite.ssh = item.ssh
+            if let chosenKey, favorite.ssh != nil {
+                favorite.ssh?.identityFile = chosenKey.identityFile
+                favorite.ssh?.identityBookmark = chosenKey.identityBookmark
+            }
             try upsert(favorite, makeLast: false)
             if !item.password.isEmpty {
                 try setSecret(favorite.id, kind: .password, value: item.password)
