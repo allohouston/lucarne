@@ -30,6 +30,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let status = NSTextField(labelWithString: "démarrage du moteur…")
     private var rpc: AppEngine?
     private var sessions: [Favorite] = []
+    private var bulkProductionGate: BulkProductionGate?
     private var activeId: String?
     private var selection: (database: String, collection: String)?
     /// Each new query, and each change of connection or tab, drops the answer of the one before.
@@ -757,7 +758,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             window?.title = "MongoExplorer"
             return
         }
-        connectionLabel.stringValue = favorite.readOnly ? "\(favorite.name) · lecture seule" : favorite.name
+        var connectionTitle = favorite.name
+        if favorite.readOnly { connectionTitle += " · lecture seule" }
+        if favorite.production { connectionTitle += " · PROD" }
+        connectionLabel.stringValue = connectionTitle
         let color = favoriteColor(favorite.color)
         connectionLabel.textColor = color ?? .labelColor
         colorBar.layer?.backgroundColor = (color ?? NSColor.clear).cgColor
@@ -1228,10 +1232,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     /// The only place where a bulk write is confirmed, and the only one that sends it.
     private func presentBulk(update: Bool, filter: [String: Any], filterText: String, count: Int, text: String, problem: String?) {
         guard let window, let selection else { return }
+        let database = selection.database
+        let production = sessions.first(where: { $0.id == activeId })?.production == true
         let alert = NSAlert()
         alert.messageText = update ? "Mettre à jour en masse" : "Supprimer en masse"
         var lines = [
-            "\(selection.database).\(selection.collection)",
+            "\(database).\(selection.collection)",
             "Filtre : \(filterText.isEmpty ? "{}" : filterText)",
             "\(countText(count, one: "document correspond", many: "documents correspondent")) au filtre.",
         ]
@@ -1239,21 +1245,26 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             lines.append("Le filtre est vide : l’opération s’applique à toute la collection.")
             alert.alertStyle = .critical
         }
+        if production {
+            lines.append("Production : saisissez le nom exact de la base de données pour confirmer.")
+        }
         alert.informativeText = lines.joined(separator: "\n")
         alert.addButton(withTitle: "\(update ? "Mettre à jour" : "Supprimer") \(countText(count, one: "document", many: "documents"))")
         if !update { alert.buttons[0].hasDestructiveAction = true }
         alert.addButton(withTitle: "Annuler")
 
         var editor: NSTextView?
+        var productionField: NSTextField?
+        let productionBlock: CGFloat = production ? 52 : 0
         if update {
-            let height: CGFloat = problem == nil ? 120 : 146
+            let height: CGFloat = (problem == nil ? 120 : 146) + productionBlock
             let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 440, height: 120))
             view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
             view.isRichText = false
             view.isAutomaticQuoteSubstitutionEnabled = false
             view.isAutomaticDashSubstitutionEnabled = false
             view.string = text
-            let scroll = NSScrollView(frame: NSRect(x: 0, y: height - 120, width: 440, height: 120))
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: productionBlock + (height - productionBlock - 120), width: 440, height: 120))
             scroll.hasVerticalScroller = true
             scroll.borderType = .bezelBorder
             scroll.documentView = view
@@ -1263,15 +1274,29 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 let label = NSTextField(labelWithString: problem)
                 label.textColor = .systemRed
                 label.font = .systemFont(ofSize: 12, weight: .regular)
-                label.frame = NSRect(x: 0, y: 0, width: 440, height: 18)
+                label.frame = NSRect(x: 0, y: productionBlock, width: 440, height: 18)
                 accessory.addSubview(label)
+            }
+            if production {
+                productionField = addProductionConfirmField(to: accessory, database: database, y: 0)
             }
             alert.accessoryView = accessory
             alert.window.initialFirstResponder = view
             editor = view
+        } else if production {
+            let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: productionBlock))
+            productionField = addProductionConfirmField(to: accessory, database: database, y: 0)
+            alert.accessoryView = accessory
+            alert.window.initialFirstResponder = productionField
+        }
+        if production {
+            bulkProductionGate = BulkProductionGate(expected: database, confirmButton: alert.buttons[0])
+            productionField?.delegate = bulkProductionGate
         }
         alert.beginSheetModal(for: window) { [weak self] response in
+            defer { self?.bulkProductionGate = nil }
             guard response == .alertFirstButtonReturn, let self, var params = self.contextParams() else { return }
+            if production, productionField?.stringValue != database { return }
             params["filter"] = filter
             if let editor {
                 let edited = editor.string
@@ -1296,6 +1321,17 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             }
             self.sendBulk(update: update, params)
         }
+    }
+
+    private func addProductionConfirmField(to accessory: NSView, database: String, y: CGFloat) -> NSTextField {
+        let label = NSTextField(labelWithString: "Base de données (\(database)) :")
+        label.font = .systemFont(ofSize: 12, weight: .regular)
+        label.frame = NSRect(x: 0, y: y + 28, width: 440, height: 16)
+        let field = NSTextField(frame: NSRect(x: 0, y: y, width: 440, height: 24))
+        field.placeholderString = database
+        accessory.addSubview(label)
+        accessory.addSubview(field)
+        return field
     }
 
     private func sendBulk(update: Bool, _ params: [String: Any]) {
@@ -1955,4 +1991,21 @@ func documentList(_ value: Any) -> [[String: Any]] {
 
 func countText(_ count: Int, one: String, many: String) -> String {
     "\(count) \(count > 1 ? many : one)"
+}
+
+private final class BulkProductionGate: NSObject, NSTextFieldDelegate {
+    let expected: String
+    private weak var confirmButton: NSButton?
+
+    init(expected: String, confirmButton: NSButton) {
+        self.expected = expected
+        self.confirmButton = confirmButton
+        super.init()
+        confirmButton.isEnabled = false
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        guard let field = obj.object as? NSTextField else { return }
+        confirmButton?.isEnabled = field.stringValue == expected
+    }
 }

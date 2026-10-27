@@ -80,6 +80,7 @@ struct Favorite: Codable, Equatable {
     var uri: String
     var user: String
     var readOnly: Bool
+    var production: Bool = false
     var folderId: String?
     var color: String?
     var ssh: SSHTunnel?
@@ -108,7 +109,7 @@ struct ConnectionStoreError: LocalizedError {
 
 extension Favorite {
     private enum ExtraKeys: String, CodingKey {
-        case id, name, uri, user, readOnly, folderId, color, ssh, hasPassword
+        case id, name, uri, user, readOnly, production, folderId, color, ssh, hasPassword
         case connectTimeout, serverSelectionTimeout, socketTimeout, caFile, caBookmark
     }
 
@@ -119,6 +120,7 @@ extension Favorite {
         uri = try container.decode(String.self, forKey: .uri)
         user = try container.decodeIfPresent(String.self, forKey: .user) ?? ""
         readOnly = try container.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
+        production = try container.decodeIfPresent(Bool.self, forKey: .production) ?? false
         folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
         color = try container.decodeIfPresent(String.self, forKey: .color)
         ssh = try container.decodeIfPresent(SSHTunnel.self, forKey: .ssh)
@@ -137,6 +139,7 @@ extension Favorite {
         try container.encode(uri, forKey: .uri)
         try container.encode(user, forKey: .user)
         try container.encode(readOnly, forKey: .readOnly)
+        try container.encode(production, forKey: .production)
         try container.encodeIfPresent(folderId, forKey: .folderId)
         try container.encodeIfPresent(color, forKey: .color)
         try container.encodeIfPresent(ssh, forKey: .ssh)

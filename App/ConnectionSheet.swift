@@ -152,6 +152,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private let userField = NSTextField()
     private let passwordField = NSSecureTextField()
     private let readOnlyBox = NSButton(checkboxWithTitle: "Lecture seule", target: nil, action: nil)
+    private let productionBox = NSButton(checkboxWithTitle: "Production", target: nil, action: nil)
     private let sshBox = NSButton(checkboxWithTitle: "Tunnel SSH", target: nil, action: nil)
     private let sshHostField = NSTextField()
     private let sshUserField = NSTextField()
@@ -334,7 +335,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             [label("URI"), uriField],
             [label("Utilisateur"), userField],
             [label("Mot de passe"), passwordField],
-            [NSGridCell.emptyContentView, readOnlyBox],
+            [NSGridCell.emptyContentView, favoriteFlagsRow()],
             [separator, NSGridCell.emptyContentView],
             [NSGridCell.emptyContentView, sshBox],
             [label("Hôte SSH"), sshHostField],
@@ -367,6 +368,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshPortField.widthAnchor.constraint(equalToConstant: 90).isActive = true
         grid.cell(for: sshPortField)?.xPlacement = .leading
         grid.cell(for: readOnlyBox)?.xPlacement = .leading
+        grid.cell(for: productionBox)?.xPlacement = .leading
         grid.cell(for: sshBox)?.xPlacement = .leading
         sshKeyWarning.textColor = .systemOrange
         sshKeyWarning.font = .systemFont(ofSize: 11, weight: .regular)
@@ -493,6 +495,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         passwordField.stringValue = ""
         passwordField.placeholderString = favorite.hasPassword ? "enregistré" : ""
         readOnlyBox.state = favorite.readOnly ? .on : .off
+        productionBox.state = favorite.production ? .on : .off
         fillPopups(folderId: favorite.folderId, color: favorite.color)
         sshBox.state = favorite.ssh == nil ? .off : .on
         sshHostField.stringValue = favorite.ssh?.host ?? ""
@@ -542,6 +545,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             uri: uri,
             user: trimmed(userField),
             readOnly: readOnlyBox.state == .on,
+            production: productionBox.state == .on,
             folderId: folder?.isEmpty == false ? folder : nil,
             color: color?.isEmpty == false ? color : nil,
             ssh: ssh,
@@ -580,6 +584,13 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         if !passwordField.stringValue.isEmpty {
             try store.setSecret(id, kind: .password, value: passwordField.stringValue)
         }
+    }
+
+    private func favoriteFlagsRow() -> NSStackView {
+        let row = NSStackView(views: [readOnlyBox, productionBox])
+        row.orientation = .horizontal
+        row.spacing = 16
+        return row
     }
 
     private func fillPopups(folderId: String?, color: String?) {
@@ -634,6 +645,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         userField.isEnabled = enabled
         passwordField.isEnabled = enabled
         readOnlyBox.isEnabled = enabled
+        productionBox.isEnabled = enabled
         sshBox.isEnabled = enabled
         connectButton?.isEnabled = enabled
         testButton?.isEnabled = enabled
@@ -820,6 +832,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         passwordField.stringValue = ""
         passwordField.placeholderString = ""
         readOnlyBox.state = .off
+        productionBox.state = .off
         sshBox.state = .off
         sshHostField.stringValue = ""
         sshUserField.stringValue = ""

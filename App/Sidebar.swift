@@ -13,15 +13,20 @@ final class SideNode: NSObject {
     let connectionId: String
     let database: String?
     var color: String?
+    var production = false
     var children: [SideNode]?
 
-    init(kind: SideKind, id: String, name: String, connectionId: String, database: String? = nil, color: String? = nil) {
+    init(
+        kind: SideKind, id: String, name: String, connectionId: String, database: String? = nil, color: String? = nil,
+        production: Bool = false
+    ) {
         self.kind = kind
         self.id = id
         self.name = name
         self.connectionId = connectionId
         self.database = database
         self.color = color
+        self.production = production
     }
 
     var key: String {
@@ -114,7 +119,10 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         generation += 1
         suppressSelection = true
         roots = sessions.map { favorite in
-            let node = SideNode(kind: .connection, id: favorite.id, name: favorite.name, connectionId: favorite.id, color: favorite.color)
+            let node = SideNode(
+                kind: .connection, id: favorite.id, name: favorite.name, connectionId: favorite.id,
+                color: favorite.color, production: favorite.production
+            )
             node.children = databases[favorite.id]?.map {
                 SideNode(kind: .database, id: $0, name: $0, connectionId: favorite.id, database: $0)
             }
@@ -165,6 +173,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         switch node.kind {
         case .connection:
             cell.label.font = .systemFont(ofSize: 13, weight: .semibold)
+            cell.label.stringValue = node.production ? "\(node.name) · PROD" : node.name
             cell.icon.image = symbol("server.rack", pointSize: 13)
             if let tint = favoriteColor(node.color) {
                 cell.label.textColor = tint
