@@ -64,6 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         documentMenu.addItem(.separator())
         documentMenu.addItem(withTitle: "Vue table", action: #selector(MainWindowController.showTableView(_:)), keyEquivalent: "1")
         documentMenu.addItem(withTitle: "Vue arbre", action: #selector(MainWindowController.showTreeView(_:)), keyEquivalent: "2")
+        documentMenu.addItem(.separator())
+        documentMenu.addItem(withTitle: "Historique des écritures…", action: #selector(MainWindowController.showWriteHistory(_:)), keyEquivalent: "")
         documentItem.submenu = documentMenu
 
         let analysisItem = NSMenuItem(title: "Analyse", action: nil, keyEquivalent: "")

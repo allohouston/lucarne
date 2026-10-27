@@ -39,7 +39,7 @@ public final class SwiftEngine {
             "databases.list",
             "collections.list", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
             "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "explain.find", "journal.operations",
-            "journal.documents", "queries.cancel":
+            "journal.documents", "journal.restore", "queries.cancel":
             return true
         default:
             return false
@@ -307,6 +307,32 @@ public final class SwiftEngine {
                     "documents": documents.map(EJSON.object(from:)),
                     "bson": documents.map { $0.makeData().base64EncodedString() },
                 ]
+            }
+        case "journal.restore":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                guard let number = Self.number(params["operation"]), let operationId = Int64(exactly: number) else {
+                    throw SwiftEngineError.failure("operation manquant")
+                }
+                let journal = try self.requiredJournal()
+                guard let operation = try journal.operations(connection: id, id: operationId).first else {
+                    throw SwiftEngineError.failure("opération introuvable")
+                }
+                let images = try Self.restoredImages(try journal.documents(operation: operationId), params["ids"])
+                let filter: Document = ["_id": ["$in": Self.idArray(images)] as Document]
+                // The images go back as they were, the current state of the same `_id`s is journaled first.
+                let (session, (entry, _)) = try await self.beforeWrite(id) { session in
+                    try await self.journalMany("restore", session, id, operation.database, operation.collection, filter, params)
+                }
+                let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
+                    try await Self.upsertImages(images, session, operation.database, operation.collection)
+                }
+                if let failure = reply.failure {
+                    throw SwiftEngineError.failure(
+                        "restauration interrompue : certains des \(images.count) documents ont peut-être été restaurés : \(failure)"
+                    )
+                }
+                return ["restored": reply.restored, "upserted": reply.upserted]
             }
         case "queries.cancel":
             cancelQuery(params, completion)
@@ -1059,6 +1085,84 @@ public final class SwiftEngine {
 
     private static func applied(_ reply: UpdateReply) -> Bool {
         reply.ok == 1 && (reply.writeErrors ?? []).isEmpty
+    }
+
+    /// The images of an operation to put back: all of them, or those whose `_id` is in `ids`, as `journal.documents`
+    /// shows them (relaxed Extended JSON). Within an operation two `_id`s never differ by their type alone.
+    private static func restoredImages(_ documents: [Document], _ ids: Any?) throws -> [Document] {
+        var images = documents
+        if let ids {
+            guard let list = ids as? [Any] else { throw SwiftEngineError.failure("ids illisible") }
+            let shown = documents.map { (EJSON.object(from: $0)["_id"] ?? NSNull()) as AnyObject }
+            guard list.allSatisfy({ id in shown.contains { (id as AnyObject).isEqual($0) } }) else {
+                throw SwiftEngineError.failure("document absent de l’opération")
+            }
+            images = zip(documents, shown).filter { image, shown in list.contains { ($0 as AnyObject).isEqual(shown) } }
+                .map(\.0)
+        }
+        guard !images.isEmpty, images.allSatisfy({ $0["_id"] != nil }) else {
+            throw SwiftEngineError.failure("aucun document à restaurer")
+        }
+        return images
+    }
+
+    private static func idArray(_ images: [Document]) -> Document {
+        var ids = Document(isArray: true)
+        for image in images {
+            if let id = image["_id"] { ids.append(id) }
+        }
+        return ids
+    }
+
+    /// What `upsertImages` wrote: `restored` documents, `upserted` of them inserted again.
+    private struct RestoreReply {
+        var restored = 0
+        var upserted = 0
+        var failure: String?
+    }
+
+    /// Replaces each document by its `_id` with the image, raw BSON as journaled, inserting it when it is gone.
+    /// In batches, each one sent once, stopping at the first that fails.
+    private static func upsertImages(
+        _ images: [Document],
+        _ session: Session,
+        _ database: String,
+        _ collection: String
+    ) async throws -> RestoreReply {
+        let connection = try await session.cluster.next(for: .writable)
+        var reply = RestoreReply()
+        var requests: [UpdateCommand.UpdateRequest] = []
+        var bytes = 0
+        func send() async throws {
+            let result = try await connection.executeCodable(
+                UpdateCommand(updates: requests, inCollection: collection),
+                decodeAs: UpdateReply.self,
+                namespace: session.cluster[database].commandNamespace,
+                sessionId: connection.implicitSessionId
+            )
+            reply.restored += result.updatableCount
+            reply.upserted += result.upserted?.count ?? 0
+            if result.ok != 1 || !(result.writeErrors ?? []).isEmpty {
+                reply.failure = writeError(result.writeErrors)
+            }
+            requests = []
+            bytes = 0
+        }
+        for image in images {
+            let size = image.makeData().count
+            if !requests.isEmpty, requests.count == 1000 || bytes + size > 8_000_000 {
+                try await send()
+                if reply.failure != nil { return reply }
+            }
+            var query = Document()
+            query["_id"] = image["_id"]
+            var request = UpdateCommand.UpdateRequest(where: query, to: image)
+            request.upsert = true
+            requests.append(request)
+            bytes += size
+        }
+        try await send()
+        return reply
     }
 
     private static func operationObject(from operation: Journal.Operation) -> [String: Any] {

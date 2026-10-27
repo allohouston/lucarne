@@ -111,18 +111,24 @@ public final class Journal {
         }
     }
 
-    /// Newest first. A nil database or collection matches all of them.
-    public func operations(connection: String, database: String? = nil, collection: String? = nil) throws -> [Operation] {
+    /// Newest first. A nil database, collection, or id matches all of them.
+    public func operations(
+        connection: String,
+        database: String? = nil,
+        collection: String? = nil,
+        id: Int64? = nil
+    ) throws -> [Operation] {
         try lock.withLock {
             let statement = try prepare("""
                 SELECT id, connection, database, collection, kind, date, filter,
                     (SELECT COUNT(*) FROM documents WHERE documents.operation = operations.id), status
                 FROM operations
                 WHERE connection = ?1 AND (?2 IS NULL OR database = ?2) AND (?3 IS NULL OR collection = ?3)
+                    AND (?4 IS NULL OR id = ?4)
                 ORDER BY id DESC
                 """)
             defer { sqlite3_finalize(statement) }
-            try bind(statement, [connection, database, collection])
+            try bind(statement, [connection, database, collection, id])
             var operations: [Operation] = []
             while try step(statement) {
                 operations.append(Operation(

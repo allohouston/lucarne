@@ -18,6 +18,7 @@
 		AA0000000000000000000024 /* Workbench.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000023 /* Workbench.swift */; };
 		AA0000000000000000000029 /* KnownHosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000028 /* KnownHosts.swift */; };
 		AA000000000000000000002B /* SSHFolderAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000002A /* SSHFolderAccess.swift */; };
+		AA000000000000000000002D /* WriteHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000002C /* WriteHistory.swift */; };
 		AA0000000000000000000027 /* Engine in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000026 /* Engine */; };
 /* End PBXBuildFile section */
 
@@ -32,6 +33,7 @@
 		AA0000000000000000000021 /* Studio3T.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Studio3T.swift; sourceTree = "<group>"; };
 		AA0000000000000000000028 /* KnownHosts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnownHosts.swift; sourceTree = "<group>"; };
 		AA000000000000000000002A /* SSHFolderAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHFolderAccess.swift; sourceTree = "<group>"; };
+		AA000000000000000000002C /* WriteHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WriteHistory.swift; sourceTree = "<group>"; };
 		AA0000000000000000000023 /* Workbench.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workbench.swift; sourceTree = "<group>"; };
 		AA0000000000000000000008 /* MongoExplorer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MongoExplorer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -62,6 +64,7 @@
 				AA0000000000000000000023 /* Workbench.swift */,
 				AA0000000000000000000028 /* KnownHosts.swift */,
 				AA000000000000000000002A /* SSHFolderAccess.swift */,
+				AA000000000000000000002C /* WriteHistory.swift */,
 				AA0000000000000000000012 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -147,6 +150,7 @@
 				AA0000000000000000000024 /* Workbench.swift in Sources */,
 				AA0000000000000000000029 /* KnownHosts.swift in Sources */,
 				AA000000000000000000002B /* SSHFolderAccess.swift in Sources */,
+				AA000000000000000000002D /* WriteHistory.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

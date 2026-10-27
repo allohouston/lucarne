@@ -1,0 +1,376 @@
+import AppKit
+
+/// The journal of the writes of one connection: what each one replaced or deleted, and the way back.
+final class WriteHistoryController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
+    /// Called after a restore ends: nil when it worked, its error otherwise.
+    var onRestored: ((Error?) -> Void)?
+
+    private let rpc: AppEngine
+    private let favorite: Favorite
+    private let collection: (database: String, collection: String)?
+    private let scopePopup = NSPopUpButton()
+    private let operationsTable = NSTableView()
+    private let documentsTable = NSTableView()
+    private let jsonScroll = NSTextView.scrollableTextView()
+    private var jsonView: NSTextView { jsonScroll.documentView as? NSTextView ?? NSTextView() }
+    private let status = NSTextField(labelWithString: "")
+    private let restoreDocumentButton = NSButton(title: "Restaurer le document", target: nil, action: nil)
+    private let restoreBatchButton = NSButton(title: "Restaurer le lot", target: nil, action: nil)
+    private var operations: [[String: Any]] = []
+    private var documents: [[String: Any]] = []
+    private var productionGate: BulkProductionGate?
+    /// Each reload and each new selection drops the answer of the one before.
+    private var operationsToken = 0
+    private var documentsToken = 0
+
+    init(rpc: AppEngine, favorite: Favorite, collection: (database: String, collection: String)?) {
+        self.rpc = rpc
+        self.favorite = favorite
+        self.collection = collection
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Historique des écritures · \(favorite.name)"
+        window.minSize = NSSize(width: 720, height: 480)
+        window.isReleasedWhenClosed = false
+        super.init(window: window)
+
+        scopePopup.addItems(withTitles: collection.map { ["Cette collection (\($0.database).\($0.collection))"] } ?? [])
+        scopePopup.addItem(withTitle: "Toutes les collections")
+        scopePopup.target = self
+        scopePopup.action = #selector(scopeChanged(_:))
+        let refresh = NSButton(title: "Actualiser", target: self, action: #selector(refresh(_:)))
+        refresh.bezelStyle = .rounded
+        let top = NSStackView(views: [NSTextField(labelWithString: "Afficher :"), scopePopup, refresh])
+        top.orientation = .horizontal
+
+        let operationsScroll = scroll(operationsTable, columns: [
+            ("date", "Date", 200), ("kind", "Opération", 160), ("collection", "Collection", 180),
+            ("filter", "Filtre", 220), ("count", "Documents", 80), ("status", "Statut", 100),
+        ])
+        let documentsScroll = scroll(documentsTable, columns: [("_id", "_id", 160), ("document", "Document", 260)])
+        jsonView.isEditable = false
+        jsonView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        jsonScroll.borderType = .bezelBorder
+        let detail = NSStackView(views: [documentsScroll, jsonScroll])
+        detail.orientation = .horizontal
+        detail.distribution = .fillEqually
+
+        restoreDocumentButton.target = self
+        restoreDocumentButton.action = #selector(restoreDocument(_:))
+        restoreBatchButton.target = self
+        restoreBatchButton.action = #selector(restoreBatch(_:))
+        status.lineBreakMode = .byTruncatingTail
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let bottom = NSStackView(views: [status, restoreDocumentButton, restoreBatchButton])
+        bottom.orientation = .horizontal
+        bottom.setHuggingPriority(.defaultLow, for: .horizontal)
+        status.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let content = NSStackView(views: [top, operationsScroll, detail, bottom])
+        content.orientation = .vertical
+        content.alignment = .leading
+        content.spacing = 10
+        content.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        let contentView = NSView()
+        window.contentView = contentView
+        contentView.addSubview(content)
+        let operationsHeight = operationsScroll.heightAnchor.constraint(equalToConstant: 200)
+        operationsHeight.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            content.topAnchor.constraint(equalTo: contentView.topAnchor),
+            content.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            operationsScroll.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24),
+            detail.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24),
+            bottom.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24),
+            operationsHeight,
+            operationsScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
+            detail.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
+        ])
+        if favorite.readOnly { show("connexion en lecture seule : restauration impossible", ok: true) }
+        updateButtons()
+        reload(select: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func scroll(_ table: NSTableView, columns: [(String, String, CGFloat)]) -> NSScrollView {
+        for (id, title, width) in columns {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
+            column.title = title
+            column.width = width
+            column.minWidth = 60
+            table.addTableColumn(column)
+        }
+        table.dataSource = self
+        table.delegate = self
+        table.allowsMultipleSelection = false
+        table.usesAlternatingRowBackgroundColors = true
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        scroll.borderType = .bezelBorder
+        scroll.documentView = table
+        return scroll
+    }
+
+    private func show(_ text: String, ok: Bool) {
+        status.stringValue = text
+        status.textColor = ok ? .secondaryLabelColor : .systemRed
+    }
+
+    private func updateButtons() {
+        let writable = !favorite.readOnly
+        restoreBatchButton.isEnabled = writable && operationsTable.selectedRow >= 0 && !documents.isEmpty
+        restoreDocumentButton.isEnabled = restoreBatchButton.isEnabled && documentsTable.selectedRow >= 0
+    }
+
+    // MARK: - Loading
+
+    @objc private func scopeChanged(_ sender: Any?) {
+        reload(select: nil)
+    }
+
+    @objc private func refresh(_ sender: Any?) {
+        reload(select: selectedOperationId)
+    }
+
+    private var selectedOperationId: Int? {
+        let row = operationsTable.selectedRow
+        return operations.indices.contains(row) ? intValue(operations[row]["id"]) : nil
+    }
+
+    /// Lists the operations of the scope, then selects `operation` if it is there, the newest one otherwise.
+    private func reload(select operation: Int?) {
+        operationsToken += 1
+        let token = operationsToken
+        var params: [String: Any] = ["connection": favorite.id]
+        if let collection, scopePopup.indexOfSelectedItem == 0 {
+            params["database"] = collection.database
+            params["collection"] = collection.collection
+        }
+        rpc.request(method: "journal.operations", params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.operationsToken == token else { return }
+                switch result {
+                case .success(let value):
+                    self.operations = ((value as? [String: Any])?["operations"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
+                    self.operationsTable.reloadData()
+                    let row = self.operations.firstIndex { intValue($0["id"]) == operation } ?? (self.operations.isEmpty ? nil : 0)
+                    if let row {
+                        self.operationsTable.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                        self.operationsTable.scrollRowToVisible(row)
+                    } else {
+                        self.operationsTable.deselectAll(nil)
+                        self.loadDocuments()
+                    }
+                case .failure(let error):
+                    self.operations = []
+                    self.operationsTable.reloadData()
+                    self.loadDocuments()
+                    self.show(error.localizedDescription, ok: false)
+                }
+            }
+        }
+    }
+
+    private func loadDocuments() {
+        documentsToken += 1
+        let token = documentsToken
+        documents = []
+        documentsTable.reloadData()
+        jsonView.string = ""
+        updateButtons()
+        guard let operation = selectedOperationId else { return }
+        rpc.request(method: "journal.documents", params: ["operation": operation]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.documentsToken == token else { return }
+                switch result {
+                case .success(let value):
+                    self.documents = documentList(value)
+                    self.documentsTable.reloadData()
+                case .failure(let error):
+                    self.show(error.localizedDescription, ok: false)
+                }
+                self.updateButtons()
+            }
+        }
+    }
+
+    // MARK: - Tables
+
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        tableView === operationsTable ? operations.count : documents.count
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard let identifier = tableColumn?.identifier else { return nil }
+        let (text, color) = tableView === operationsTable
+            ? operationCell(identifier.rawValue, operations[row])
+            : (documentCell(identifier.rawValue, documents[row]), NSColor.labelColor)
+        let field = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTextField ?? {
+            let field = NSTextField(labelWithString: "")
+            field.identifier = identifier
+            field.lineBreakMode = .byTruncatingTail
+            return field
+        }()
+        field.stringValue = text
+        field.textColor = color
+        field.font = ["filter", "document", "_id"].contains(identifier.rawValue)
+            ? .monospacedSystemFont(ofSize: 11, weight: .regular) : .systemFont(ofSize: 12)
+        return field
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        if notification.object as? NSTableView === operationsTable {
+            loadDocuments()
+        } else {
+            let row = documentsTable.selectedRow
+            jsonView.string = documents.indices.contains(row) ? prettyJSON(documents[row]) : ""
+            updateButtons()
+        }
+    }
+
+    private func operationCell(_ column: String, _ operation: [String: Any]) -> (String, NSColor) {
+        switch column {
+        case "date": return (dateText(operation["date"]) ?? "", .labelColor)
+        case "kind": return (Self.kindText(operation["kind"] as? String), .labelColor)
+        case "collection": return ("\(operation["database"] as? String ?? "").\(operation["collection"] as? String ?? "")", .labelColor)
+        case "filter": return (cellText(operation["filter"]), .labelColor)
+        case "count": return (String(intValue(operation["documentCount"]) ?? 0), .labelColor)
+        default:
+            let status = operation["status"] as? String
+            return (Self.statusText(status), status == "applied" ? .labelColor : (status == "failed" ? .systemRed : .systemOrange))
+        }
+    }
+
+    private func documentCell(_ column: String, _ document: [String: Any]) -> String {
+        column == "_id" ? cellText(document["_id"]) : cellText(document)
+    }
+
+    private static func kindText(_ kind: String?) -> String {
+        switch kind {
+        case "update": return "Mise à jour"
+        case "replace": return "Remplacement"
+        case "delete": return "Suppression"
+        case "updateMany": return "Mise à jour en masse"
+        case "deleteMany": return "Suppression en masse"
+        case "restore": return "Restauration"
+        default: return kind ?? ""
+        }
+    }
+
+    private static func statusText(_ status: String?) -> String {
+        switch status {
+        case "applied": return "Appliquée"
+        case "pending": return "En attente"
+        case "failed": return "Échouée"
+        default: return "Inconnu"
+        }
+    }
+
+    // MARK: - Restore
+
+    @objc private func restoreBatch(_ sender: Any?) {
+        guard let operation = selectedOperation else { return }
+        confirmRestore(operation, count: documents.count, documentId: nil)
+    }
+
+    @objc private func restoreDocument(_ sender: Any?) {
+        let row = documentsTable.selectedRow
+        guard let operation = selectedOperation, documents.indices.contains(row), let id = documents[row]["_id"] else { return }
+        confirmRestore(operation, count: 1, documentId: id)
+    }
+
+    private var selectedOperation: [String: Any]? {
+        let row = operationsTable.selectedRow
+        return operations.indices.contains(row) ? operations[row] : nil
+    }
+
+    /// The only place where a restore is confirmed, and the only one that sends it.
+    private func confirmRestore(_ operation: [String: Any], count: Int, documentId: Any?) {
+        guard let window, !favorite.readOnly, let operationId = intValue(operation["id"]) else { return }
+        let database = operation["database"] as? String ?? ""
+        let status = operation["status"] as? String
+        let alert = NSAlert()
+        alert.messageText = documentId == nil ? "Restaurer le lot" : "Restaurer le document"
+        var lines = [
+            "\(database).\(operation["collection"] as? String ?? "")",
+            "\(Self.kindText(operation["kind"] as? String)) du \(dateText(operation["date"]) ?? "") · \(Self.statusText(status))",
+            "\(countText(count, one: "document concerné", many: "documents concernés")).",
+            "Chaque document est remplacé par sa version enregistrée dans le journal, ou recréé s’il n’existe plus.",
+            "L’état actuel est d’abord enregistré dans le journal.",
+        ]
+        if status != "applied" {
+            lines.insert("Cette écriture n’est pas marquée comme appliquée : elle a pu avoir lieu en partie, ou pas du tout.", at: 2)
+        }
+        if favorite.production {
+            lines.append("Production : saisissez le nom exact de la base de données pour confirmer.")
+        }
+        alert.informativeText = lines.joined(separator: "\n")
+        alert.addButton(withTitle: "Restaurer \(countText(count, one: "document", many: "documents"))")
+        alert.addButton(withTitle: "Annuler")
+
+        var field: NSTextField?
+        if favorite.production {
+            let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 52))
+            let label = NSTextField(labelWithString: "Base de données (\(database)) :")
+            label.font = .systemFont(ofSize: 12, weight: .regular)
+            label.frame = NSRect(x: 0, y: 28, width: 440, height: 16)
+            let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 440, height: 24))
+            input.placeholderString = database
+            accessory.addSubview(label)
+            accessory.addSubview(input)
+            alert.accessoryView = accessory
+            alert.window.initialFirstResponder = input
+            productionGate = BulkProductionGate(expected: database, confirmButton: alert.buttons[0])
+            input.delegate = productionGate
+            field = input
+        }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            defer { self?.productionGate = nil }
+            guard response == .alertFirstButtonReturn, let self else { return }
+            if self.favorite.production, field?.stringValue != database { return }
+            self.restore(operation: operationId, ids: documentId.map { [$0] })
+        }
+    }
+
+    private func restore(operation: Int, ids: [Any]?) {
+        var params: [String: Any] = ["connection": favorite.id, "operation": operation]
+        if let ids { params["ids"] = ids }
+        show("restauration…", ok: true)
+        restoreBatchButton.isEnabled = false
+        restoreDocumentButton.isEnabled = false
+        rpc.request(method: "journal.restore", params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success(let value):
+                    let object = value as? [String: Any]
+                    let restored = intValue(object?["restored"]) ?? 0
+                    let upserted = intValue(object?["upserted"]) ?? 0
+                    self.show(
+                        "\(countText(restored, one: "document restauré", many: "documents restaurés")) "
+                            + "(\(countText(upserted, one: "recréé", many: "recréés")))",
+                        ok: true
+                    )
+                    self.reload(select: operation)
+                    self.onRestored?(nil)
+                case .failure(let error):
+                    self.show(error.localizedDescription, ok: false)
+                    self.updateButtons()
+                    self.onRestored?(error)
+                }
+            }
+        }
+    }
+}

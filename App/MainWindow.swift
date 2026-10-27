@@ -31,6 +31,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var rpc: AppEngine?
     private var sessions: [Favorite] = []
     private var bulkProductionGate: BulkProductionGate?
+    private var writeHistory: WriteHistoryController?
     private var activeId: String?
     private var selection: (database: String, collection: String)?
     /// Each new query, and each change of connection or tab, drops the answer of the one before.
@@ -1207,6 +1208,23 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         startBulk(update: false)
     }
 
+    @objc func showWriteHistory(_ sender: Any?) {
+        guard let rpc, let id = activeId, let favorite = sessions.first(where: { $0.id == id }) else { return }
+        writeHistory?.close()
+        let history = WriteHistoryController(rpc: rpc, favorite: favorite, collection: selection)
+        history.onRestored = { [weak self] error in
+            guard let self, self.activeId == id else { return }
+            if let error {
+                self.showStatus(error.localizedDescription, ok: false)
+                self.offerReconnect(after: error, on: id)
+            } else if let selection = self.selection {
+                self.runFind(database: selection.database, collection: selection.collection, record: false)
+            }
+        }
+        writeHistory = history
+        history.showWindow(nil)
+    }
+
     /// Counts the documents the filter of the tab matches, then asks before writing to all of them.
     private func startBulk(update: Bool) {
         guard selection != nil else {
@@ -1865,6 +1883,9 @@ extension MainWindowController: NSMenuItemValidation {
         {
             return selection != nil && sessions.first(where: { $0.id == activeId })?.readOnly == false
         }
+        if item.action == #selector(showWriteHistory(_:)) {
+            return activeId != nil
+        }
         if item.action == #selector(showTableView(_:)) || item.action == #selector(showTreeView(_:)) {
             let tree = tabs.indices.contains(tabIndex) && tabs[tabIndex].tree
             item.state = (item.action == #selector(showTreeView(_:))) == tree ? .on : .off
@@ -1993,7 +2014,7 @@ func countText(_ count: Int, one: String, many: String) -> String {
     "\(count) \(count > 1 ? many : one)"
 }
 
-private final class BulkProductionGate: NSObject, NSTextFieldDelegate {
+final class BulkProductionGate: NSObject, NSTextFieldDelegate {
     let expected: String
     private weak var confirmButton: NSButton?
 
