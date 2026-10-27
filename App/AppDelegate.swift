@@ -55,6 +55,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         documentMenu.addItem(withTitle: "Document JSON", action: #selector(MainWindowController.editDocument(_:)), keyEquivalent: "j")
         documentMenu.addItem(withTitle: "Enregistrer la ligne", action: #selector(MainWindowController.saveRow(_:)), keyEquivalent: "s")
         documentMenu.addItem(withTitle: "Supprimer", action: #selector(MainWindowController.deleteRow(_:)), keyEquivalent: "")
+        documentMenu.addItem(withTitle: "Mettre à jour en masse…", action: #selector(MainWindowController.bulkUpdate(_:)), keyEquivalent: "")
+        documentMenu.addItem(withTitle: "Supprimer en masse…", action: #selector(MainWindowController.bulkDelete(_:)), keyEquivalent: "")
         documentMenu.addItem(withTitle: "Copier la ligne", action: #selector(MainWindowController.copyRow(_:)), keyEquivalent: "")
         documentMenu.addItem(withTitle: "Copier", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         let copyValue = documentMenu.addItem(withTitle: "Copier la valeur", action: #selector(ResultsTable.copyValue(_:)), keyEquivalent: "c")

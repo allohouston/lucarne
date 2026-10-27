@@ -36,6 +36,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var findToken = 0 {
         didSet { hideCancel() }
     }
+    /// What a bulk write did, shown by the status in place of the count of the reload that follows it.
+    private var statusAfterReload: String?
     private var databasesByConnection: [String: [String]] = [:]
     private var suppressChrome = false
     private let filterField = queryField("Filtre")
@@ -1006,12 +1008,15 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.results.show(documents: documents)
                     self.rememberTab(documents: documents, title: collection)
                     self.updatePager(shown: documents.count, paging: paging)
+                    let written = self.statusAfterReload
+                    self.statusAfterReload = nil
                     self.showStatus(
-                        countText(documents.count, one: "document", many: "documents"),
+                        written ?? countText(documents.count, one: "document", many: "documents"),
                         ok: true,
                         elapsed: Date().timeIntervalSince(started)
                     )
                 case .failure(let error):
+                    self.statusAfterReload = nil
                     let cancelled: Bool
                     if case .cancelled? = error as? SwiftEngineError { cancelled = true } else { cancelled = false }
                     self.showStatus(error.localizedDescription, ok: cancelled, elapsed: Date().timeIntervalSince(started))
@@ -1187,6 +1192,164 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.offerReconnect(after: error, on: id)
                 }
             }
+        }
+    }
+
+    @objc func bulkUpdate(_ sender: Any?) {
+        startBulk(update: true)
+    }
+
+    @objc func bulkDelete(_ sender: Any?) {
+        startBulk(update: false)
+    }
+
+    /// Counts the documents the filter of the tab matches, then asks before writing to all of them.
+    private func startBulk(update: Bool) {
+        guard selection != nil else {
+            showStatus("aucune collection", ok: false)
+            return
+        }
+        if sessions.first(where: { $0.id == activeId })?.readOnly == true {
+            showStatus("connexion en lecture seule", ok: false)
+            return
+        }
+        guard let filter = parseFilter() else { return }
+        let filterText = filterField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        countMatching { [weak self] count in
+            guard let self else { return }
+            guard count > 0 else {
+                self.showStatus("aucun document ne correspond au filtre", ok: false)
+                return
+            }
+            self.presentBulk(update: update, filter: filter, filterText: filterText, count: count, text: "{ $set: {  } }", problem: nil)
+        }
+    }
+
+    /// The only place where a bulk write is confirmed, and the only one that sends it.
+    private func presentBulk(update: Bool, filter: [String: Any], filterText: String, count: Int, text: String, problem: String?) {
+        guard let window, let selection else { return }
+        let alert = NSAlert()
+        alert.messageText = update ? "Mettre à jour en masse" : "Supprimer en masse"
+        var lines = [
+            "\(selection.database).\(selection.collection)",
+            "Filtre : \(filterText.isEmpty ? "{}" : filterText)",
+            "\(countText(count, one: "document correspond", many: "documents correspondent")) au filtre.",
+        ]
+        if filter.isEmpty {
+            lines.append("Le filtre est vide : l’opération s’applique à toute la collection.")
+            alert.alertStyle = .critical
+        }
+        alert.informativeText = lines.joined(separator: "\n")
+        alert.addButton(withTitle: "\(update ? "Mettre à jour" : "Supprimer") \(countText(count, one: "document", many: "documents"))")
+        if !update { alert.buttons[0].hasDestructiveAction = true }
+        alert.addButton(withTitle: "Annuler")
+
+        var editor: NSTextView?
+        if update {
+            let height: CGFloat = problem == nil ? 120 : 146
+            let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 440, height: 120))
+            view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+            view.isRichText = false
+            view.isAutomaticQuoteSubstitutionEnabled = false
+            view.isAutomaticDashSubstitutionEnabled = false
+            view.string = text
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: height - 120, width: 440, height: 120))
+            scroll.hasVerticalScroller = true
+            scroll.borderType = .bezelBorder
+            scroll.documentView = view
+            let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: height))
+            accessory.addSubview(scroll)
+            if let problem {
+                let label = NSTextField(labelWithString: problem)
+                label.textColor = .systemRed
+                label.font = .systemFont(ofSize: 12, weight: .regular)
+                label.frame = NSRect(x: 0, y: 0, width: 440, height: 18)
+                accessory.addSubview(label)
+            }
+            alert.accessoryView = accessory
+            alert.window.initialFirstResponder = view
+            editor = view
+        }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self, var params = self.contextParams() else { return }
+            params["filter"] = filter
+            if let editor {
+                let edited = editor.string
+                let issue: String?
+                switch self.parseQueryObject(edited) {
+                case .success(let object):
+                    if !object.isEmpty, object.keys.allSatisfy({ $0.hasPrefix("$") }) {
+                        params["update"] = object
+                        issue = nil
+                    } else {
+                        issue = "L’update doit contenir des opérateurs ($set, $unset, $inc…)."
+                    }
+                case .failure(let error):
+                    issue = "Update invalide : \(error.message)"
+                }
+                if let issue {
+                    DispatchQueue.main.async {
+                        self.presentBulk(update: update, filter: filter, filterText: filterText, count: count, text: edited, problem: issue)
+                    }
+                    return
+                }
+            }
+            self.sendBulk(update: update, params)
+        }
+    }
+
+    private func sendBulk(update: Bool, _ params: [String: Any]) {
+        guard let rpc, let id = activeId else { return }
+        let started = Date()
+        showStatus("écriture…", ok: true)
+        rpc.request(method: update ? "documents.updateMany" : "documents.deleteMany", params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.activeId == id else { return }
+                switch result {
+                case .success(let value):
+                    let object = value as? [String: Any]
+                    if update {
+                        let modified = intValue(object?["modifiedCount"]) ?? 0
+                        let matched = intValue(object?["matchedCount"]) ?? 0
+                        self.statusAfterReload = "\(countText(modified, one: "document modifié", many: "documents modifiés")) "
+                            + "(\(countText(matched, one: "trouvé", many: "trouvés")))"
+                    } else {
+                        let deleted = intValue(object?["deletedCount"]) ?? 0
+                        self.statusAfterReload = countText(deleted, one: "document supprimé", many: "documents supprimés")
+                    }
+                    self.resetPage()
+                    if let selection = self.selection {
+                        self.runFind(database: selection.database, collection: selection.collection, record: false)
+                    }
+                case .failure(let error):
+                    if case .overJournalLimit(let count, let limit)? = error as? SwiftEngineError, params["overrideJournalLimit"] == nil {
+                        self.confirmOverJournalLimit(count: count, limit: limit, refusal: error.localizedDescription) {
+                            var overridden = params
+                            overridden["overrideJournalLimit"] = true
+                            self.sendBulk(update: update, overridden)
+                        }
+                        return
+                    }
+                    self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
+                    self.offerReconnect(after: error, on: id)
+                }
+            }
+        }
+    }
+
+    /// Past the cap of the journal the engine refuses to write; only this warning lets the request go again.
+    private func confirmOverJournalLimit(count: Int, limit: Int, refusal: String, done: @escaping () -> Void) {
+        guard let window else { return }
+        showStatus(refusal, ok: false)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "\(countText(count, one: "document dépasse", many: "documents dépassent")) le plafond du journal (\(limit))"
+        alert.informativeText = "Avant l’écriture, l’image de chaque document sera quand même enregistrée dans le journal : "
+            + "cela peut être long et occuper de l’espace disque."
+        alert.addButton(withTitle: "Écrire quand même")
+        alert.addButton(withTitle: "Annuler")
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { done() }
         }
     }
 
@@ -1661,7 +1824,9 @@ private struct StoredTab: Codable {
 
 extension MainWindowController: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if item.action == #selector(insertDocument(_:)) {
+        if item.action == #selector(insertDocument(_:)) || item.action == #selector(bulkUpdate(_:))
+            || item.action == #selector(bulkDelete(_:))
+        {
             return selection != nil && sessions.first(where: { $0.id == activeId })?.readOnly == false
         }
         if item.action == #selector(showTableView(_:)) || item.action == #selector(showTreeView(_:)) {

@@ -38,7 +38,7 @@ public final class SwiftEngine {
         case "ping", "connections.connect", "connections.test", "connections.disconnect", "connections.reconnect",
             "databases.list",
             "collections.list", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
-            "documents.replace", "aggregate.run", "indexes.list", "explain.find", "journal.operations",
+            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "explain.find", "journal.operations",
             "journal.documents", "queries.cancel":
             return true
         default:
@@ -194,6 +194,45 @@ public final class SwiftEngine {
                 }
                 try Self.checkWrite(reply.ok)
                 return ["matchedCount": reply.updatableCount, "modifiedCount": reply.updatedCount]
+            }
+        case "documents.updateMany":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let filter = try Self.manyFilter(params)
+                let update = try Self.manyUpdate(params)
+                let (session, (entry, ids)) = try await self.beforeWrite(id) { session in
+                    try await self.journalMany("updateMany", session, id, database, collection, filter, params)
+                }
+                let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
+                    try await Self.writeInBatches(ids, filter) { batch in
+                        let reply = try await session.cluster[database][collection].updateMany(where: batch, to: update)
+                        let failed = reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty
+                        return (reply.updatableCount, reply.updatedCount, failed ? Self.writeError(reply.writeErrors) : nil)
+                    }
+                }
+                try Self.checkMany(reply, of: ids.count)
+                return ["matchedCount": reply.matched, "modifiedCount": reply.changed]
+            }
+        case "documents.deleteMany":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let filter = try Self.manyFilter(params)
+                let (session, (entry, ids)) = try await self.beforeWrite(id) { session in
+                    try await self.journalMany("deleteMany", session, id, database, collection, filter, params)
+                }
+                let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
+                    try await Self.writeInBatches(ids, filter) { batch in
+                        let reply = try await session.cluster[database][collection].deleteAll(where: batch)
+                        let failed = reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty
+                        return (reply.deletes, reply.deletes, failed ? Self.writeError(reply.writeErrors) : nil)
+                    }
+                }
+                try Self.checkMany(reply, of: ids.count)
+                return ["deletedCount": reply.changed]
             }
         case "aggregate.run":
             runQuery(params, completion) { running in
@@ -444,7 +483,7 @@ public final class SwiftEngine {
     static func reported(_ error: Error) -> SwiftEngineError {
         if let error = error as? SwiftEngineError {
             switch error {
-            case .hostKeyChanged, .connectionLost, .cancelled: return error
+            case .hostKeyChanged, .connectionLost, .cancelled, .overJournalLimit: return error
             case .unknownMethod, .failure: break
             }
         }
@@ -900,6 +939,106 @@ public final class SwiftEngine {
         return JournalEntry(journal: journal, operation: operation)
     }
 
+    /// Like `journalBefore`, for a filter that may match many documents: reads them all, commits them to the
+    /// journal, and returns their `_id`s, the only documents the write may touch. Nothing matched, nothing journaled.
+    /// Above `journalLimit` it is refused, unless the request has `overrideJournalLimit`: then every document is
+    /// journaled all the same, only the cap is lifted.
+    private func journalMany(
+        _ kind: String,
+        _ session: Session,
+        _ connection: String,
+        _ database: String,
+        _ collection: String,
+        _ filter: Document,
+        _ params: [String: Any]
+    ) async throws -> (JournalEntry?, [Primitive]) {
+        let target = session.cluster[database][collection]
+        let overridden = params["overrideJournalLimit"] as? Bool == true
+        var query = target.find(filter)
+        if !overridden { query = query.limit(journalLimit + 1) }
+        let documents = try await query.drain()
+        if !overridden, documents.count > journalLimit {
+            throw SwiftEngineError.overJournalLimit(count: try await target.count(filter), limit: journalLimit)
+        }
+        guard !documents.isEmpty else { return (nil, []) }
+        let ids = documents.compactMap { $0["_id"] }
+        guard let journal = try journal() else { return (nil, ids) }
+        let operation = try journal.record(
+            connection: connection,
+            database: database,
+            collection: collection,
+            kind: kind,
+            filter: filter,
+            documents: documents
+        )
+        return (JournalEntry(journal: journal, operation: operation), ids)
+    }
+
+    /// What a bulk write did: `failure` is the reason it stopped before the end.
+    private struct ManyReply {
+        var matched = 0
+        var changed = 0
+        var failure: String?
+    }
+
+    /// A command carries at most 16 MB: the `_id`s go by batches, each one sent once.
+    private static let batchSize = 10_000
+
+    /// Sends `send` for each batch of `ids` with `filter` narrowed to them, and stops at the first batch that fails.
+    /// `send` returns the matched and changed counts, and the reason it failed if it did.
+    private static func writeInBatches(
+        _ ids: [Primitive],
+        _ filter: Document,
+        _ send: (Document) async throws -> (Int, Int, String?)
+    ) async throws -> ManyReply {
+        var reply = ManyReply()
+        for start in stride(from: 0, to: ids.count, by: batchSize) {
+            var batch = Document(isArray: true)
+            for id in ids[start ..< min(start + batchSize, ids.count)] { batch.append(id) }
+            let narrowed: Document = ["$and": [filter, ["_id": ["$in": batch] as Document] as Document] as Document]
+            let (matched, changed, failure) = try await send(narrowed)
+            reply.matched += matched
+            reply.changed += changed
+            if let failure {
+                reply.failure = failure
+                break
+            }
+        }
+        return reply
+    }
+
+    private static func writeError(_ errors: [MongoWriteError]?) -> String {
+        errors?.first?.message ?? "écriture refusée"
+    }
+
+    private static func checkMany(_ reply: ManyReply, of total: Int) throws {
+        if let failure = reply.failure {
+            // The counts of a statement that failed do not include what it wrote before the error.
+            throw SwiftEngineError.failure(
+                "écriture interrompue : certains des \(total) documents ont peut-être été écrits : \(failure)"
+            )
+        }
+    }
+
+    /// The filter of a bulk write must be given, `{}` included: a missing one is not read as "every document".
+    private static func manyFilter(_ params: [String: Any]) throws -> Document {
+        guard params["filter"] != nil else { throw SwiftEngineError.failure("filter manquant") }
+        return try optionalDocument(params, "filter")
+    }
+
+    /// Only operators: a document without them would replace every matched document, an array is a pipeline.
+    private static func manyUpdate(_ params: [String: Any]) throws -> Document {
+        if params["update"] is [Any] {
+            throw SwiftEngineError.failure("pipeline d’agrégation non pris en charge : utilisez des opérateurs ($set, $unset, $inc…)")
+        }
+        let update = try requiredDocument(params, "update")
+        guard !update.isEmpty else { throw SwiftEngineError.failure("update vide") }
+        guard update.keys.allSatisfy({ $0.hasPrefix("$") }) else {
+            throw SwiftEngineError.failure("update sans opérateur : un document de remplacement est refusé ($set, $unset, $inc…)")
+        }
+        return update
+    }
+
     private static func write<Reply>(
         _ entry: JournalEntry?,
         applied: (Reply) -> Bool,
@@ -1112,6 +1251,9 @@ public enum SwiftEngineError: LocalizedError {
     case connectionLost(String)
     /// `queries.cancel` ended the request: not a failure to show.
     case cancelled
+    /// A bulk write matched more documents than the journal cap: the app warns, then sends it again with
+    /// `overrideJournalLimit`.
+    case overJournalLimit(count: Int, limit: Int)
 
     public var errorDescription: String? {
         switch self {
@@ -1119,6 +1261,8 @@ public enum SwiftEngineError: LocalizedError {
             return "Unknown method: \(method)"
         case .failure(let message), .hostKeyChanged(let message), .connectionLost(let message):
             return message
+        case .overJournalLimit(let count, let limit):
+            return "\(count) documents concernés, au-delà du plafond du journal (\(limit)) : écriture refusée"
         case .cancelled:
             return "Requête annulée"
         }
