@@ -564,26 +564,3 @@ func parseJSONValue(_ text: String) -> Any? {
     guard let data = trimmed.data(using: .utf8) else { return nil }
     return try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
 }
-
-func winningIndex(_ value: Any) -> String? {
-    guard let root = value as? [String: Any] else { return nil }
-    let planner = (root["queryPlanner"] as? [String: Any]) ?? root
-    if let plan = planner["winningPlan"] {
-        return firstIndexName(plan)
-    }
-    return firstIndexName(root)
-}
-
-private func firstIndexName(_ value: Any) -> String? {
-    if let object = value as? [String: Any] {
-        if let name = object["indexName"] as? String { return name }
-        for child in object.values {
-            if let found = firstIndexName(child) { return found }
-        }
-    } else if let array = value as? [Any] {
-        for child in array {
-            if let found = firstIndexName(child) { return found }
-        }
-    }
-    return nil
-}

@@ -78,6 +78,18 @@ final class IndexTests: XCTestCase {
         XCTAssertEqual(compound["unique"] as? Bool, true)
         XCTAssertEqual(listed[2]["expireAfterSeconds"] as? Int, 3600)
 
+        func summary(_ filter: [String: Any]) async throws -> ExplainSummary {
+            let reply = try await call(engine, "explain.find", with(["filter": filter])) as? [String: Any]
+            return ExplainSummary(explain: try XCTUnwrap(reply?["explain"] as? [String: Any]))
+        }
+        let indexed = try await summary(["b": 1])
+        XCTAssertEqual(indexed.indexes, ["b_-1_a_1"])
+        XCTAssertFalse(indexed.collectionScan)
+        XCTAssertEqual(indexed.returned, 0)
+        let scanned = try await summary(["a": 1])
+        XCTAssertTrue(scanned.collectionScan, "\(scanned.stages)")
+        XCTAssertEqual(scanned.docsExamined, 1)
+
         _ = try await call(engine, "indexes.hide", with(["name": "ttl", "hidden": true]))
         listed = try await indexes()
         XCTAssertEqual(listed[2]["hidden"] as? Bool, true)

@@ -33,6 +33,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var bulkProductionGate: BulkProductionGate?
     private var writeHistory: WriteHistoryController?
     private var indexPanel: IndexPanelController?
+    private var explainPanel: ExplainPanelController?
     private var activeId: String?
     private var selection: (database: String, collection: String)?
     /// Each new query, and each change of connection or tab, drops the answer of the one before.
@@ -1129,16 +1130,26 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         guard let filter = parseFilter() else { return }
         params["filter"] = filter
         params["limit"] = Int(limitField.stringValue) ?? 50
+        let namespace = "\(params["database"] as? String ?? "").\(params["collection"] as? String ?? "")"
+        let filterText = filterField.stringValue
         let started = Date()
         rpc.request(method: "explain.find", params: params) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.activeId == id, let window = self.window else { return }
                 switch result {
                 case .success(let value):
-                    let explain = (value as? [String: Any])?["explain"] ?? value
-                    let index = winningIndex(explain) ?? "aucun index"
-                    self.showStatus("explain · \(index)", ok: true, elapsed: Date().timeIntervalSince(started))
-                    self.jsonSheet.show(on: window, title: "Explain", body: prettyJSON(explain), commitTitle: nil, onCommit: nil)
+                    let explain = (value as? [String: Any])?["explain"] as? [String: Any] ?? [:]
+                    let summary = ExplainSummary(explain: explain)
+                    self.showStatus(
+                        "explain · \(ExplainPanelController.headline(summary))",
+                        ok: !summary.collectionScan,
+                        elapsed: Date().timeIntervalSince(started)
+                    )
+                    self.explainPanel?.close()
+                    let panel = ExplainPanelController(explain: explain, namespace: namespace, filter: filterText)
+                    self.explainPanel = panel
+                    panel.window?.center()
+                    panel.showWindow(window)
                 case .failure(let error):
                     self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
                 }
