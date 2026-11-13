@@ -19,6 +19,26 @@ public enum ShellSyntax {
         if let object = value as? [String: Any] { return object }
         throw parser.fail("expected an object", at: 0)
     }
+
+    /// The top-level pairs of an object in the order they are written, for what depends on it (index keys, sort).
+    public static func parsePairs(_ text: String) throws -> [(key: String, value: Any)] {
+        var parser = Parser(Array(text))
+        let pairs = try parser.parseTopLevelPairs()
+        parser.skipWhitespace()
+        guard parser.atEnd else { throw parser.fail("unexpected trailing characters") }
+        return pairs
+    }
+
+    /// A top-level array, `[ { $match: … }, … ]` for an aggregation pipeline.
+    public static func parseArray(_ text: String) throws -> [Any] {
+        var parser = Parser(Array(text))
+        parser.skipWhitespace()
+        guard parser.hasPrefix("[") else { throw parser.fail("expected an array") }
+        let value = try parser.parseValue()
+        parser.skipWhitespace()
+        guard parser.atEnd else { throw parser.fail("unexpected trailing characters") }
+        return value as? [Any] ?? []
+    }
 }
 
 private struct Parser {
@@ -86,6 +106,25 @@ private struct Parser {
         }
     }
 
+    mutating func parseTopLevelPairs() throws -> [(key: String, value: Any)] {
+        try consume("{")
+        var pairs: [(key: String, value: Any)] = []
+        if consumeIf("}") { return pairs }
+        while true {
+            let key = try parseKey()
+            try consume(":")
+            let value = try parseValue()
+            if let existing = pairs.firstIndex(where: { $0.key == key }) {
+                pairs[existing].value = value
+            } else {
+                pairs.append((key, value))
+            }
+            if consumeIf("}") { return pairs }
+            try consume(",")
+            if consumeIf("}") { return pairs }
+        }
+    }
+
     private mutating func parseArray() throws -> [Any] {
         try consume("[")
         var array: [Any] = []
@@ -102,8 +141,13 @@ private struct Parser {
         skipWhitespace()
         guard let char = chars[safe: index] else { throw fail("unexpected end of input") }
         if char == "\"" || char == "'" { return try parseString() }
-        let word = readIdentifier()
+        var word = readIdentifier()
         guard !word.isEmpty else { throw fail("expected a key") }
+        // A dotted path, `address.city`, is written without quotes in the shell.
+        while chars[safe: index] == ".", chars[safe: index + 1].map({ $0.isLetter || $0.isNumber || $0 == "_" }) == true {
+            index += 1
+            word += "." + readIdentifier()
+        }
         return word
     }
 

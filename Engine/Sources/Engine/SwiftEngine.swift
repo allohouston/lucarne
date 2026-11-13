@@ -38,7 +38,8 @@ public final class SwiftEngine {
         case "ping", "connections.connect", "connections.test", "connections.disconnect", "connections.reconnect",
             "databases.list",
             "collections.list", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
-            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "explain.find", "journal.operations",
+            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.create", "indexes.drop", "indexes.hide", "explain.find",
+            "journal.operations",
             "journal.documents", "journal.restore", "queries.cancel":
             return true
         default:
@@ -266,8 +267,54 @@ public final class SwiftEngine {
                 let id = try Self.required(params, "connection")
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
-                let indexes = try await self.reconnecting(id) { try await $0.cluster[database][collection].listIndexes().drain() }
-                return ["indexes": indexes.map(Self.indexObject(from:))]
+                let indexes = try await self.reconnecting(id) { session in
+                    try await Self.command(
+                        session, database, ["listIndexes": collection, "cursor": ["batchSize": 10_000] as Document], writable: false
+                    )
+                }
+                let batch = (indexes["cursor"] as? Document)?["firstBatch"] as? Document
+                return ["indexes": (batch?.values ?? []).compactMap { ($0 as? Document).map(Self.indexObject(from:)) }]
+            }
+        case "indexes.create":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let index = try Self.indexSpecification(params)
+                let (session, _) = try await self.beforeWrite(id) { _ in }
+                _ = try await Self.once {
+                    try await Self.command(session, database, ["createIndexes": collection, "indexes": [index] as Document])
+                }
+                return ["name": index["name"] as? String ?? ""]
+            }
+        case "indexes.drop":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let name = try Self.required(params, "name")
+                guard name != "_id_" else { throw SwiftEngineError.failure("l’index _id ne peut pas être supprimé") }
+                let (session, _) = try await self.beforeWrite(id) { _ in }
+                _ = try await Self.once {
+                    try await Self.command(session, database, ["dropIndexes": collection, "index": name])
+                }
+                return ["ok": true]
+            }
+        case "indexes.hide":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let name = try Self.required(params, "name")
+                guard name != "_id_" else { throw SwiftEngineError.failure("l’index _id ne peut pas être masqué") }
+                guard let hidden = params["hidden"] as? Bool else { throw SwiftEngineError.failure("hidden manquant") }
+                let (session, _) = try await self.beforeWrite(id) { _ in }
+                _ = try await Self.once {
+                    try await Self.command(
+                        session, database, ["collMod": collection, "index": ["name": name, "hidden": hidden] as Document]
+                    )
+                }
+                return ["ok": true]
             }
         case "explain.find":
             run(completion) {
@@ -1313,27 +1360,71 @@ public final class SwiftEngine {
         }
     }
 
-    private static func indexObject(from index: MongoIndex) -> [String: Any] {
-        var document = Document()
-        document["v"] = index.version
-        document["name"] = index.name
-        document["key"] = index.key
-        if let namespace = index.namespace {
-            document["ns"] = namespace.description
+    /// The index as the server lists it, plus `keys`: its fields in order, as `[field, direction]` pairs.
+    private static func indexObject(from index: Document) -> [String: Any] {
+        var object = EJSON.object(from: index)
+        if let key = index["key"] as? Document {
+            object["keys"] = key.pairs.map { [$0.key, EJSON.object(from: ["v": $0.value])["v"] ?? NSNull()] }
         }
-        if let unique = index.unique {
-            document["unique"] = unique
+        return object
+    }
+
+    /// `keys` is an array of `[field, direction]` pairs: an index on several fields depends on their order,
+    /// which a dictionary does not keep. Options: `name`, `unique`, `sparse`, `hidden`, `expireAfterSeconds`.
+    static func indexSpecification(_ params: [String: Any]) throws -> Document {
+        guard let pairs = params["keys"] as? [Any], !pairs.isEmpty else { throw SwiftEngineError.failure("keys manquant") }
+        var key = Document()
+        var nameParts: [String] = []
+        for pair in pairs {
+            guard let pair = pair as? [Any], pair.count == 2, let field = pair[0] as? String, !field.isEmpty else {
+                throw SwiftEngineError.failure("keys illisible")
+            }
+            guard key[field] == nil else { throw SwiftEngineError.failure("champ en double dans l’index : \(field)") }
+            let value: Primitive
+            let label: String
+            if let direction = number(pair[1]), direction == 1 || direction == -1 {
+                value = Int32(direction)
+                label = direction == 1 ? "1" : "-1"
+            } else if let kind = pair[1] as? String, ["text", "2dsphere", "2d", "hashed"].contains(kind) {
+                value = kind
+                label = kind
+            } else {
+                throw SwiftEngineError.failure("direction invalide pour \(field) : 1, -1, \"text\", \"2dsphere\", \"2d\" ou \"hashed\"")
+            }
+            key[field] = value
+            nameParts.append("\(field)_\(label)")
         }
-        if let sparse = index.sparse {
-            document["sparse"] = sparse
+        var index: Document = ["key": key]
+        let name = (params["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? nameParts.joined(separator: "_")
+        index["name"] = name
+        if params["unique"] as? Bool == true { index["unique"] = true }
+        if params["sparse"] as? Bool == true { index["sparse"] = true }
+        if params["hidden"] as? Bool == true { index["hidden"] = true }
+        if params["expireAfterSeconds"] != nil {
+            guard let seconds = number(params["expireAfterSeconds"]), seconds >= 0, seconds <= 2_147_483_647,
+                  seconds == seconds.rounded() else {
+                throw SwiftEngineError.failure("expireAfterSeconds invalide")
+            }
+            guard pairs.count == 1 else { throw SwiftEngineError.failure("un index TTL porte sur un seul champ") }
+            index["expireAfterSeconds"] = Int32(seconds)
         }
-        if let expireAfterSeconds = index.expireAfterSeconds {
-            document["expireAfterSeconds"] = expireAfterSeconds
+        return index
+    }
+
+    /// Runs a database command and returns its reply, an error when the server refuses it.
+    private static func command(
+        _ session: Session,
+        _ database: String,
+        _ command: Document,
+        writable: Bool = true
+    ) async throws -> Document {
+        let connection = try await session.cluster.next(for: writable ? .writable : .basic)
+        let reply = try await connection.execute(command, namespace: session.cluster[database].commandNamespace)
+        let document = try reply.getDocument()
+        guard number(document["ok"]) == 1 || (document["ok"] as? Int32) == 1 || (document["ok"] as? Int) == 1 else {
+            throw SwiftEngineError.failure(document["errmsg"] as? String ?? "commande refusée")
         }
-        if let sphere2dIndexVersion = index.sphere2dIndexVersion {
-            document["2dsphereIndexVersion"] = sphere2dIndexVersion
-        }
-        return EJSON.object(from: document)
+        return document
     }
 
     private static func message(for error: Error) -> String {

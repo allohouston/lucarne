@@ -1,0 +1,326 @@
+import AppKit
+import Engine
+
+/// The indexes of one collection: list, create, hide or show, drop.
+final class IndexPanelController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
+    /// Called after an index was created, hidden, shown or dropped.
+    var onChange: (() -> Void)?
+
+    private let rpc: AppEngine
+    private let favorite: Favorite
+    private let database: String
+    private let collection: String
+    private let table = NSTableView()
+    private let status = NSTextField(labelWithString: "")
+    private let createButton = NSButton(title: "Créer…", target: nil, action: nil)
+    private let hideButton = NSButton(title: "Masquer", target: nil, action: nil)
+    private let dropButton = NSButton(title: "Supprimer…", target: nil, action: nil)
+    private var indexes: [[String: Any]] = []
+    private var productionGate: BulkProductionGate?
+    private var busy = false
+    private var token = 0
+
+    init(rpc: AppEngine, favorite: Favorite, database: String, collection: String) {
+        self.rpc = rpc
+        self.favorite = favorite
+        self.database = database
+        self.collection = collection
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 380),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Index · \(database).\(collection)"
+        window.minSize = NSSize(width: 560, height: 260)
+        window.isReleasedWhenClosed = false
+        super.init(window: window)
+
+        for (id, title, width) in [("name", "Nom", 180.0), ("keys", "Clés", 260.0), ("options", "Options", 260.0)] {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
+            column.title = title
+            column.width = width
+            column.minWidth = 80
+            table.addTableColumn(column)
+        }
+        table.dataSource = self
+        table.delegate = self
+        table.usesAlternatingRowBackgroundColors = true
+        table.setAccessibilityLabel("Index de la collection")
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        scroll.documentView = table
+
+        for (button, action) in [
+            (createButton, #selector(createIndex(_:))), (hideButton, #selector(toggleHidden(_:))), (dropButton, #selector(dropIndex(_:))),
+        ] {
+            button.target = self
+            button.action = action
+            button.bezelStyle = .rounded
+        }
+        let refresh = NSButton(title: "Actualiser", target: self, action: #selector(refresh(_:)))
+        refresh.bezelStyle = .rounded
+        status.lineBreakMode = .byTruncatingTail
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        status.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let bottom = NSStackView(views: [status, refresh, createButton, hideButton, dropButton])
+        bottom.orientation = .horizontal
+
+        let content = NSStackView(views: [scroll, bottom])
+        content.orientation = .vertical
+        content.spacing = 10
+        content.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        let contentView = NSView()
+        window.contentView = contentView
+        contentView.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.topAnchor.constraint(equalTo: contentView.topAnchor),
+            content.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            scroll.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24),
+            bottom.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24),
+        ])
+        if favorite.readOnly { show("connexion en lecture seule : index en consultation", ok: true) }
+        updateButtons()
+        reload()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private var target: [String: Any] {
+        ["connection": favorite.id, "database": database, "collection": collection]
+    }
+
+    private var selectedIndex: [String: Any]? {
+        indexes.indices.contains(table.selectedRow) ? indexes[table.selectedRow] : nil
+    }
+
+    private func show(_ text: String, ok: Bool) {
+        status.stringValue = text
+        status.textColor = ok ? .secondaryLabelColor : .systemRed
+    }
+
+    private func updateButtons() {
+        let writable = !favorite.readOnly && !busy
+        let name = selectedIndex?["name"] as? String
+        createButton.isEnabled = writable
+        hideButton.isEnabled = writable && name != nil && name != "_id_"
+        dropButton.isEnabled = hideButton.isEnabled
+        hideButton.title = selectedIndex?["hidden"] as? Bool == true ? "Afficher" : "Masquer"
+    }
+
+    @objc private func refresh(_ sender: Any?) {
+        reload()
+    }
+
+    private func reload(select name: String? = nil) {
+        token += 1
+        let token = token
+        let selected = name ?? selectedIndex?["name"] as? String
+        rpc.request(method: "indexes.list", params: target) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.token == token else { return }
+                switch result {
+                case .success(let value):
+                    self.indexes = ((value as? [String: Any])?["indexes"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
+                    self.table.reloadData()
+                    if let row = self.indexes.firstIndex(where: { $0["name"] as? String == selected }) {
+                        self.table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                    }
+                    if !self.busy, self.status.textColor != .systemRed {
+                        self.show(countText(self.indexes.count, one: "index", many: "index"), ok: true)
+                    }
+                case .failure(let error):
+                    self.show(error.localizedDescription, ok: false)
+                }
+                self.updateButtons()
+            }
+        }
+    }
+
+    /// Runs a write on the indexes, then lists them again.
+    private func send(_ method: String, _ extra: [String: Any], progress: String, done: String) {
+        busy = true
+        updateButtons()
+        show(progress, ok: true)
+        rpc.request(method: method, params: target.merging(extra) { $1 }) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.busy = false
+                switch result {
+                case .success(let value):
+                    self.show(done, ok: true)
+                    self.reload(select: (value as? [String: Any])?["name"] as? String)
+                    self.onChange?()
+                case .failure(let error):
+                    self.show(error.localizedDescription, ok: false)
+                    self.updateButtons()
+                }
+            }
+        }
+    }
+
+    // MARK: - Table
+
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        indexes.count
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard let identifier = tableColumn?.identifier else { return nil }
+        let index = indexes[row]
+        let field = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTextField ?? {
+            let field = NSTextField(labelWithString: "")
+            field.identifier = identifier
+            field.lineBreakMode = .byTruncatingTail
+            return field
+        }()
+        let hidden = index["hidden"] as? Bool == true
+        switch identifier.rawValue {
+        case "name":
+            field.stringValue = index["name"] as? String ?? ""
+            field.font = .systemFont(ofSize: 12)
+        case "keys":
+            field.stringValue = Self.keysText(index)
+            field.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        default:
+            field.stringValue = Self.optionsText(index)
+            field.font = .systemFont(ofSize: 12)
+        }
+        field.textColor = hidden ? .secondaryLabelColor : .labelColor
+        return field
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        updateButtons()
+    }
+
+    static func keysText(_ index: [String: Any]) -> String {
+        let pairs = (index["keys"] as? [[Any]])?.map { pair in "\(pair.first as? String ?? ""): \(cellText(pair.last))" } ?? []
+        return "{ " + pairs.joined(separator: ", ") + " }"
+    }
+
+    static func optionsText(_ index: [String: Any]) -> String {
+        var options: [String] = []
+        if index["unique"] as? Bool == true { options.append("unique") }
+        if index["sparse"] as? Bool == true { options.append("sparse") }
+        if let seconds = intValue(index["expireAfterSeconds"]) { options.append("TTL \(seconds) s") }
+        if index["partialFilterExpression"] != nil { options.append("partiel") }
+        if index["hidden"] as? Bool == true { options.append("masqué") }
+        return options.joined(separator: " · ")
+    }
+
+    // MARK: - Actions
+
+    @objc private func createIndex(_ sender: Any?) {
+        guard let window, !favorite.readOnly else { return }
+        let alert = NSAlert()
+        alert.messageText = "Créer un index"
+        alert.informativeText = "Clés dans l’ordre de l’index : 1 croissant, -1 décroissant, ou \"text\", \"2dsphere\", \"hashed\"."
+        alert.addButton(withTitle: "Créer")
+        alert.addButton(withTitle: "Annuler")
+        let width: CGFloat = 380
+        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 132))
+        let keys = NSTextField(frame: NSRect(x: 0, y: 108, width: width, height: 24))
+        keys.placeholderString = "{ champ: 1, autre: -1 }"
+        keys.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        keys.setAccessibilityLabel("Clés de l’index")
+        let name = NSTextField(frame: NSRect(x: 0, y: 76, width: width, height: 24))
+        name.placeholderString = "Nom (facultatif)"
+        name.setAccessibilityLabel("Nom de l’index")
+        let unique = NSButton(checkboxWithTitle: "Unique", target: nil, action: nil)
+        unique.frame = NSRect(x: 0, y: 44, width: width, height: 22)
+        let ttlLabel = NSTextField(labelWithString: "TTL (secondes, facultatif) :")
+        ttlLabel.frame = NSRect(x: 0, y: 6, width: 190, height: 18)
+        let ttl = NSTextField(frame: NSRect(x: 196, y: 2, width: 120, height: 24))
+        ttl.placeholderString = "3600"
+        ttl.setAccessibilityLabel("Durée de vie en secondes")
+        for view in [keys, name, unique, ttlLabel, ttl] { accessory.addSubview(view) }
+        alert.accessoryView = accessory
+        alert.window.initialFirstResponder = keys
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            var params: [String: Any] = [:]
+            do {
+                let pairs = try ShellSyntax.parsePairs(keys.stringValue)
+                guard !pairs.isEmpty else { throw QueryError("aucune clé") }
+                params["keys"] = pairs.map { [$0.key, $0.value] }
+            } catch {
+                self.show("clés illisibles : \(Self.syntaxMessage(error))", ok: false)
+                return
+            }
+            let trimmedName = name.stringValue.trimmingCharacters(in: .whitespaces)
+            if !trimmedName.isEmpty { params["name"] = trimmedName }
+            if unique.state == .on { params["unique"] = true }
+            let ttlText = ttl.stringValue.trimmingCharacters(in: .whitespaces)
+            if !ttlText.isEmpty {
+                guard let seconds = Int(ttlText), seconds >= 0 else {
+                    self.show("TTL invalide : un nombre de secondes est attendu", ok: false)
+                    return
+                }
+                params["expireAfterSeconds"] = seconds
+            }
+            self.send("indexes.create", params, progress: "création de l’index…", done: "index créé")
+        }
+    }
+
+    @objc private func toggleHidden(_ sender: Any?) {
+        guard let name = selectedIndex?["name"] as? String else { return }
+        let hidden = selectedIndex?["hidden"] as? Bool != true
+        send(
+            "indexes.hide", ["name": name, "hidden": hidden],
+            progress: hidden ? "masquage…" : "affichage…", done: hidden ? "index masqué" : "index visible"
+        )
+    }
+
+    @objc private func dropIndex(_ sender: Any?) {
+        guard let window, let index = selectedIndex, let name = index["name"] as? String else { return }
+        let alert = NSAlert()
+        alert.messageText = "Supprimer l’index \(name) ?"
+        var lines = [
+            "\(database).\(collection) · \(Self.keysText(index))",
+            "Les requêtes qui l’utilisent passeront par un autre index ou un parcours complet de la collection.",
+            "Pour tester sans risque, masquez-le d’abord : un index masqué n’est plus utilisé mais reste maintenu.",
+        ]
+        if favorite.production { lines.append("Production : saisissez le nom exact de la base de données pour confirmer.") }
+        alert.informativeText = lines.joined(separator: "\n")
+        alert.addButton(withTitle: "Supprimer")
+        alert.addButton(withTitle: "Annuler")
+        alert.buttons[0].hasDestructiveAction = true
+        var field: NSTextField?
+        if favorite.production {
+            let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
+            input.placeholderString = database
+            input.setAccessibilityLabel("Nom de la base de données")
+            alert.accessoryView = input
+            alert.window.initialFirstResponder = input
+            productionGate = BulkProductionGate(expected: database, confirmButton: alert.buttons[0])
+            input.delegate = productionGate
+            field = input
+        }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            defer { self?.productionGate = nil }
+            guard let self, response == .alertFirstButtonReturn else { return }
+            if self.favorite.production, field?.stringValue != self.database { return }
+            self.send("indexes.drop", ["name": name], progress: "suppression…", done: "index supprimé")
+        }
+    }
+
+    private static func syntaxMessage(_ error: Error) -> String {
+        if case .syntax(let message, let position)? = error as? ShellSyntax.Error {
+            return "\(message) (position \(position + 1))"
+        }
+        return (error as? QueryError)?.message ?? error.localizedDescription
+    }
+}
+
+private struct QueryError: Error {
+    let message: String
+    init(_ message: String) { self.message = message }
+}

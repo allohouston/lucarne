@@ -32,6 +32,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var sessions: [Favorite] = []
     private var bulkProductionGate: BulkProductionGate?
     private var writeHistory: WriteHistoryController?
+    private var indexPanel: IndexPanelController?
     private var activeId: String?
     private var selection: (database: String, collection: String)?
     /// Each new query, and each change of connection or tab, drops the answer of the one before.
@@ -1146,22 +1147,15 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     @objc func showIndexes(_ sender: Any?) {
-        guard let rpc, let id = activeId, let params = contextParams() else { return }
-        let started = Date()
-        rpc.request(method: "indexes.list", params: params) { [weak self] result in
-            DispatchQueue.main.async {
-                guard let self, self.activeId == id, let window = self.window else { return }
-                switch result {
-                case .success(let value):
-                    let indexes = (value as? [String: Any])?["indexes"] ?? value
-                    let count = (indexes as? [Any])?.count ?? 0
-                    self.showStatus(countText(count, one: "index", many: "index"), ok: true, elapsed: Date().timeIntervalSince(started))
-                    self.jsonSheet.show(on: window, title: "Index", body: prettyJSON(indexes), commitTitle: nil, onCommit: nil)
-                case .failure(let error):
-                    self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
-                }
-            }
+        guard let rpc, let id = activeId, let favorite = sessions.first(where: { $0.id == id }) else { return }
+        guard let selection else {
+            showStatus("aucune collection", ok: false)
+            return
         }
+        indexPanel?.close()
+        let panel = IndexPanelController(rpc: rpc, favorite: favorite, database: selection.database, collection: selection.collection)
+        indexPanel = panel
+        panel.showWindow(nil)
     }
 
     private func editValue(id: Any, path: String, value current: Any?) {
