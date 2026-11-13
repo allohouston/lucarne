@@ -213,6 +213,15 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         return document(at: table.selectedRow)
     }
 
+    /// The documents of the selected rows, each once, in display order: in the table, a row inside a document
+    /// stands for its document.
+    func selectedDocuments() -> [[String: Any]] {
+        let roots = showsTree
+            ? treeSource.selectedRoots(in: outline)
+            : Set(table.selectedRowIndexes.compactMap { lines.indices.contains($0) ? lines[$0].root : nil })
+        return roots.sorted().map { documents[$0] }
+    }
+
     func snapshot() -> [[String: Any]] {
         documents
     }

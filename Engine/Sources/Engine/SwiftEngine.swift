@@ -39,7 +39,7 @@ public final class SwiftEngine {
             "databases.list",
             "collections.list", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
             "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.create", "indexes.drop", "indexes.hide", "explain.find",
-            "journal.operations",
+            "documents.canonical", "documents.paste", "journal.operations",
             "journal.documents", "journal.restore", "queries.cancel":
             return true
         default:
@@ -331,6 +331,82 @@ public final class SwiftEngine {
                 }
                 return ["explain": EJSON.object(from: explanation)]
             }
+        case "documents.canonical":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                guard let ids = params["ids"] as? [Any], !ids.isEmpty else { throw SwiftEngineError.failure("ids manquant") }
+                guard ids.count <= Self.clipboardLimit else {
+                    throw SwiftEngineError.failure("au plus \(Self.clipboardLimit) documents à la fois")
+                }
+                let wanted = try ids.map { try EJSON.document(from: ["_id": $0])["_id"] ?? Null() }
+                var list = Document(isArray: true)
+                wanted.forEach { list.append($0) }
+                let found = try await self.reconnecting(id) { session in
+                    try await session.cluster[database][collection].find(["_id": ["$in": list] as Document]).drain()
+                }
+                // In the order of the selection; a number `_id` matches whatever its width.
+                func key(_ value: Primitive?) -> String { value.map { EJSON.text(fromValue: $0, canonical: false) } ?? "" }
+                let byId = Dictionary(found.map { (key($0["_id"]), $0) }, uniquingKeysWith: { first, _ in first })
+                var exporter = DocumentExporter(format: .json(canonical: true))
+                var text = exporter.header
+                var count = 0
+                for value in wanted {
+                    guard let document = byId[key(value)] else { continue }
+                    text += exporter.row(document)
+                    count += 1
+                }
+                return ["text": text + exporter.footer, "count": count]
+            }
+        case "documents.paste":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let documents = try Self.pastedDocuments(try Self.required(params, "text"))
+                let filter: Document = ["_id": ["$in": Self.idArray(documents)] as Document]
+                func existing(_ session: Session) async throws -> [Primitive] {
+                    try await session.cluster[database][collection].find(filter).project(["_id": 1]).drain().compactMap { $0["_id"] }
+                }
+                switch params["mode"] as? String {
+                case "check":
+                    let found = try await self.reconnecting(id) { try await existing($0) }
+                    return ["count": documents.count, "existing": found.count]
+                case "skip":
+                    let (session, taken) = try await self.beforeWrite(id) { try await existing($0) }
+                    let takenKeys = Set(taken.map { EJSON.text(fromValue: $0, canonical: true) })
+                    let fresh = documents.filter { !takenKeys.contains(EJSON.text(fromValue: $0["_id"] ?? Null(), canonical: true)) }
+                    var inserted = 0
+                    for start in stride(from: 0, to: fresh.count, by: 500) {
+                        let batch = Array(fresh[start ..< min(start + 500, fresh.count)])
+                        let reply = try await Self.once { try await session.cluster[database][collection].insertMany(batch) }
+                        inserted += reply.insertCount
+                        if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
+                            throw SwiftEngineError.failure(
+                                "collage interrompu après \(inserted) documents insérés : \(Self.writeError(reply.writeErrors))"
+                            )
+                        }
+                    }
+                    return ["inserted": inserted, "skipped": documents.count - fresh.count]
+                case "replace":
+                    // The documents about to be replaced go to the journal first, as for any other write.
+                    let (session, (entry, _)) = try await self.beforeWrite(id) { session in
+                        try await self.journalMany("paste", session, id, database, collection, filter, params)
+                    }
+                    let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
+                        try await Self.upsertImages(documents, session, database, collection)
+                    }
+                    if let failure = reply.failure {
+                        throw SwiftEngineError.failure(
+                            "collage interrompu : certains des \(documents.count) documents ont peut-être été écrits : \(failure)"
+                        )
+                    }
+                    return ["inserted": reply.upserted, "replaced": reply.restored - reply.upserted]
+                default:
+                    throw SwiftEngineError.failure("mode manquant : check, skip ou replace")
+                }
+            }
         case "journal.operations":
             run(completion) {
                 let id = try Self.required(params, "connection")
@@ -456,6 +532,50 @@ public final class SwiftEngine {
         lock.withLock {
             query.task = task
             if let requestId, !query.finished { queries[requestId] = query }
+        }
+    }
+
+    /// Streams the documents a filter matches (the whole collection with `{}`) to `write`, in chunks of about 1 MB,
+    /// never holding them all: `params` are those of `documents.find` without `limit` and `skip`, plus those of
+    /// `DocumentExporter`. `onProgress` gets the count written so far. Cancelled with `queries.cancel` and the
+    /// `requestId`; a write error ends the export. The answer is `["exported": count]`.
+    public func export(
+        params: [String: Any],
+        write: @escaping (Data) throws -> Void,
+        onProgress: @escaping (Int) -> Void,
+        completion: @escaping (Result<Any, Error>) -> Void
+    ) {
+        runQuery(params, completion) { running in
+            let id = try Self.required(params, "connection")
+            let database = try Self.required(params, "database")
+            let collection = try Self.required(params, "collection")
+            var exporter = try DocumentExporter(params: params)
+            var filter = try Self.optionalDocument(params, "filter")
+            if let tag = running.tag { filter["$comment"] = tag }
+            let projection = params["projection"] != nil ? try Self.optionalDocument(params, "projection") : nil
+            let sort = params["sort"] != nil ? try Self.optionalDocument(params, "sort") : nil
+            // Not `reconnecting`: running it again after part of the file was written would write those documents twice.
+            let session = try await self.ready(id)
+            try self.attach(running, to: session)
+            var query = session.cluster[database][collection].find(filter).batchSize(1000)
+            if let projection { query = query.project(projection) }
+            if let sort { query = query.sort(sort) }
+            var buffer = Data(exporter.header.utf8)
+            var count = 0
+            for try await document in query {
+                try Task.checkCancellation()
+                buffer.append(contentsOf: exporter.row(document).utf8)
+                count += 1
+                if buffer.count >= 1 << 20 {
+                    try write(buffer)
+                    buffer.removeAll(keepingCapacity: true)
+                    onProgress(count)
+                }
+            }
+            buffer.append(contentsOf: exporter.footer.utf8)
+            try write(buffer)
+            onProgress(count)
+            return ["exported": count]
         }
     }
 
@@ -1151,6 +1271,40 @@ public final class SwiftEngine {
             throw SwiftEngineError.failure("aucun document à restaurer")
         }
         return images
+    }
+
+    private static let clipboardLimit = 10_000
+
+    /// Documents from the clipboard: a JSON array or one object, Extended JSON canonical or relaxed (shell syntax
+    /// too), keys in order. A document without `_id` gets an ObjectId; two with the same `_id` are refused.
+    static func pastedDocuments(_ text: String) throws -> [Document] {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let values: [Any]
+        do {
+            values = trimmed.hasPrefix("[") ? try ShellSyntax.parseArray(trimmed) : [try ShellSyntax.parseOrdered(trimmed)]
+        } catch ShellSyntax.Error.syntax(let message, let position) {
+            throw SwiftEngineError.failure("presse-papiers illisible : \(message) (position \(position))")
+        }
+        guard !values.isEmpty else { throw SwiftEngineError.failure("presse-papiers : aucun document") }
+        guard values.count <= clipboardLimit else {
+            throw SwiftEngineError.failure("au plus \(clipboardLimit) documents à la fois")
+        }
+        var seen = Set<String>()
+        return try values.enumerated().map { index, value in
+            guard let object = value as? OrderedObject else {
+                throw SwiftEngineError.failure("presse-papiers : l’élément \(index + 1) n’est pas un document")
+            }
+            var document = try EJSON.document(from: object)
+            if document["_id"] == nil {
+                var withId: Document = ["_id": ObjectId()]
+                for pair in document.pairs { withId[pair.key] = pair.value }
+                document = withId
+            }
+            guard seen.insert(EJSON.text(fromValue: document["_id"]!, canonical: true)).inserted else {
+                throw SwiftEngineError.failure("presse-papiers : _id en double, élément \(index + 1)")
+            }
+            return document
+        }
     }
 
     private static func idArray(_ images: [Document]) -> Document {

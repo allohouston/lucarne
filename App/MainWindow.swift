@@ -35,6 +35,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var indexPanel: IndexPanelController?
     private var explainPanel: ExplainPanelController?
     private var aggregationEditor: AggregationEditorController?
+    private var exporter: ExportController?
     private var activeId: String?
     private var selection: (database: String, collection: String)?
     /// Each new query, and each change of connection or tab, drops the answer of the one before.
@@ -205,6 +206,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         let documentButton = toolButton("Document", #selector(editDocument(_:)))
         let explainButton = toolButton("Explain", #selector(explainFind(_:)))
         let indexButton = toolButton("Index", #selector(showIndexes(_:)))
+        let exportButton = toolButton("Exporter…", #selector(exportDocuments(_:)))
         historyPopup.target = self
         historyPopup.action = #selector(historyChosen(_:))
         historyPopup.font = .systemFont(ofSize: 12, weight: .regular)
@@ -229,7 +231,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         optionRow.orientation = .horizontal
         optionRow.spacing = 6
         optionRow.translatesAutoresizingMaskIntoConstraints = false
-        let actionRow = NSStackView(views: [saveButton, deleteButton, insertButton, documentButton, explainButton, indexButton])
+        let actionRow = NSStackView(views: [
+            saveButton, deleteButton, insertButton, documentButton, explainButton, indexButton, exportButton,
+        ])
         actionRow.orientation = .horizontal
         actionRow.spacing = 6
         actionRow.translatesAutoresizingMaskIntoConstraints = false
@@ -796,6 +800,143 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
+    /// The selected documents, read again from the server, as canonical Extended JSON: every type survives a paste.
+    @objc func copyDocuments(_ sender: Any?) {
+        guard let rpc, var params = contextParams() else { return }
+        let ids = results.selectedDocuments().compactMap { $0["_id"] }
+        guard !ids.isEmpty else {
+            showStatus("aucun document sélectionné", ok: false)
+            return
+        }
+        params["ids"] = ids
+        let id = activeId
+        rpc.request(method: "documents.canonical", params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.activeId == id else { return }
+                switch result {
+                case .success(let value):
+                    let object = value as? [String: Any]
+                    guard let text = object?["text"] as? String, let count = intValue(object?["count"]), count > 0 else {
+                        self.showStatus("documents introuvables : rechargez la page", ok: false)
+                        return
+                    }
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                    self.showStatus(countText(count, one: "document copié", many: "documents copiés") + " (EJSON canonique)", ok: true)
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, ok: false)
+                }
+            }
+        }
+    }
+
+    /// Inserts the documents of the clipboard in the collection on screen, whatever connection they came from.
+    @objc func pasteDocuments(_ sender: Any?) {
+        guard let rpc, let id = activeId, let window, var params = contextParams(),
+              let favorite = sessions.first(where: { $0.id == id }), let selection else { return }
+        guard !favorite.readOnly else {
+            showStatus("connexion en lecture seule", ok: false)
+            return
+        }
+        guard let text = NSPasteboard.general.string(forType: .string), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            showStatus("presse-papiers vide", ok: false)
+            return
+        }
+        params["text"] = text
+        params["mode"] = "check"
+        rpc.request(method: "documents.paste", params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.activeId == id else { return }
+                switch result {
+                case .success(let value):
+                    let object = value as? [String: Any]
+                    self.confirmPaste(
+                        params, count: intValue(object?["count"]) ?? 0, existing: intValue(object?["existing"]) ?? 0,
+                        favorite: favorite, namespace: selection, window: window
+                    )
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, ok: false)
+                }
+            }
+        }
+    }
+
+    private func confirmPaste(
+        _ params: [String: Any],
+        count: Int,
+        existing: Int,
+        favorite: Favorite,
+        namespace: (database: String, collection: String),
+        window: NSWindow
+    ) {
+        let alert = NSAlert()
+        alert.messageText = "Coller \(countText(count, one: "document", many: "documents")) dans \(namespace.database).\(namespace.collection) ?"
+        var lines = ["Connexion : \(favorite.name)"]
+        if existing > 0 {
+            lines.append("\(countText(existing, one: "document a", many: "documents ont")) un _id déjà présent dans la collection.")
+            lines.append("Ignorer les garde tels quels ; Remplacer les écrase, après les avoir enregistrés dans le journal.")
+            alert.addButton(withTitle: "Ignorer les existants")
+            alert.addButton(withTitle: "Remplacer les existants")
+        } else {
+            alert.addButton(withTitle: "Insérer")
+        }
+        alert.addButton(withTitle: "Annuler")
+        if favorite.production { lines.append("Production : saisissez le nom exact de la base de données pour confirmer.") }
+        alert.informativeText = lines.joined(separator: "\n")
+        var field: NSTextField?
+        if favorite.production {
+            let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
+            input.placeholderString = namespace.database
+            input.setAccessibilityLabel("Nom de la base de données")
+            alert.accessoryView = input
+            alert.window.initialFirstResponder = input
+            let writing = existing > 0 ? Array(alert.buttons.prefix(2)) : [alert.buttons[0]]
+            bulkProductionGate = BulkProductionGate(expected: namespace.database, confirmButtons: writing)
+            input.delegate = bulkProductionGate
+            field = input
+        }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            self.bulkProductionGate = nil
+            if favorite.production, field?.stringValue != namespace.database { return }
+            var params = params
+            switch (response, existing > 0) {
+            case (.alertFirstButtonReturn, _): params["mode"] = "skip"
+            case (.alertSecondButtonReturn, true): params["mode"] = "replace"
+            default: return
+            }
+            self.sendPaste(params)
+        }
+    }
+
+    private func sendPaste(_ params: [String: Any]) {
+        guard let rpc, let id = activeId else { return }
+        showStatus("collage…", ok: true)
+        rpc.request(method: "documents.paste", params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.activeId == id else { return }
+                switch result {
+                case .success(let value):
+                    let object = value as? [String: Any]
+                    var parts = [countText(intValue(object?["inserted"]) ?? 0, one: "document inséré", many: "documents insérés")]
+                    if let replaced = intValue(object?["replaced"]) {
+                        parts.append(countText(replaced, one: "remplacé", many: "remplacés"))
+                    }
+                    if let skipped = intValue(object?["skipped"]), skipped > 0 {
+                        parts.append(countText(skipped, one: "ignoré", many: "ignorés"))
+                    }
+                    self.statusAfterReload = parts.joined(separator: ", ")
+                    if let selection = self.selection {
+                        self.runFind(database: selection.database, collection: selection.collection, record: false)
+                    }
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, ok: false)
+                    self.offerReconnect(after: error, on: id)
+                }
+            }
+        }
+    }
+
     @objc func saveRow(_ sender: Any?) {
         guard let update = results.pendingUpdate() else {
             showStatus("aucune modification", ok: true)
@@ -1184,6 +1325,33 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
                 }
             }
+        }
+    }
+
+    @objc func exportDocuments(_ sender: Any?) {
+        guard let rpc, let id = activeId, let window else { return }
+        guard let selection else {
+            showStatus("aucune collection", ok: false)
+            return
+        }
+        guard exporter == nil else {
+            showStatus("un export est déjà en cours", ok: false)
+            return
+        }
+        guard let filter = parseFilter() else { return }
+        let projection = optionalJSON(projectionField.stringValue, label: "projection")
+        let sort = optionalJSON(sortField.stringValue, label: "tri")
+        guard projection.ok, sort.ok else { return }
+        let request = ExportRequest(
+            connection: id, database: selection.database, collection: selection.collection,
+            filter: filter, filterText: filterField.stringValue, projection: projection.value, sort: sort.value,
+            shown: results.snapshot()
+        )
+        let exporter = ExportController(rpc: rpc, request: request, parent: window)
+        self.exporter = exporter
+        exporter.start { [weak self] message, ok in
+            self?.exporter = nil
+            if let message { self?.showStatus(message, ok: ok) }
         }
     }
 
@@ -1927,7 +2095,7 @@ private struct StoredTab: Codable {
 extension MainWindowController: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(insertDocument(_:)) || item.action == #selector(bulkUpdate(_:))
-            || item.action == #selector(bulkDelete(_:))
+            || item.action == #selector(bulkDelete(_:)) || item.action == #selector(pasteDocuments(_:))
         {
             return selection != nil && sessions.first(where: { $0.id == activeId })?.readOnly == false
         }
@@ -2064,17 +2232,26 @@ func countText(_ count: Int, one: String, many: String) -> String {
 
 final class BulkProductionGate: NSObject, NSTextFieldDelegate {
     let expected: String
-    private weak var confirmButton: NSButton?
+    private let confirmButtons: [Weak]
 
-    init(expected: String, confirmButton: NSButton) {
+    private struct Weak {
+        weak var button: NSButton?
+    }
+
+    convenience init(expected: String, confirmButton: NSButton) {
+        self.init(expected: expected, confirmButtons: [confirmButton])
+    }
+
+    /// Every button that writes stays disabled until the exact name is typed.
+    init(expected: String, confirmButtons: [NSButton]) {
         self.expected = expected
-        self.confirmButton = confirmButton
+        self.confirmButtons = confirmButtons.map { Weak(button: $0) }
         super.init()
-        confirmButton.isEnabled = false
+        confirmButtons.forEach { $0.isEnabled = false }
     }
 
     func controlTextDidChange(_ obj: Notification) {
         guard let field = obj.object as? NSTextField else { return }
-        confirmButton?.isEnabled = field.stringValue == expected
+        confirmButtons.forEach { $0.button?.isEnabled = field.stringValue == expected }
     }
 }

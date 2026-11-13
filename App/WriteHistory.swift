@@ -265,6 +265,7 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         case "updateMany": return "Mise à jour en masse"
         case "deleteMany": return "Suppression en masse"
         case "restore": return "Restauration"
+        case "paste": return "Collage (remplacement)"
         default: return kind ?? ""
         }
     }

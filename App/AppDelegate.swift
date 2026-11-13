@@ -48,6 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         pipelineEditor.keyEquivalentModifierMask = [.command, .option]
         queryMenu.addItem(withTitle: "Compter", action: #selector(MainWindowController.countCollection(_:)), keyEquivalent: "")
+        let export = queryMenu.addItem(withTitle: "Exporter…", action: #selector(MainWindowController.exportDocuments(_:)), keyEquivalent: "e")
+        export.keyEquivalentModifierMask = [.command, .shift]
         let saveAs = queryMenu.addItem(withTitle: "Enregistrer sous…", action: #selector(MainWindowController.saveQueryAs(_:)), keyEquivalent: "s")
         saveAs.keyEquivalentModifierMask = [.command, .shift]
         queryItem.submenu = queryMenu
@@ -65,6 +67,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         documentMenu.addItem(withTitle: "Copier", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         let copyValue = documentMenu.addItem(withTitle: "Copier la valeur", action: #selector(ResultsTable.copyValue(_:)), keyEquivalent: "c")
         copyValue.keyEquivalentModifierMask = [.command, .shift]
+        let copyDocuments = documentMenu.addItem(
+            withTitle: "Copier les documents (types conservés)", action: #selector(MainWindowController.copyDocuments(_:)), keyEquivalent: "c"
+        )
+        copyDocuments.keyEquivalentModifierMask = [.command, .option]
+        let pasteDocuments = documentMenu.addItem(
+            withTitle: "Coller des documents…", action: #selector(MainWindowController.pasteDocuments(_:)), keyEquivalent: "v"
+        )
+        pasteDocuments.keyEquivalentModifierMask = [.command, .option]
         documentMenu.addItem(.separator())
         documentMenu.addItem(withTitle: "Vue table", action: #selector(MainWindowController.showTableView(_:)), keyEquivalent: "1")
         documentMenu.addItem(withTitle: "Vue arbre", action: #selector(MainWindowController.showTreeView(_:)), keyEquivalent: "2")

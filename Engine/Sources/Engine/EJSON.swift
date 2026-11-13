@@ -747,3 +747,120 @@ public struct OrderedObject {
         }
     }
 }
+
+// MARK: - BSON -> Extended JSON text
+
+extension EJSON {
+    /// The document as Extended JSON text, its keys in BSON order. Canonical keeps every type
+    /// (`$numberInt`, `$numberLong`, `$numberDouble`, `$date` in milliseconds); relaxed writes plain numbers and ISO dates.
+    public static func text(from document: Document, canonical: Bool) -> String {
+        var output = ""
+        write(document, canonical: canonical, to: &output)
+        return output
+    }
+
+    /// One value as Extended JSON text: a CSV cell holding a subdocument or an array.
+    static func text(fromValue value: Primitive, canonical: Bool) -> String {
+        var output = ""
+        write(value, canonical: canonical, to: &output)
+        return output
+    }
+
+    private static func write(_ value: Primitive, canonical: Bool, to output: inout String) {
+        func wrapper(_ key: String, _ text: String) {
+            output += "{\"\(key)\":\"\(text)\"}"
+        }
+        switch value {
+        case let value as String:
+            output += quoted(value)
+        case let value as Bool:
+            output += value ? "true" : "false"
+        case let value as Int32:
+            canonical ? wrapper("$numberInt", String(value)) : (output += String(value))
+        case let value as Int:
+            canonical || abs(value) > maxSafeInteger ? wrapper("$numberLong", String(value)) : (output += String(value))
+        case let value as Double:
+            if !value.isFinite {
+                wrapper("$numberDouble", value.isNaN ? "NaN" : (value < 0 ? "-Infinity" : "Infinity"))
+            } else if canonical {
+                wrapper("$numberDouble", doubleText(value))
+            } else {
+                output += doubleText(value)
+            }
+        case let value as Date:
+            let ms = milliseconds(of: value)
+            if canonical || !isoRange.contains(ms) {
+                output += "{\"$date\":{\"$numberLong\":\"\(ms)\"}}"
+            } else {
+                output += "{\"$date\":\(quoted(dateObject(milliseconds: ms)["$date"] as? String ?? ""))}"
+            }
+        case let value as ObjectId:
+            wrapper("$oid", value.hexString)
+        case let value as Binary:
+            output += "{\"$binary\":{\"base64\":\"\(value.data.base64EncodedString())\",\"subType\":\""
+                + String(format: "%02x", subTypeByte(value.subType)) + "\"}}"
+        case let value as Decimal128:
+            let (high, low) = decimal128Bits(value)
+            wrapper("$numberDecimal", decimal128String(high: high, low: low))
+        case let value as RegularExpression:
+            output += "{\"$regularExpression\":{\"pattern\":\(quoted(value.pattern)),\"options\":\(quoted(value.options))}}"
+        case is Null:
+            output += "null"
+        case let value as Timestamp:
+            output += "{\"$timestamp\":{\"t\":\(UInt32(bitPattern: value.timestamp)),\"i\":\(UInt32(bitPattern: value.increment))}}"
+        case is MinKey:
+            output += "{\"$minKey\":1}"
+        case is MaxKey:
+            output += "{\"$maxKey\":1}"
+        case let value as JavaScriptCode:
+            output += "{\"$code\":\(quoted(value.code))}"
+        case let value as JavaScriptCodeWithScope:
+            output += "{\"$code\":\(quoted(value.code)),\"$scope\":"
+            write(value.scope, canonical: canonical, to: &output)
+            output += "}"
+        case let value as Document:
+            if value.isArray {
+                output += "["
+                for (index, element) in value.values.enumerated() {
+                    if index > 0 { output += "," }
+                    write(element, canonical: canonical, to: &output)
+                }
+                output += "]"
+            } else {
+                output += "{"
+                for (index, pair) in value.pairs.enumerated() {
+                    if index > 0 { output += "," }
+                    output += quoted(pair.key) + ":"
+                    write(pair.value, canonical: canonical, to: &output)
+                }
+                output += "}"
+            }
+        default:
+            output += quoted(String(describing: value))
+        }
+    }
+
+    /// Shortest text that reads back as the same double, always with a fraction or an exponent: `1.0`, `1e+100`.
+    private static func doubleText(_ value: Double) -> String {
+        let text = "\(value)"
+        return text.contains(where: { $0 == "." || $0 == "e" || $0 == "E" }) ? text : text + ".0"
+    }
+
+    static func quoted(_ text: String) -> String {
+        var output = "\""
+        for scalar in text.unicodeScalars {
+            switch scalar {
+            case "\"": output += "\\\""
+            case "\\": output += "\\\\"
+            case "\n": output += "\\n"
+            case "\r": output += "\\r"
+            case "\t": output += "\\t"
+            case "\u{08}": output += "\\b"
+            case "\u{0C}": output += "\\f"
+            case _ where scalar.value < 0x20: output += String(format: "\\u%04x", scalar.value)
+            default: output.unicodeScalars.append(scalar)
+            }
+        }
+        return output + "\""
+    }
+}
