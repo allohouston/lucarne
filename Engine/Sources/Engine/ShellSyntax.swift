@@ -22,16 +22,25 @@ public enum ShellSyntax {
 
     /// The top-level pairs of an object in the order they are written, for what depends on it (index keys, sort).
     public static func parsePairs(_ text: String) throws -> [(key: String, value: Any)] {
-        var parser = Parser(Array(text))
-        let pairs = try parser.parseTopLevelPairs()
-        parser.skipWhitespace()
-        guard parser.atEnd else { throw parser.fail("unexpected trailing characters") }
-        return pairs
+        try parseOrdered(text).pairs
     }
 
-    /// A top-level array, `[ { $match: … }, … ]` for an aggregation pipeline.
+    /// Like `parse`, with every object an `OrderedObject` that keeps its keys in the order they are written.
+    public static func parseOrdered(_ text: String) throws -> OrderedObject {
+        var parser = Parser(Array(text), ordered: true)
+        parser.skipWhitespace()
+        let startsWithObjectId = parser.hasPrefix("ObjectId")
+        let value = try parser.parseValue()
+        parser.skipWhitespace()
+        guard parser.atEnd else { throw parser.fail("unexpected trailing characters") }
+        if startsWithObjectId { return OrderedObject([("_id", value)]) }
+        if let object = value as? OrderedObject { return object }
+        throw parser.fail("expected an object", at: 0)
+    }
+
+    /// A top-level array, `[ { $match: … }, … ]` for an aggregation pipeline, its objects ordered.
     public static func parseArray(_ text: String) throws -> [Any] {
-        var parser = Parser(Array(text))
+        var parser = Parser(Array(text), ordered: true)
         parser.skipWhitespace()
         guard parser.hasPrefix("[") else { throw parser.fail("expected an array") }
         let value = try parser.parseValue()
@@ -44,9 +53,12 @@ public enum ShellSyntax {
 private struct Parser {
     private let chars: [Character]
     private var index = 0
+    /// Objects come out as `OrderedObject` instead of dictionaries.
+    private let ordered: Bool
 
-    init(_ chars: [Character]) {
+    init(_ chars: [Character], ordered: Bool = false) {
         self.chars = chars
+        self.ordered = ordered
     }
 
     var atEnd: Bool { index >= chars.count }
@@ -83,7 +95,7 @@ private struct Parser {
         skipWhitespace()
         guard let char = chars[safe: index] else { throw fail("unexpected end of input") }
         switch char {
-        case "{": return try parseObject()
+        case "{": return ordered ? try parseOrderedObject() : try parseObject()
         case "[": return try parseArray()
         case "\"", "'": return try parseString()
         case "/": return try parseRegex()
@@ -106,22 +118,17 @@ private struct Parser {
         }
     }
 
-    mutating func parseTopLevelPairs() throws -> [(key: String, value: Any)] {
+    private mutating func parseOrderedObject() throws -> OrderedObject {
         try consume("{")
-        var pairs: [(key: String, value: Any)] = []
-        if consumeIf("}") { return pairs }
+        var object = OrderedObject()
+        if consumeIf("}") { return object }
         while true {
             let key = try parseKey()
             try consume(":")
-            let value = try parseValue()
-            if let existing = pairs.firstIndex(where: { $0.key == key }) {
-                pairs[existing].value = value
-            } else {
-                pairs.append((key, value))
-            }
-            if consumeIf("}") { return pairs }
+            object[key] = try parseValue()
+            if consumeIf("}") { return object }
             try consume(",")
-            if consumeIf("}") { return pairs }
+            if consumeIf("}") { return object }  // trailing comma
         }
     }
 

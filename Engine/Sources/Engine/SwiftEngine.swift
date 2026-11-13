@@ -1268,6 +1268,7 @@ public final class SwiftEngine {
 
     private static func optionalDocument(_ params: [String: Any], _ key: String) throws -> Document {
         guard let value = params[key] else { return Document() }
+        if let ordered = value as? OrderedObject { return try EJSON.document(from: ordered) }
         guard let object = value as? [String: Any] else {
             throw SwiftEngineError.failure("\(key) illisible")
         }
@@ -1353,6 +1354,7 @@ public final class SwiftEngine {
             throw SwiftEngineError.failure("\(key) requis")
         }
         return try array.map { item in
+            if let ordered = item as? OrderedObject { return try EJSON.document(from: ordered) }
             guard let object = item as? [String: Any] else {
                 throw SwiftEngineError.failure("\(key) requis")
             }

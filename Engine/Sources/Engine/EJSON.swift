@@ -15,6 +15,14 @@ public enum EJSON {
         try makeDocument(from: object)
     }
 
+    /// Keys kept in the given order, for what depends on it: a sort, a projection, a pipeline stage.
+    public static func document(from object: OrderedObject) throws -> Document {
+        guard let document = try primitive(from: object) as? Document, !document.isArray else {
+            throw Failure(description: "expected an object")
+        }
+        return document
+    }
+
     public static func object(from document: Document) -> [String: Any] {
         var result: [String: Any] = [:]
         for pair in document.pairs {
@@ -107,6 +115,13 @@ public enum EJSON {
             return document
         case let value as [String: Any]:
             return try primitive(fromObject: value)
+        case let value as OrderedObject:
+            // A type wrapper (`{ $oid: … }`) is read as before; any other object keeps its key order.
+            let plain = try primitive(fromObject: value.dictionary)
+            guard let document = plain as? Document, !document.isArray else { return plain }
+            var ordered = Document()
+            for (key, element) in value.pairs { ordered[key] = try primitive(from: element) }
+            return ordered
         default:
             throw Failure(description: "unsupported value \(value)")
         }
@@ -692,5 +707,43 @@ private struct JSONTextParser {
         }
         index += 4
         return code
+    }
+}
+
+/// A JSON object whose keys keep the order they were written in. A repeated key keeps its first place and its last value.
+public struct OrderedObject {
+    public private(set) var pairs: [(key: String, value: Any)] = []
+
+    public init(_ pairs: [(key: String, value: Any)] = []) {
+        for pair in pairs { self[pair.key] = pair.value }
+    }
+
+    public var keys: [String] { pairs.map(\.key) }
+    public var count: Int { pairs.count }
+
+    public subscript(key: String) -> Any? {
+        get { pairs.first { $0.key == key }?.value }
+        set {
+            if let index = pairs.firstIndex(where: { $0.key == key }) {
+                if let newValue { pairs[index].value = newValue } else { pairs.remove(at: index) }
+            } else if let newValue {
+                pairs.append((key, newValue))
+            }
+        }
+    }
+
+    /// The same object as a dictionary, nested ordered objects included: the order is lost.
+    public var dictionary: [String: Any] {
+        var result: [String: Any] = [:]
+        for (key, value) in pairs { result[key] = Self.plain(value) }
+        return result
+    }
+
+    private static func plain(_ value: Any) -> Any {
+        switch value {
+        case let object as OrderedObject: return object.dictionary
+        case let array as [Any]: return array.map(plain)
+        default: return value
+        }
     }
 }

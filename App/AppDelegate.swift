@@ -43,6 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         execute.keyEquivalentModifierMask = .command
         queryMenu.addItem(withTitle: "Recharger", action: #selector(MainWindowController.reloadPage(_:)), keyEquivalent: "r")
         queryMenu.addItem(withTitle: "Agréger", action: #selector(MainWindowController.runAggregate(_:)), keyEquivalent: "")
+        let pipelineEditor = queryMenu.addItem(
+            withTitle: "Éditeur d’agrégation…", action: #selector(MainWindowController.showAggregationEditor(_:)), keyEquivalent: "a"
+        )
+        pipelineEditor.keyEquivalentModifierMask = [.command, .option]
         queryMenu.addItem(withTitle: "Compter", action: #selector(MainWindowController.countCollection(_:)), keyEquivalent: "")
         let saveAs = queryMenu.addItem(withTitle: "Enregistrer sous…", action: #selector(MainWindowController.saveQueryAs(_:)), keyEquivalent: "s")
         saveAs.keyEquivalentModifierMask = [.command, .shift]

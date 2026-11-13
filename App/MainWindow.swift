@@ -34,6 +34,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var writeHistory: WriteHistoryController?
     private var indexPanel: IndexPanelController?
     private var explainPanel: ExplainPanelController?
+    private var aggregationEditor: AggregationEditorController?
     private var activeId: String?
     private var selection: (database: String, collection: String)?
     /// Each new query, and each change of connection or tab, drops the answer of the one before.
@@ -195,6 +196,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
         let executeButton = toolButton("Exécuter", #selector(executeQuery(_:)))
         let aggregateButton = toolButton("Agréger", #selector(runAggregate(_:)))
+        let aggregationEditorButton = toolButton("Pipeline…", #selector(showAggregationEditor(_:)))
+        aggregationEditorButton.toolTip = "Éditer le pipeline sur plusieurs lignes (⌥⌘A)"
         let saveQueryButton = toolButton("Enregistrer sous…", #selector(saveQueryAs(_:)))
         let saveButton = toolButton("Enregistrer", #selector(saveRow(_:)))
         let deleteButton = toolButton("Supprimer", #selector(deleteRow(_:)))
@@ -218,7 +221,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
         reloadTabs()
 
-        let queryRow = NSStackView(views: [filterField, executeButton, aggregateButton, saveQueryButton, historyPopup])
+        let queryRow = NSStackView(views: [filterField, executeButton, aggregateButton, aggregationEditorButton, saveQueryButton, historyPopup])
         queryRow.orientation = .horizontal
         queryRow.spacing = 6
         queryRow.translatesAutoresizingMaskIntoConstraints = false
@@ -964,21 +967,41 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             showStatus("aucune collection", ok: false)
             return
         }
-        guard let pipeline = parseJSONArray(pipelineField.stringValue) else {
-            showStatus("pipeline JSON invalide", ok: false)
-            return
-        }
+        guard let pipeline = parsePipelineField() else { return }
         var params = baseParams(database: selection.database, collection: selection.collection)
         params["pipeline"] = pipeline
         remember(kind: "aggregate", database: selection.database, collection: selection.collection)
         runQuery(method: "aggregate.run", params: params, database: selection.database, collection: selection.collection, paging: false)
     }
 
-    private func runAggregate(database: String, collection: String, record: Bool) {
-        guard let pipeline = parseJSONArray(pipelineField.stringValue) else {
-            showStatus("pipeline JSON invalide", ok: false)
+    @objc func showAggregationEditor(_ sender: Any?) {
+        guard let selection else {
+            showStatus("aucune collection", ok: false)
             return
         }
+        let namespace = "\(selection.database).\(selection.collection)"
+        if let editor = aggregationEditor {
+            editor.setNamespace(namespace)
+            editor.showWindow(nil)
+            return
+        }
+        let editor = AggregationEditorController(namespace: namespace, pipeline: pipelineField.stringValue)
+        editor.onRun = { [weak self] text in
+            guard let self else { return }
+            if let selection = self.selection { self.aggregationEditor?.setNamespace("\(selection.database).\(selection.collection)") }
+            // The main field holds one line; the editor keeps the layout.
+            self.pipelineField.stringValue = text.split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .joined(separator: " ")
+            self.runAggregate(nil)
+        }
+        aggregationEditor = editor
+        editor.window?.center()
+        editor.showWindow(nil)
+    }
+
+    private func runAggregate(database: String, collection: String, record: Bool) {
+        guard let pipeline = parsePipelineField() else { return }
         var params = baseParams(database: database, collection: collection)
         params["pipeline"] = pipeline
         if record { remember(kind: "aggregate", database: database, collection: collection) }
@@ -1015,6 +1038,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.results.show(documents: documents)
                     self.rememberTab(documents: documents, title: collection)
                     self.updatePager(shown: documents.count, paging: paging)
+                    if method == "aggregate.run" {
+                        self.aggregationEditor?.showResult(
+                            countText(documents.count, one: "document", many: "documents") + (documents.count >= 200 ? " (200 au plus)" : ""),
+                            ok: true
+                        )
+                    }
                     let written = self.statusAfterReload
                     self.statusAfterReload = nil
                     self.showStatus(
@@ -1027,6 +1056,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     let cancelled: Bool
                     if case .cancelled? = error as? SwiftEngineError { cancelled = true } else { cancelled = false }
                     self.showStatus(error.localizedDescription, ok: cancelled, elapsed: Date().timeIntervalSince(started))
+                    if method == "aggregate.run" { self.aggregationEditor?.showResult(error.localizedDescription, ok: cancelled) }
                     self.offerReconnect(after: error, on: id)
                 }
             }
@@ -1436,15 +1466,28 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         ]
     }
 
-    private func optionalJSON(_ text: String, label: String) -> (ok: Bool, value: [String: Any]?) {
+    /// Projection and sort, whose key order matters: shell syntax (a superset of JSON), keys kept in order.
+    private func optionalJSON(_ text: String, label: String) -> (ok: Bool, value: OrderedObject?) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return (true, nil) }
-        switch parseQueryObject(trimmed) {
-        case .success(let object):
-            return (true, object)
+        do {
+            return (true, try ShellSyntax.parseOrdered(trimmed))
+        } catch ShellSyntax.Error.syntax(let message, let position) {
+            showStatus("\(label) invalide : \(message) (position \(position))", ok: false)
+        } catch {
+            showStatus("\(label) invalide : \(error.localizedDescription)", ok: false)
+        }
+        return (false, nil)
+    }
+
+    private func parsePipelineField() -> [Any]? {
+        switch parsePipeline(pipelineField.stringValue) {
+        case .success(let stages):
+            return stages
         case .failure(let error):
-            showStatus("\(label) invalide : \(error.message)", ok: false)
-            return (false, nil)
+            showStatus("pipeline invalide : \(error.message)", ok: false)
+            aggregationEditor?.showResult(error.message, ok: false)
+            return nil
         }
     }
 

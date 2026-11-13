@@ -552,13 +552,6 @@ func jsonObjectError(_ text: String) -> String? {
     }
 }
 
-func parseJSONArray(_ text: String) -> [Any]? {
-    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    if trimmed.isEmpty { return [] }
-    guard let data = trimmed.data(using: .utf8) else { return nil }
-    return try? JSONSerialization.jsonObject(with: data) as? [Any]
-}
-
 func parseJSONValue(_ text: String) -> Any? {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let data = trimmed.data(using: .utf8) else { return nil }
