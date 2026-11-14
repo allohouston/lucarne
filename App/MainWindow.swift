@@ -36,6 +36,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var explainPanel: ExplainPanelController?
     private var aggregationEditor: AggregationEditorController?
     private var exporter: ExportController?
+    private let welcome = WelcomeView()
     private var activeId: String?
     private var selection: (database: String, collection: String)?
     /// Each new query, and each change of connection or tab, drops the answer of the one before.
@@ -265,6 +266,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         right.addSubview(pagerRow)
         right.addSubview(viewModeControl)
         right.addSubview(results)
+        welcome.translatesAutoresizingMaskIntoConstraints = false
+        right.addSubview(welcome)
         NSLayoutConstraint.activate([
             colorBar.topAnchor.constraint(equalTo: right.topAnchor),
             colorBar.leadingAnchor.constraint(equalTo: right.leadingAnchor),
@@ -299,7 +302,20 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             results.leadingAnchor.constraint(equalTo: right.leadingAnchor),
             results.trailingAnchor.constraint(equalTo: right.trailingAnchor),
             results.bottomAnchor.constraint(equalTo: right.bottomAnchor),
+            welcome.topAnchor.constraint(equalTo: right.topAnchor),
+            welcome.bottomAnchor.constraint(equalTo: right.bottomAnchor),
+            welcome.leadingAnchor.constraint(equalTo: right.leadingAnchor),
+            welcome.trailingAnchor.constraint(equalTo: right.trailingAnchor),
         ])
+        welcome.onOpen = { [weak self] in self?.showConnectionSheet(nil) }
+        welcome.onCreate = { [weak self] in
+            guard let self, let window = self.window else { return }
+            self.connectionSheet?.presentNew(on: window)
+        }
+        welcome.onImport = { [weak self] in
+            guard let self, let window = self.window else { return }
+            self.connectionSheet?.presentImport(on: window)
+        }
 
         splitView.isVertical = true
         splitView.dividerStyle = .thin
@@ -623,11 +639,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             if !secrets.passphrase.isEmpty { tunnel["passphrase"] = secrets.passphrase }
             params["ssh"] = tunnel
         }
-        if let connectTimeout = favorite.connectTimeout { params["connectTimeout"] = connectTimeout }
-        if let serverSelectionTimeout = favorite.serverSelectionTimeout {
+        // The favorite's own timeouts, else the defaults of Settings, else the engine's.
+        if let connectTimeout = favorite.connectTimeout ?? AppSettings.connectTimeout { params["connectTimeout"] = connectTimeout }
+        if let serverSelectionTimeout = favorite.serverSelectionTimeout ?? AppSettings.serverSelectionTimeout {
             params["serverSelectionTimeout"] = serverSelectionTimeout
         }
-        if let socketTimeout = favorite.socketTimeout { params["socketTimeout"] = socketTimeout }
+        if let socketTimeout = favorite.socketTimeout ?? AppSettings.socketTimeout { params["socketTimeout"] = socketTimeout }
         if let caCertificate { params["caCertificate"] = caCertificate }
         return (params, access)
     }
@@ -733,6 +750,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             databases: databasesByConnection
         )
         closeSessionButton.isEnabled = activeId != nil
+        welcome.isHidden = !sessions.isEmpty
+        welcome.update(hasFavorites: !store.favorites.isEmpty)
         applyChrome()
     }
 

@@ -211,6 +211,19 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         }
     }
 
+    /// Opens on a new favorite. On first launch it is named, so a local MongoDB connects in one more click.
+    func presentNew(on parent: NSWindow) {
+        present(on: parent)
+        newFavorite(nil)
+        if store.favorites.isEmpty { nameField.stringValue = "Local" }
+    }
+
+    /// Opens straight on the choice of a Studio 3T export.
+    func presentImport(on parent: NSWindow) {
+        present(on: parent)
+        DispatchQueue.main.async { self.importStudio(nil) }
+    }
+
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
         children(of: item).count
     }

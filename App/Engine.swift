@@ -14,6 +14,13 @@ final class AppEngine {
 
     init() {
         swift.hostKeyVerifier = SSHHostKeyVerifier(store: KnownHosts(), prompt: KnownHosts.ask)
+        swift.journalLimit = AppSettings.journalLimit
+    }
+
+    /// The journal cap, from Settings.
+    var journalLimit: Int {
+        get { swift.journalLimit }
+        set { swift.journalLimit = newValue }
     }
 
     func request(

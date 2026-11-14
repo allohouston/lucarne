@@ -17,14 +17,21 @@ public final class SwiftEngine {
     private var verifier: SSHHostKeyVerifier?
     private let journalURL: URL?
     private var openedJournal: Journal?
+    private var limit: Int
+    public static let journalLimits = 0 ... 1_000_000
+
     /// Above this many documents, an update, replace, or delete is refused instead of journaled.
-    public let journalLimit: Int
+    /// Set from the app settings; a value out of `journalLimits` is clamped.
+    public var journalLimit: Int {
+        get { lock.withLock { limit } }
+        set { lock.withLock { limit = min(max(newValue, Self.journalLimits.lowerBound), Self.journalLimits.upperBound) } }
+    }
 
     /// With a nil journal URL, writes are not journaled: only tests do that, the app always gives one.
     public init(journalURL: URL?, journalLimit: Int = 10_000) {
-        precondition((0 ... 1_000_000).contains(journalLimit), "journalLimit hors de 0…1 000 000")
+        precondition(Self.journalLimits.contains(journalLimit), "journalLimit hors de 0…1 000 000")
         self.journalURL = journalURL
-        self.journalLimit = journalLimit
+        self.limit = journalLimit
     }
 
     /// Without one, a connection through an SSH tunnel is refused rather than trusting any host key.
@@ -1113,6 +1120,7 @@ public final class SwiftEngine {
         _ filter: Document
     ) async throws -> JournalEntry? {
         guard let journal = try journal() else { return nil }
+        let journalLimit = self.journalLimit
         let target = session.cluster[database][collection]
         let documents = try await target.find(filter).limit(journalLimit + 1).drain()
         if documents.count > journalLimit {
@@ -1146,6 +1154,7 @@ public final class SwiftEngine {
         _ params: [String: Any]
     ) async throws -> (JournalEntry?, [Primitive]) {
         let target = session.cluster[database][collection]
+        let journalLimit = self.journalLimit
         let overridden = params["overrideJournalLimit"] as? Bool == true
         var query = target.find(filter)
         if !overridden { query = query.limit(journalLimit + 1) }

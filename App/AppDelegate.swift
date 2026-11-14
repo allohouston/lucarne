@@ -2,6 +2,9 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: MainWindowController!
+    private let engine = AppEngine()
+    private var settings: SettingsController?
+    private var licenses: LicensesController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
@@ -9,7 +12,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.showWindow(nil)
         NSApp.activate()
 
-        window.ready(rpc: AppEngine())
+        window.ready(rpc: engine)
+    }
+
+    @objc func showAbout(_ sender: Any?) {
+        About.show()
+    }
+
+    @objc func showLicenses(_ sender: Any?) {
+        let controller = licenses ?? LicensesController()
+        licenses = controller
+        controller.window?.center()
+        controller.showWindow(nil)
+    }
+
+    @objc func showSettings(_ sender: Any?) {
+        let controller = settings ?? SettingsController()
+        controller.onJournalLimit = { [weak self] limit in self?.engine.journalLimit = limit }
+        settings = controller
+        controller.window?.center()
+        controller.showWindow(nil)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -26,7 +48,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem()
         main.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Quitter MongoExplorer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "À propos de \(About.name)", action: #selector(showAbout(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "Licences tierces…", action: #selector(showLicenses(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Réglages…", action: #selector(showSettings(_:)), keyEquivalent: ",")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Masquer \(About.name)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = appMenu.addItem(
+            withTitle: "Masquer les autres", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h"
+        )
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(withTitle: "Tout afficher", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quitter \(About.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
 
         let connectionItem = NSMenuItem(title: "Connexion", action: nil, keyEquivalent: "")

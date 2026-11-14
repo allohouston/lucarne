@@ -24,6 +24,10 @@
 		AA0000000000000000000031 /* ExplainPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000030 /* ExplainPanel.swift */; };
 		AA0000000000000000000033 /* AggregationEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000032 /* AggregationEditor.swift */; };
 		AA0000000000000000000035 /* Export.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000034 /* Export.swift */; };
+		AA0000000000000000000037 /* ThirdPartyLicenses.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000036 /* ThirdPartyLicenses.swift */; };
+		AA0000000000000000000039 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000038 /* Settings.swift */; };
+		AA000000000000000000003B /* About.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000003A /* About.swift */; };
+		AA000000000000000000003D /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000003C /* WelcomeView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -44,6 +48,10 @@
 		AA0000000000000000000030 /* ExplainPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExplainPanel.swift; sourceTree = "<group>"; };
 		AA0000000000000000000032 /* AggregationEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggregationEditor.swift; sourceTree = "<group>"; };
 		AA0000000000000000000034 /* Export.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Export.swift; sourceTree = "<group>"; };
+		AA0000000000000000000036 /* ThirdPartyLicenses.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThirdPartyLicenses.swift; sourceTree = "<group>"; };
+		AA0000000000000000000038 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
+		AA000000000000000000003A /* About.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = About.swift; sourceTree = "<group>"; };
+		AA000000000000000000003C /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -73,6 +81,10 @@
 				AA0000000000000000000028 /* KnownHosts.swift */,
 				AA000000000000000000002A /* SSHFolderAccess.swift */,
 				AA000000000000000000002C /* WriteHistory.swift */,
+				AA000000000000000000003C /* WelcomeView.swift */,
+				AA000000000000000000003A /* About.swift */,
+				AA0000000000000000000038 /* Settings.swift */,
+				AA0000000000000000000036 /* ThirdPartyLicenses.swift */,
 				AA0000000000000000000034 /* Export.swift */,
 				AA0000000000000000000032 /* AggregationEditor.swift */,
 				AA0000000000000000000030 /* ExplainPanel.swift */,
@@ -163,6 +175,10 @@
 				AA0000000000000000000029 /* KnownHosts.swift in Sources */,
 				AA000000000000000000002B /* SSHFolderAccess.swift in Sources */,
 				AA000000000000000000002D /* WriteHistory.swift in Sources */,
+				AA000000000000000000003D /* WelcomeView.swift in Sources */,
+				AA000000000000000000003B /* About.swift in Sources */,
+				AA0000000000000000000039 /* Settings.swift in Sources */,
+				AA0000000000000000000037 /* ThirdPartyLicenses.swift in Sources */,
 				AA0000000000000000000035 /* Export.swift in Sources */,
 				AA0000000000000000000033 /* AggregationEditor.swift in Sources */,
 				AA0000000000000000000031 /* ExplainPanel.swift in Sources */,
