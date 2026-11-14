@@ -42,7 +42,7 @@ public final class Journal {
         var handle: OpaquePointer?
         let status = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
         guard status == SQLITE_OK, let handle else {
-            let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "code \(status)"
+            let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? String(localized: "code \(status)", bundle: .module)
             sqlite3_close(handle)
             throw Self.failure(message)
         }
@@ -172,7 +172,7 @@ public final class Journal {
                 try manager.setAttributes([.posixPermissions: mode & 0o700], ofItemAtPath: url.path)
             }
         } else if !manager.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) {
-            throw failure("impossible de créer \(url.path)")
+            throw failure(String(localized: "impossible de créer \(url.path)", bundle: .module))
         }
         if try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup != true {
             var values = URLResourceValues()
@@ -184,7 +184,7 @@ public final class Journal {
 
     private static func identity(of path: String) throws -> FileIdentity {
         var info = stat()
-        guard stat(path, &info) == 0 else { throw failure("\(path) introuvable") }
+        guard stat(path, &info) == 0 else { throw failure(String(localized: "\(path) introuvable", bundle: .module)) }
         return FileIdentity(device: UInt64(info.st_dev), inode: UInt64(info.st_ino))
     }
 
@@ -194,7 +194,7 @@ public final class Journal {
         let version = try integer("PRAGMA user_version")
         if version == Self.schemaVersion { return }
         guard version < Self.schemaVersion else {
-            throw Self.failure("schéma \(version) inconnu, créé par une version plus récente de l’app")
+            throw Self.failure(String(localized: "schéma \(version) inconnu, créé par une version plus récente de l’app", bundle: .module))
         }
         try run("BEGIN IMMEDIATE")
         do {
@@ -235,16 +235,21 @@ public final class Journal {
     // MARK: - SQLite
 
     private static func failure(_ message: String) -> SwiftEngineError {
-        .failure("journal indisponible : \(message)")
+        .failure(String(localized: "journal indisponible : \(message)", bundle: .module))
     }
 
     private func lastFailure() -> SwiftEngineError {
         switch sqlite3_errcode(db) & 0xff {
         case SQLITE_CORRUPT, SQLITE_NOTADB:
             return Self.failure(
-                "fichier corrompu (\(path)). Les écritures restent refusées tant qu’il est là : "
-                    + "renommez-le, avec son fichier -journal s’il existe (par exemple en ajoutant .corrompu), "
-                    + "et un journal vide sera créé à la prochaine écriture"
+                String(
+                    localized: """
+                    fichier corrompu (\(path)). Les écritures restent refusées tant qu’il est là : \
+                    renommez-le, avec son fichier -journal s’il existe (par exemple en ajoutant .corrompu), \
+                    et un journal vide sera créé à la prochaine écriture
+                    """,
+                    bundle: .module
+                )
             )
         default:
             return Self.failure(String(cString: sqlite3_errmsg(db)))
@@ -261,7 +266,7 @@ public final class Journal {
     private func integer(_ sql: String) throws -> Int {
         let statement = try prepare(sql)
         defer { sqlite3_finalize(statement) }
-        guard try step(statement) else { throw Self.failure("aucun résultat pour \(sql)") }
+        guard try step(statement) else { throw Self.failure(String(localized: "aucun résultat pour \(sql)", bundle: .module)) }
         return Int(sqlite3_column_int64(statement, 0))
     }
 
@@ -288,7 +293,7 @@ public final class Journal {
                 status = value.withUnsafeBytes {
                     sqlite3_bind_blob(statement, index, $0.baseAddress, Int32($0.count), Self.transient)
                 }
-            default: throw Self.failure("valeur non gérée")
+            default: throw Self.failure(String(localized: "valeur non gérée", bundle: .module))
             }
             guard status == SQLITE_OK else { throw lastFailure() }
         }
@@ -313,14 +318,14 @@ public final class Journal {
     private func document(_ statement: OpaquePointer, _ column: Int32) throws -> Document {
         switch sqlite3_column_type(statement, column) {
         case SQLITE_BLOB:
-            guard let bytes = sqlite3_column_blob(statement, column) else { throw Self.failure("document vide") }
+            guard let bytes = sqlite3_column_blob(statement, column) else { throw Self.failure(String(localized: "document vide", bundle: .module)) }
             let document = Document(data: Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, column))))
-            guard document.validate().isValid else { throw Self.failure("document BSON illisible") }
+            guard document.validate().isValid else { throw Self.failure(String(localized: "document BSON illisible", bundle: .module)) }
             return document
         case SQLITE_TEXT:
             return try EJSON.document(fromCanonicalText: text(statement, column))
         default:
-            throw Self.failure("document illisible")
+            throw Self.failure(String(localized: "document illisible", bundle: .module))
         }
     }
 }

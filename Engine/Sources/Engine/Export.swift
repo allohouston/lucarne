@@ -23,10 +23,10 @@ public struct DocumentExporter {
             self.init(format: .json(canonical: params["canonical"] as? Bool == true))
         case "csv":
             let fields = (params["fields"] as? [Any])?.compactMap { $0 as? String }.filter { !$0.isEmpty } ?? []
-            guard !fields.isEmpty else { throw SwiftEngineError.failure("aucun champ à exporter") }
+            guard !fields.isEmpty else { throw SwiftEngineError.failure(String(localized: "aucun champ à exporter", bundle: .module)) }
             self.init(format: .csv(fields: fields))
         case let other?:
-            throw SwiftEngineError.failure("format inconnu : \(other)")
+            throw SwiftEngineError.failure(String(localized: "format inconnu : \(other)", bundle: .module))
         }
     }
 

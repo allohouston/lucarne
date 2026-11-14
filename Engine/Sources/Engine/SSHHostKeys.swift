@@ -25,7 +25,7 @@ public struct SSHHostKeyVerifier: Sendable {
     public typealias Prompt = @Sendable (_ host: String, _ port: Int, _ fingerprint: String) async -> Bool
 
     /// The error message of a refused key starts with this title, so that the app can show it in full.
-    public static let changedTitle = "Clé d’hôte SSH modifiée"
+    public static let changedTitle = String(localized: "Clé d’hôte SSH modifiée", bundle: .module)
 
     let store: SSHHostKeyStore
     let prompt: Prompt
@@ -46,9 +46,15 @@ public struct SSHHostKeyVerifier: Sendable {
     }
 
     public static func changedMessage(id: String, old: String, new: String) -> String {
-        "\(changedTitle) pour \(id). Connexion refusée. Ancienne empreinte : \(old). Nouvelle empreinte : \(new). "
-            + "Si le changement est légitime, supprime l’entrée « \(id) » dans known_hosts.json "
-            + "(dossier Application Support/MongoExplorer), puis reconnecte-toi."
+        let title = changedTitle
+        return String(
+            localized: """
+            \(title) pour \(id). Connexion refusée. Ancienne empreinte : \(old). Nouvelle empreinte : \(new). \
+            Si le changement est légitime, supprime l’entrée « \(id) » dans known_hosts.json \
+            (dossier Application Support/MongoExplorer), puis reconnecte-toi.
+            """,
+            bundle: .module
+        )
     }
 
     static func changed(id: String, old: String, new: String) -> SwiftEngineError {
@@ -64,7 +70,7 @@ public struct SSHHostKeyVerifier: Sendable {
     static func fingerprint(openSSHPublicKey line: String) throws -> String {
         let fields = line.split(separator: " ")
         guard fields.count >= 2, let blob = Data(base64Encoded: String(fields[1])), !blob.isEmpty else {
-            throw SwiftEngineError.failure("clé d’hôte SSH illisible")
+            throw SwiftEngineError.failure(String(localized: "clé d’hôte SSH illisible", bundle: .module))
         }
         return fingerprint(blob: blob)
     }
@@ -102,7 +108,7 @@ struct SSHHostKeyDelegate: NIOSSHClientServerAuthenticationDelegate {
         do {
             presented = try SSHHostKeyVerifier.fingerprint(of: hostKey)
         } catch {
-            let failure = SwiftEngineError.failure("clé d’hôte SSH illisible")
+            let failure = SwiftEngineError.failure(String(localized: "clé d’hôte SSH illisible", bundle: .module))
             recorder.record(failure)
             validationCompletePromise.fail(failure)
             return

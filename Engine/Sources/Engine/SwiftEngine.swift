@@ -143,7 +143,7 @@ public final class SwiftEngine {
                 let reply = try await Self.once { try await session.cluster[database][collection].insert(document) }
                 try Self.checkWrite(reply.ok)
                 guard let insertedId = document["_id"] else {
-                    throw SwiftEngineError.failure("insertion sans _id")
+                    throw SwiftEngineError.failure(String(localized: "insertion sans _id", bundle: .module))
                 }
                 return ["insertedId": Self.ejsonValueObject(insertedId)]
             }
@@ -300,7 +300,7 @@ public final class SwiftEngine {
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
                 let name = try Self.required(params, "name")
-                guard name != "_id_" else { throw SwiftEngineError.failure("l’index _id ne peut pas être supprimé") }
+                guard name != "_id_" else { throw SwiftEngineError.failure(String(localized: "l’index _id ne peut pas être supprimé", bundle: .module)) }
                 let (session, _) = try await self.beforeWrite(id) { _ in }
                 _ = try await Self.once {
                     try await Self.command(session, database, ["dropIndexes": collection, "index": name])
@@ -313,8 +313,8 @@ public final class SwiftEngine {
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
                 let name = try Self.required(params, "name")
-                guard name != "_id_" else { throw SwiftEngineError.failure("l’index _id ne peut pas être masqué") }
-                guard let hidden = params["hidden"] as? Bool else { throw SwiftEngineError.failure("hidden manquant") }
+                guard name != "_id_" else { throw SwiftEngineError.failure(String(localized: "l’index _id ne peut pas être masqué", bundle: .module)) }
+                guard let hidden = params["hidden"] as? Bool else { throw SwiftEngineError.failure(String(localized: "hidden manquant", bundle: .module)) }
                 let (session, _) = try await self.beforeWrite(id) { _ in }
                 _ = try await Self.once {
                     try await Self.command(
@@ -343,9 +343,9 @@ public final class SwiftEngine {
                 let id = try Self.required(params, "connection")
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
-                guard let ids = params["ids"] as? [Any], !ids.isEmpty else { throw SwiftEngineError.failure("ids manquant") }
+                guard let ids = params["ids"] as? [Any], !ids.isEmpty else { throw SwiftEngineError.failure(String(localized: "ids manquant", bundle: .module)) }
                 guard ids.count <= Self.clipboardLimit else {
-                    throw SwiftEngineError.failure("au plus \(Self.clipboardLimit) documents à la fois")
+                    throw SwiftEngineError.failure(String(localized: "au plus \(Self.clipboardLimit) documents à la fois", bundle: .module))
                 }
                 let wanted = try ids.map { try EJSON.document(from: ["_id": $0])["_id"] ?? Null() }
                 var list = Document(isArray: true)
@@ -390,8 +390,9 @@ public final class SwiftEngine {
                         let reply = try await Self.once { try await session.cluster[database][collection].insertMany(batch) }
                         inserted += reply.insertCount
                         if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
+                            let writeError = Self.writeError(reply.writeErrors)
                             throw SwiftEngineError.failure(
-                                "collage interrompu après \(inserted) documents insérés : \(Self.writeError(reply.writeErrors))"
+                                String(localized: "collage interrompu après \(inserted) documents insérés : \(writeError)", bundle: .module)
                             )
                         }
                     }
@@ -406,12 +407,12 @@ public final class SwiftEngine {
                     }
                     if let failure = reply.failure {
                         throw SwiftEngineError.failure(
-                            "collage interrompu : certains des \(documents.count) documents ont peut-être été écrits : \(failure)"
+                            String(localized: "collage interrompu : certains des \(documents.count) documents ont peut-être été écrits : \(failure)", bundle: .module)
                         )
                     }
                     return ["inserted": reply.upserted, "replaced": reply.restored - reply.upserted]
                 default:
-                    throw SwiftEngineError.failure("mode manquant : check, skip ou replace")
+                    throw SwiftEngineError.failure(String(localized: "mode manquant : check, skip ou replace", bundle: .module))
                 }
             }
         case "journal.operations":
@@ -429,7 +430,7 @@ public final class SwiftEngine {
         case "journal.documents":
             run(completion) {
                 guard let number = Self.number(params["operation"]), let operation = Int64(exactly: number) else {
-                    throw SwiftEngineError.failure("operation manquant")
+                    throw SwiftEngineError.failure(String(localized: "operation manquant", bundle: .module))
                 }
                 let documents = try self.requiredJournal().documents(operation: operation)
                 // `documents` is relaxed, for display only; a restore needs `bson`, which keeps every type and the key order.
@@ -442,11 +443,11 @@ public final class SwiftEngine {
             run(completion) {
                 let id = try Self.required(params, "connection")
                 guard let number = Self.number(params["operation"]), let operationId = Int64(exactly: number) else {
-                    throw SwiftEngineError.failure("operation manquant")
+                    throw SwiftEngineError.failure(String(localized: "operation manquant", bundle: .module))
                 }
                 let journal = try self.requiredJournal()
                 guard let operation = try journal.operations(connection: id, id: operationId).first else {
-                    throw SwiftEngineError.failure("opération introuvable")
+                    throw SwiftEngineError.failure(String(localized: "opération introuvable", bundle: .module))
                 }
                 let images = try Self.restoredImages(try journal.documents(operation: operationId), params["ids"])
                 let filter: Document = ["_id": ["$in": Self.idArray(images)] as Document]
@@ -459,7 +460,7 @@ public final class SwiftEngine {
                 }
                 if let failure = reply.failure {
                     throw SwiftEngineError.failure(
-                        "restauration interrompue : certains des \(images.count) documents ont peut-être été restaurés : \(failure)"
+                        String(localized: "restauration interrompue : certains des \(images.count) documents ont peut-être été restaurés : \(failure)", bundle: .module)
                     )
                 }
                 return ["restored": reply.restored, "upserted": reply.upserted]
@@ -703,23 +704,23 @@ public final class SwiftEngine {
         let uri = try Self.required(params, "uri")
         let ssh = try Self.sshRequest(params)
         if ssh != nil, uri.hasPrefix("mongodb+srv:") {
-            throw SwiftEngineError.failure("mongodb+srv n’est pas pris en charge à travers un tunnel SSH.")
+            throw SwiftEngineError.failure(String(localized: "mongodb+srv n’est pas pris en charge à travers un tunnel SSH.", bundle: .module))
         }
         var settings = try ConnectionSettings(uri)
         // TLS would check the certificate against 127.0.0.1, which NIOSSL refuses as a server name.
         if ssh != nil, settings.useSSL {
-            throw SwiftEngineError.failure("le tunnel ne gère pas TLS")
+            throw SwiftEngineError.failure(String(localized: "le tunnel ne gère pas TLS", bundle: .module))
         }
         // NIOSSL refuses an IP address as server name; without this the error reads "Hôte injoignable.".
         if settings.useSSL, settings.hosts.contains(where: { Self.isIPAddress($0.hostname) }) {
-            throw SwiftEngineError.failure("TLS ne fonctionne pas avec une adresse IP : utilise le nom d’hôte du certificat.")
+            throw SwiftEngineError.failure(String(localized: "TLS ne fonctionne pas avec une adresse IP : utilise le nom d’hôte du certificat.", bundle: .module))
         }
         // MongoKitten ignores these options and always verifies: say so instead of failing on the handshake.
         if settings.useSSL, !settings.verifySSLCertificates || settings.queryParameters.contains(where: {
             Self.unverifiedTLSOptions.contains($0.key.lowercased()) && $0.value.lowercased() == "true"
         }) {
             throw SwiftEngineError.failure(
-                "La vérification TLS ne peut pas être désactivée : choisis le certificat CA du serveur."
+                String(localized: "La vérification TLS ne peut pas être désactivée : choisis le certificat CA du serveur.", bundle: .module)
             )
         }
         if let pem = params["caCertificate"] as? Data {
@@ -727,8 +728,8 @@ public final class SwiftEngine {
             guard certificates.count == 1 else {
                 throw SwiftEngineError.failure(
                     certificates.isEmpty
-                        ? "Certificat CA illisible : un fichier PEM est attendu."
-                        : "Le fichier CA doit contenir un seul certificat."
+                        ? String(localized: "Certificat CA illisible : un fichier PEM est attendu.", bundle: .module)
+                        : String(localized: "Le fichier CA doit contenir un seul certificat.", bundle: .module)
                 )
             }
             settings.sslCaCertificate = certificates[0]
@@ -777,7 +778,7 @@ public final class SwiftEngine {
         let session: Session
         if let ssh = prepared.ssh {
             guard let verifier = hostKeyVerifier else {
-                throw SwiftEngineError.failure("vérification de la clé d’hôte SSH indisponible")
+                throw SwiftEngineError.failure(String(localized: "vérification de la clé d’hôte SSH indisponible", bundle: .module))
             }
             session = try await Self.tunneledSession(
                 try await SSHTunnel.open(ssh, verifier: verifier), prepared.settings, readOnly: prepared.readOnly,
@@ -797,7 +798,7 @@ public final class SwiftEngine {
     private func reconnect(_ id: String, after failed: Session) async throws -> Session {
         let task: Task<Session, Error> = try lock.withLock {
             if let running = reconnections[id] { return running }
-            guard let current = sessions[id] else { throw SwiftEngineError.failure("aucune connexion") }
+            guard let current = sessions[id] else { throw SwiftEngineError.failure(String(localized: "aucune connexion", bundle: .module)) }
             if current !== failed { return Task { current } }
             let task = Task { try await self.reopen(id, failed) }
             reconnections[id] = task
@@ -810,7 +811,7 @@ public final class SwiftEngine {
     /// fails as a lost connection again and retries, instead of finding the local port closed.
     private func reopen(_ id: String, _ failed: Session) async throws -> Session {
         defer { lock.withLock { reconnections[id] = nil } }
-        guard let prepared = failed.prepared else { throw SwiftEngineError.failure("aucune connexion") }
+        guard let prepared = failed.prepared else { throw SwiftEngineError.failure(String(localized: "aucune connexion", bundle: .module)) }
         let fresh = try await open(prepared)
         let current: Session? = lock.withLock {
             guard sessions[id] === failed else { return sessions[id] }
@@ -820,7 +821,7 @@ public final class SwiftEngine {
         guard current === fresh else {
             // Disconnected or connected again meanwhile.
             await fresh.close()
-            guard let current else { throw SwiftEngineError.failure("aucune connexion") }
+            guard let current else { throw SwiftEngineError.failure(String(localized: "aucune connexion", bundle: .module)) }
             return current
         }
         await failed.close()
@@ -858,7 +859,7 @@ public final class SwiftEngine {
             return try await write()
         } catch let error where isConnectionLost(error) {
             throw SwiftEngineError.connectionLost(
-                "Connexion perdue pendant l’écriture : elle a peut-être été appliquée. Vérifiez avant de la refaire."
+                String(localized: "Connexion perdue pendant l’écriture : elle a peut-être été appliquée. Vérifiez avant de la refaire.", bundle: .module)
             )
         }
     }
@@ -895,7 +896,7 @@ public final class SwiftEngine {
                 || error as? ChannelError == .ioOnClosedChannel
             {
                 throw SwiftEngineError.failure(
-                    "Connexion TLS refusée : certificat du serveur non reconnu. Choisis le certificat CA du serveur."
+                    String(localized: "Connexion TLS refusée : certificat du serveur non reconnu. Choisis le certificat CA du serveur.", bundle: .module)
                 )
             }
             throw error
@@ -981,7 +982,7 @@ public final class SwiftEngine {
             if timedOut {
                 let seconds = selectionLimit == selectionLimit.rounded(.towardZero)
                     ? String(Int(selectionLimit)) : String(selectionLimit)
-                throw SwiftEngineError.failure("Mongo ne répond pas par le tunnel SSH après \(seconds) s")
+                throw SwiftEngineError.failure(String(localized: "Mongo ne répond pas par le tunnel SSH après \(seconds) s", bundle: .module))
             }
             throw failure!
         }
@@ -1006,10 +1007,10 @@ public final class SwiftEngine {
         serverSelectionTimeout: TimeInterval?
     ) async throws -> MongoCluster {
         if let serverSelectionTimeout {
-            return try await timedMongoCluster(settings, seconds: serverSelectionTimeout, onTimeout: "Délai de sélection du serveur dépassé.")
+            return try await timedMongoCluster(settings, seconds: serverSelectionTimeout, onTimeout: String(localized: "Délai de sélection du serveur dépassé.", bundle: .module))
         }
         if let connectTimeout {
-            return try await timedMongoCluster(settings, seconds: connectTimeout, onTimeout: "Délai de connexion dépassé.")
+            return try await timedMongoCluster(settings, seconds: connectTimeout, onTimeout: String(localized: "Délai de connexion dépassé.", bundle: .module))
         }
         return try await MongoCluster(connectingTo: settings)
     }
@@ -1064,7 +1065,7 @@ public final class SwiftEngine {
 
     private func session(_ id: String) throws -> Session {
         guard let session = lock.withLock({ sessions[id] }) else {
-            throw SwiftEngineError.failure("aucune connexion")
+            throw SwiftEngineError.failure(String(localized: "aucune connexion", bundle: .module))
         }
         return session
     }
@@ -1079,7 +1080,7 @@ public final class SwiftEngine {
 
     private func assertWritable(_ session: Session) throws {
         if session.readOnly {
-            throw SwiftEngineError.failure("lecture seule")
+            throw SwiftEngineError.failure(String(localized: "lecture seule", bundle: .module))
         }
     }
 
@@ -1095,7 +1096,7 @@ public final class SwiftEngine {
     }
 
     private func requiredJournal() throws -> Journal {
-        guard let journal = try journal() else { throw SwiftEngineError.failure("journal indisponible") }
+        guard let journal = try journal() else { throw SwiftEngineError.failure(String(localized: "journal indisponible", bundle: .module)) }
         return journal
     }
 
@@ -1126,7 +1127,7 @@ public final class SwiftEngine {
         if documents.count > journalLimit {
             let count = try await target.count(filter)
             throw SwiftEngineError.failure(
-                "\(count) documents concernés, au-delà du plafond du journal (\(journalLimit)) : écriture refusée"
+                String(localized: "\(count) documents concernés, au-delà du plafond du journal (\(journalLimit)) : écriture refusée", bundle: .module)
             )
         }
         let operation = try journal.record(
@@ -1210,33 +1211,33 @@ public final class SwiftEngine {
     }
 
     private static func writeError(_ errors: [MongoWriteError]?) -> String {
-        errors?.first?.message ?? "écriture refusée"
+        errors?.first?.message ?? String(localized: "écriture refusée", bundle: .module)
     }
 
     private static func checkMany(_ reply: ManyReply, of total: Int) throws {
         if let failure = reply.failure {
             // The counts of a statement that failed do not include what it wrote before the error.
             throw SwiftEngineError.failure(
-                "écriture interrompue : certains des \(total) documents ont peut-être été écrits : \(failure)"
+                String(localized: "écriture interrompue : certains des \(total) documents ont peut-être été écrits : \(failure)", bundle: .module)
             )
         }
     }
 
     /// The filter of a bulk write must be given, `{}` included: a missing one is not read as "every document".
     private static func manyFilter(_ params: [String: Any]) throws -> Document {
-        guard params["filter"] != nil else { throw SwiftEngineError.failure("filter manquant") }
+        guard params["filter"] != nil else { throw SwiftEngineError.failure(String(localized: "filter manquant", bundle: .module)) }
         return try optionalDocument(params, "filter")
     }
 
     /// Only operators: a document without them would replace every matched document, an array is a pipeline.
     private static func manyUpdate(_ params: [String: Any]) throws -> Document {
         if params["update"] is [Any] {
-            throw SwiftEngineError.failure("pipeline d’agrégation non pris en charge : utilisez des opérateurs ($set, $unset, $inc…)")
+            throw SwiftEngineError.failure(String(localized: "pipeline d’agrégation non pris en charge : utilisez des opérateurs ($set, $unset, $inc…)", bundle: .module))
         }
         let update = try requiredDocument(params, "update")
-        guard !update.isEmpty else { throw SwiftEngineError.failure("update vide") }
+        guard !update.isEmpty else { throw SwiftEngineError.failure(String(localized: "update vide", bundle: .module)) }
         guard update.keys.allSatisfy({ $0.hasPrefix("$") }) else {
-            throw SwiftEngineError.failure("update sans opérateur : un document de remplacement est refusé ($set, $unset, $inc…)")
+            throw SwiftEngineError.failure(String(localized: "update sans opérateur : un document de remplacement est refusé ($set, $unset, $inc…)", bundle: .module))
         }
         return update
     }
@@ -1268,16 +1269,16 @@ public final class SwiftEngine {
     private static func restoredImages(_ documents: [Document], _ ids: Any?) throws -> [Document] {
         var images = documents
         if let ids {
-            guard let list = ids as? [Any] else { throw SwiftEngineError.failure("ids illisible") }
+            guard let list = ids as? [Any] else { throw SwiftEngineError.failure(String(localized: "ids illisible", bundle: .module)) }
             let shown = documents.map { (EJSON.object(from: $0)["_id"] ?? NSNull()) as AnyObject }
             guard list.allSatisfy({ id in shown.contains { (id as AnyObject).isEqual($0) } }) else {
-                throw SwiftEngineError.failure("document absent de l’opération")
+                throw SwiftEngineError.failure(String(localized: "document absent de l’opération", bundle: .module))
             }
             images = zip(documents, shown).filter { image, shown in list.contains { ($0 as AnyObject).isEqual(shown) } }
                 .map(\.0)
         }
         guard !images.isEmpty, images.allSatisfy({ $0["_id"] != nil }) else {
-            throw SwiftEngineError.failure("aucun document à restaurer")
+            throw SwiftEngineError.failure(String(localized: "aucun document à restaurer", bundle: .module))
         }
         return images
     }
@@ -1292,16 +1293,17 @@ public final class SwiftEngine {
         do {
             values = trimmed.hasPrefix("[") ? try ShellSyntax.parseArray(trimmed) : [try ShellSyntax.parseOrdered(trimmed)]
         } catch ShellSyntax.Error.syntax(let message, let position) {
-            throw SwiftEngineError.failure("presse-papiers illisible : \(message) (position \(position))")
+            throw SwiftEngineError.failure(String(localized: "presse-papiers illisible : \(message) (position \(position))", bundle: .module))
         }
-        guard !values.isEmpty else { throw SwiftEngineError.failure("presse-papiers : aucun document") }
+        guard !values.isEmpty else { throw SwiftEngineError.failure(String(localized: "presse-papiers : aucun document", bundle: .module)) }
         guard values.count <= clipboardLimit else {
-            throw SwiftEngineError.failure("au plus \(clipboardLimit) documents à la fois")
+            throw SwiftEngineError.failure(String(localized: "au plus \(clipboardLimit) documents à la fois", bundle: .module))
         }
         var seen = Set<String>()
         return try values.enumerated().map { index, value in
             guard let object = value as? OrderedObject else {
-                throw SwiftEngineError.failure("presse-papiers : l’élément \(index + 1) n’est pas un document")
+                let number = index + 1
+                throw SwiftEngineError.failure(String(localized: "presse-papiers : l’élément \(number) n’est pas un document", bundle: .module))
             }
             var document = try EJSON.document(from: object)
             if document["_id"] == nil {
@@ -1310,7 +1312,8 @@ public final class SwiftEngine {
                 document = withId
             }
             guard seen.insert(EJSON.text(fromValue: document["_id"]!, canonical: true)).inserted else {
-                throw SwiftEngineError.failure("presse-papiers : _id en double, élément \(index + 1)")
+                let number = index + 1
+                throw SwiftEngineError.failure(String(localized: "presse-papiers : _id en double, élément \(number)", bundle: .module))
             }
             return document
         }
@@ -1391,16 +1394,16 @@ public final class SwiftEngine {
 
     private static func required(_ params: [String: Any], _ key: String) throws -> String {
         guard let value = params[key] as? String, !value.isEmpty else {
-            throw SwiftEngineError.failure("\(key) manquant")
+            throw SwiftEngineError.failure(String(localized: "\(key) manquant", bundle: .module))
         }
         return value
     }
 
     private static func sshRequest(_ params: [String: Any]) throws -> SSHTunnel.Request? {
         guard let value = params["ssh"] else { return nil }
-        guard let ssh = value as? [String: Any] else { throw SwiftEngineError.failure("ssh illisible") }
+        guard let ssh = value as? [String: Any] else { throw SwiftEngineError.failure(String(localized: "ssh illisible", bundle: .module)) }
         guard let port = number(ssh["mongoPort"]), port >= 1, port <= 65535 else {
-            throw SwiftEngineError.failure("port Mongo manquant")
+            throw SwiftEngineError.failure(String(localized: "port Mongo manquant", bundle: .module))
         }
         if ssh["password"] != nil {
             throw SwiftEngineError.failure(SSHTunnel.passwordRefused)
@@ -1433,26 +1436,26 @@ public final class SwiftEngine {
         guard let value = params[key] else { return Document() }
         if let ordered = value as? OrderedObject { return try EJSON.document(from: ordered) }
         guard let object = value as? [String: Any] else {
-            throw SwiftEngineError.failure("\(key) illisible")
+            throw SwiftEngineError.failure(String(localized: "\(key) illisible", bundle: .module))
         }
         return try EJSON.document(from: object)
     }
 
     private static func requiredDocument(_ params: [String: Any], _ key: String) throws -> Document {
         guard params[key] != nil else {
-            throw SwiftEngineError.failure("\(key) manquant")
+            throw SwiftEngineError.failure(String(localized: "\(key) manquant", bundle: .module))
         }
         return try optionalDocument(params, key)
     }
 
     private static func idFilter(_ params: [String: Any]) throws -> Document {
         guard let id = params["id"] else {
-            throw SwiftEngineError.failure("id manquant")
+            throw SwiftEngineError.failure(String(localized: "id manquant", bundle: .module))
         }
         let filter = try EJSON.document(from: ["_id": id])
         // Mongo forbids `$` subfields in an `_id`: one here is a query operator that could match many documents.
         if let value = filter["_id"], containsOperator(value) {
-            throw SwiftEngineError.failure("id invalide : opérateur $ refusé")
+            throw SwiftEngineError.failure(String(localized: "id invalide : opérateur $ refusé", bundle: .module))
         }
         return filter
     }
@@ -1471,7 +1474,7 @@ public final class SwiftEngine {
 
     private static func checkWrite(_ ok: Int) throws {
         if ok != 1 {
-            throw SwiftEngineError.failure("écriture refusée")
+            throw SwiftEngineError.failure(String(localized: "écriture refusée", bundle: .module))
         }
     }
 
@@ -1491,10 +1494,10 @@ public final class SwiftEngine {
         } else if let double = value as? Double {
             seconds = double
         } else {
-            throw SwiftEngineError.failure("\(key) invalide")
+            throw SwiftEngineError.failure(String(localized: "\(key) invalide", bundle: .module))
         }
         guard seconds.isFinite, seconds > 0 else {
-            throw SwiftEngineError.failure("\(key) invalide")
+            throw SwiftEngineError.failure(String(localized: "\(key) invalide", bundle: .module))
         }
         return seconds
     }
@@ -1511,15 +1514,15 @@ public final class SwiftEngine {
 
     private static func pipelineParam(_ params: [String: Any], _ key: String) throws -> [Document] {
         guard let value = params[key] else {
-            throw SwiftEngineError.failure("\(key) requis")
+            throw SwiftEngineError.failure(String(localized: "\(key) requis", bundle: .module))
         }
         guard let array = value as? [Any] else {
-            throw SwiftEngineError.failure("\(key) requis")
+            throw SwiftEngineError.failure(String(localized: "\(key) requis", bundle: .module))
         }
         return try array.map { item in
             if let ordered = item as? OrderedObject { return try EJSON.document(from: ordered) }
             guard let object = item as? [String: Any] else {
-                throw SwiftEngineError.failure("\(key) requis")
+                throw SwiftEngineError.failure(String(localized: "\(key) requis", bundle: .module))
             }
             return try EJSON.document(from: object)
         }
@@ -1537,14 +1540,14 @@ public final class SwiftEngine {
     /// `keys` is an array of `[field, direction]` pairs: an index on several fields depends on their order,
     /// which a dictionary does not keep. Options: `name`, `unique`, `sparse`, `hidden`, `expireAfterSeconds`.
     static func indexSpecification(_ params: [String: Any]) throws -> Document {
-        guard let pairs = params["keys"] as? [Any], !pairs.isEmpty else { throw SwiftEngineError.failure("keys manquant") }
+        guard let pairs = params["keys"] as? [Any], !pairs.isEmpty else { throw SwiftEngineError.failure(String(localized: "keys manquant", bundle: .module)) }
         var key = Document()
         var nameParts: [String] = []
         for pair in pairs {
             guard let pair = pair as? [Any], pair.count == 2, let field = pair[0] as? String, !field.isEmpty else {
-                throw SwiftEngineError.failure("keys illisible")
+                throw SwiftEngineError.failure(String(localized: "keys illisible", bundle: .module))
             }
-            guard key[field] == nil else { throw SwiftEngineError.failure("champ en double dans l’index : \(field)") }
+            guard key[field] == nil else { throw SwiftEngineError.failure(String(localized: "champ en double dans l’index : \(field)", bundle: .module)) }
             let value: Primitive
             let label: String
             if let direction = number(pair[1]), direction == 1 || direction == -1 {
@@ -1554,7 +1557,7 @@ public final class SwiftEngine {
                 value = kind
                 label = kind
             } else {
-                throw SwiftEngineError.failure("direction invalide pour \(field) : 1, -1, \"text\", \"2dsphere\", \"2d\" ou \"hashed\"")
+                throw SwiftEngineError.failure(String(localized: "direction invalide pour \(field) : 1, -1, \"text\", \"2dsphere\", \"2d\" ou \"hashed\"", bundle: .module))
             }
             key[field] = value
             nameParts.append("\(field)_\(label)")
@@ -1568,9 +1571,9 @@ public final class SwiftEngine {
         if params["expireAfterSeconds"] != nil {
             guard let seconds = number(params["expireAfterSeconds"]), seconds >= 0, seconds <= 2_147_483_647,
                   seconds == seconds.rounded() else {
-                throw SwiftEngineError.failure("expireAfterSeconds invalide")
+                throw SwiftEngineError.failure(String(localized: "expireAfterSeconds invalide", bundle: .module))
             }
-            guard pairs.count == 1 else { throw SwiftEngineError.failure("un index TTL porte sur un seul champ") }
+            guard pairs.count == 1 else { throw SwiftEngineError.failure(String(localized: "un index TTL porte sur un seul champ", bundle: .module)) }
             index["expireAfterSeconds"] = Int32(seconds)
         }
         return index
@@ -1587,7 +1590,7 @@ public final class SwiftEngine {
         let reply = try await connection.execute(command, namespace: session.cluster[database].commandNamespace)
         let document = try reply.getDocument()
         guard number(document["ok"]) == 1 || (document["ok"] as? Int32) == 1 || (document["ok"] as? Int) == 1 else {
-            throw SwiftEngineError.failure(document["errmsg"] as? String ?? "commande refusée")
+            throw SwiftEngineError.failure(document["errmsg"] as? String ?? String(localized: "commande refusée", bundle: .module))
         }
         return document
     }
@@ -1622,14 +1625,14 @@ public enum SwiftEngineError: LocalizedError {
         case .failure(let message), .hostKeyChanged(let message), .connectionLost(let message):
             return message
         case .overJournalLimit(let count, let limit):
-            return "\(count) documents concernés, au-delà du plafond du journal (\(limit)) : écriture refusée"
+            return String(localized: "\(count) documents concernés, au-delà du plafond du journal (\(limit)) : écriture refusée", bundle: .module)
         case .cancelled:
-            return "Requête annulée"
+            return String(localized: "Requête annulée", bundle: .module)
         }
     }
 }
 
 /// Pending queries fail with this when the local connection to the tunnel closes.
 struct TunnelClosed: LocalizedError {
-    var errorDescription: String? { "tunnel SSH fermé" }
+    var errorDescription: String? { String(localized: "tunnel SSH fermé", bundle: .module) }
 }

@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Engine",
+    defaultLocalization: "fr",
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "Engine", targets: ["Engine"]),
@@ -21,7 +22,8 @@ let package = Package(
                 .product(name: "Citadel", package: "Citadel"),
                 .product(name: "BSON", package: "BSON"),
                 .product(name: "DNSClient", package: "DNSClient"),
-            ]
+            ],
+            resources: [.process("Resources")]
         ),
         .testTarget(name: "EngineTests", dependencies: ["Engine"]),
     ]

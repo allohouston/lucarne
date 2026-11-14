@@ -1,0 +1,1734 @@
+{
+  "sourceLanguage" : "fr",
+  "strings" : {
+    "%@ : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ : %@"
+          }
+        }
+      }
+    },
+    "%@ illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ unreadable"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ illisible"
+          }
+        }
+      }
+    },
+    "%@ introuvable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ not found"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ introuvable"
+          }
+        }
+      }
+    },
+    "%@ invalide" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ invalid"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ invalide"
+          }
+        }
+      }
+    },
+    "%@ manquant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ missing"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ manquant"
+          }
+        }
+      }
+    },
+    "%@ pour %@. Connexion refusée. Ancienne empreinte : %@. Nouvelle empreinte : %@. Si le changement est légitime, supprime l’entrée « %@ » dans known_hosts.json (dossier Application Support/MongoExplorer), puis reconnecte-toi." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ for %@. Connection refused. Previous fingerprint: %@. New fingerprint: %@. If the change is legitimate, delete the “%@” entry in known_hosts.json (Application Support/MongoExplorer folder), then reconnect."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ pour %@. Connexion refusée. Ancienne empreinte : %@. Nouvelle empreinte : %@. Si le changement est légitime, supprime l’entrée « %@ » dans known_hosts.json (dossier Application Support/MongoExplorer), puis reconnecte-toi."
+          }
+        }
+      }
+    },
+    "%@ requis" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ required"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ requis"
+          }
+        }
+      }
+    },
+    "%lld documents concernés, au-delà du plafond du journal (%lld) : écriture refusée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld documents affected, above the journal cap (%lld): write refused"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld documents concernés, au-delà du plafond du journal (%lld) : écriture refusée"
+          }
+        }
+      }
+    },
+    "au plus %lld documents à la fois" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "at most %lld documents at a time"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "au plus %lld documents à la fois"
+          }
+        }
+      }
+    },
+    "aucun champ à exporter" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no fields to export"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aucun champ à exporter"
+          }
+        }
+      }
+    },
+    "aucun document à restaurer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no documents to restore"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aucun document à restaurer"
+          }
+        }
+      }
+    },
+    "Aucun hôte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No host."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun hôte."
+          }
+        }
+      }
+    },
+    "aucun résultat pour %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no results for %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aucun résultat pour %@"
+          }
+        }
+      }
+    },
+    "aucune connexion" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no connection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aucune connexion"
+          }
+        }
+      }
+    },
+    "Authentification" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Authentication"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Authentification"
+          }
+        }
+      }
+    },
+    "Authentification MongoDB refusée." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MongoDB authentication refused."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Authentification MongoDB refusée."
+          }
+        }
+      }
+    },
+    "authentification SSH refusée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH authentication refused"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "authentification SSH refusée"
+          }
+        }
+      }
+    },
+    "Authentification SSH refusée." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH authentication refused."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Authentification SSH refusée."
+          }
+        }
+      }
+    },
+    "Base ou collection introuvable." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Database or collection not found."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Base ou collection introuvable."
+          }
+        }
+      }
+    },
+    "Certificat CA illisible : un fichier PEM est attendu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unreadable CA certificate: a PEM file is expected."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certificat CA illisible : un fichier PEM est attendu."
+          }
+        }
+      }
+    },
+    "champ en double dans l’index : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "duplicate field in the index: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "champ en double dans l’index : %@"
+          }
+        }
+      }
+    },
+    "clé d’hôte SSH illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable SSH host key"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clé d’hôte SSH illisible"
+          }
+        }
+      }
+    },
+    "Clé d’hôte SSH modifiée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH host key changed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clé d’hôte SSH modifiée"
+          }
+        }
+      }
+    },
+    "clé SSH %@ non prise en charge : crée une clé ed25519 (ssh-keygen -t ed25519)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH key %@ not supported: create an ed25519 key (ssh-keygen -t ed25519)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clé SSH %@ non prise en charge : crée une clé ed25519 (ssh-keygen -t ed25519)"
+          }
+        }
+      }
+    },
+    "clé SSH illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable SSH key"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clé SSH illisible"
+          }
+        }
+      }
+    },
+    "clé SSH illisible : seules les clés OpenSSH ed25519 sont prises en charge (ssh-keygen -t ed25519)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable SSH key: only OpenSSH ed25519 keys are supported (ssh-keygen -t ed25519)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clé SSH illisible : seules les clés OpenSSH ed25519 sont prises en charge (ssh-keygen -t ed25519)"
+          }
+        }
+      }
+    },
+    "clé SSH manquante : choisis une clé dans la connexion ou déclare un IdentityFile dans ~/.ssh/config" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "missing SSH key: choose a key in the connection or declare an IdentityFile in ~/.ssh/config"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clé SSH manquante : choisis une clé dans la connexion ou déclare un IdentityFile dans ~/.ssh/config"
+          }
+        }
+      }
+    },
+    "code %d" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "code %d"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "code %d"
+          }
+        }
+      }
+    },
+    "collage interrompu : certains des %lld documents ont peut-être été écrits : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "paste interrupted: some of the %lld documents may have been written: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "collage interrompu : certains des %lld documents ont peut-être été écrits : %@"
+          }
+        }
+      }
+    },
+    "collage interrompu après %lld documents insérés : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "paste interrupted after %lld documents inserted: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "collage interrompu après %lld documents insérés : %@"
+          }
+        }
+      }
+    },
+    "commande refusée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "command refused"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "commande refusée"
+          }
+        }
+      }
+    },
+    "Connexion annulée : clé d’hôte SSH non acceptée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection cancelled: SSH host key not accepted"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion annulée : clé d’hôte SSH non acceptée"
+          }
+        }
+      }
+    },
+    "Connexion perdue pendant l’écriture : elle a peut-être été appliquée. Vérifiez avant de la refaire." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection lost during the write: it may have been applied. Check before doing it again."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion perdue pendant l’écriture : elle a peut-être été appliquée. Vérifiez avant de la refaire."
+          }
+        }
+      }
+    },
+    "Connexion TLS refusée : certificat du serveur non reconnu. Choisis le certificat CA du serveur." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS connection refused: server certificate not recognized. Choose the server’s CA certificate."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion TLS refusée : certificat du serveur non reconnu. Choisis le certificat CA du serveur."
+          }
+        }
+      }
+    },
+    "Délai de connexion dépassé." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection timed out."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Délai de connexion dépassé."
+          }
+        }
+      }
+    },
+    "Délai de sélection du serveur dépassé." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server selection timed out."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Délai de sélection du serveur dépassé."
+          }
+        }
+      }
+    },
+    "direction invalide pour %@ : 1, -1, \"text\", \"2dsphere\", \"2d\" ou \"hashed\"" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "invalid direction for %@: 1, -1, \"text\", \"2dsphere\", \"2d\" or \"hashed\""
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "direction invalide pour %@ : 1, -1, \"text\", \"2dsphere\", \"2d\" ou \"hashed\""
+          }
+        }
+      }
+    },
+    "document absent de l’opération" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document not in the operation"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document absent de l’opération"
+          }
+        }
+      }
+    },
+    "document BSON illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable BSON document"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document BSON illisible"
+          }
+        }
+      }
+    },
+    "document illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable document"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document illisible"
+          }
+        }
+      }
+    },
+    "document vide" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "empty document"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document vide"
+          }
+        }
+      }
+    },
+    "écriture interrompue : certains des %lld documents ont peut-être été écrits : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "write interrupted: some of the %lld documents may have been written: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "écriture interrompue : certains des %lld documents ont peut-être été écrits : %@"
+          }
+        }
+      }
+    },
+    "écriture refusée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "write refused"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "écriture refusée"
+          }
+        }
+      }
+    },
+    "Enregistrement SRV introuvable pour %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SRV record not found for %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrement SRV introuvable pour %@."
+          }
+        }
+      }
+    },
+    "expireAfterSeconds invalide" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "invalid expireAfterSeconds"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "expireAfterSeconds invalide"
+          }
+        }
+      }
+    },
+    "fichier corrompu (%@). Les écritures restent refusées tant qu’il est là : renommez-le, avec son fichier -journal s’il existe (par exemple en ajoutant .corrompu), et un journal vide sera créé à la prochaine écriture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "corrupted file (%@). Writes stay refused while it is there: rename it, with its -journal file if any (for example by adding .corrupted), and an empty journal will be created on the next write"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fichier corrompu (%@). Les écritures restent refusées tant qu’il est là : renommez-le, avec son fichier -journal s’il existe (par exemple en ajoutant .corrompu), et un journal vide sera créé à la prochaine écriture"
+          }
+        }
+      }
+    },
+    "filter manquant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "filter missing"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "filter manquant"
+          }
+        }
+      }
+    },
+    "format inconnu : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unknown format: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "format inconnu : %@"
+          }
+        }
+      }
+    },
+    "hidden manquant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hidden missing"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hidden manquant"
+          }
+        }
+      }
+    },
+    "Hôte injoignable." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host unreachable."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hôte injoignable."
+          }
+        }
+      }
+    },
+    "Hôte introuvable : %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host not found: %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hôte introuvable : %@."
+          }
+        }
+      }
+    },
+    "hôte SSH injoignable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH host unreachable"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hôte SSH injoignable"
+          }
+        }
+      }
+    },
+    "id invalide : opérateur $ refusé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "invalid id: $ operator refused"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "id invalide : opérateur $ refusé"
+          }
+        }
+      }
+    },
+    "id manquant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "id missing"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "id manquant"
+          }
+        }
+      }
+    },
+    "Identifiants illisibles : encode @ en %40 et : en %3A." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unreadable credentials: encode @ as %40 and : as %3A."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identifiants illisibles : encode @ en %40 et : en %3A."
+          }
+        }
+      }
+    },
+    "ids illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable ids"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ids illisible"
+          }
+        }
+      }
+    },
+    "ids manquant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ids missing"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ids manquant"
+          }
+        }
+      }
+    },
+    "impossible de créer %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unable to create %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "impossible de créer %@"
+          }
+        }
+      }
+    },
+    "Impossible de se connecter à MongoDB." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to connect to MongoDB."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de se connecter à MongoDB."
+          }
+        }
+      }
+    },
+    "insertion sans _id" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "insert without _id"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "insertion sans _id"
+          }
+        }
+      }
+    },
+    "journal indisponible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "journal unavailable"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "journal indisponible"
+          }
+        }
+      }
+    },
+    "journal indisponible : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "journal unavailable: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "journal indisponible : %@"
+          }
+        }
+      }
+    },
+    "keys illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable keys"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "keys illisible"
+          }
+        }
+      }
+    },
+    "keys manquant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "keys missing"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "keys manquant"
+          }
+        }
+      }
+    },
+    "known_hosts.json illisible : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable known_hosts.json: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "known_hosts.json illisible : %@"
+          }
+        }
+      }
+    },
+    "known_hosts.json non enregistré : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "known_hosts.json not saved: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "known_hosts.json non enregistré : %@"
+          }
+        }
+      }
+    },
+    "L’authentification SSH par mot de passe n’est pas prise en charge : utilise une clé (ssh-keygen -t ed25519)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH password authentication is not supported: use a key (ssh-keygen -t ed25519)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’authentification SSH par mot de passe n’est pas prise en charge : utilise une clé (ssh-keygen -t ed25519)."
+          }
+        }
+      }
+    },
+    "l’index _id ne peut pas être masqué" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the _id index cannot be hidden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "l’index _id ne peut pas être masqué"
+          }
+        }
+      }
+    },
+    "l’index _id ne peut pas être supprimé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the _id index cannot be dropped"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "l’index _id ne peut pas être supprimé"
+          }
+        }
+      }
+    },
+    "L’URI doit commencer par mongodb:// ou mongodb+srv://." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The URI must start with mongodb:// or mongodb+srv://."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’URI doit commencer par mongodb:// ou mongodb+srv://."
+          }
+        }
+      }
+    },
+    "L’URI ne contient aucun hôte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The URI contains no host."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’URI ne contient aucun hôte."
+          }
+        }
+      }
+    },
+    "La requête MongoDB a échoué." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The MongoDB query failed."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La requête MongoDB a échoué."
+          }
+        }
+      }
+    },
+    "La vérification TLS ne peut pas être désactivée : choisis le certificat CA du serveur." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS verification cannot be disabled: choose the server’s CA certificate."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vérification TLS ne peut pas être désactivée : choisis le certificat CA du serveur."
+          }
+        }
+      }
+    },
+    "Le fichier CA doit contenir un seul certificat." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The CA file must contain a single certificate."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier CA doit contenir un seul certificat."
+          }
+        }
+      }
+    },
+    "le tunnel ne gère pas TLS" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the tunnel does not support TLS"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "le tunnel ne gère pas TLS"
+          }
+        }
+      }
+    },
+    "lecture seule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "read-only"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lecture seule"
+          }
+        }
+      }
+    },
+    "Les clés RSA ne sont pas encore prises en charge. Crée une clé ed25519 (ssh-keygen -t ed25519) et ajoute sa clé publique sur le serveur." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RSA keys are not supported yet. Create an ed25519 key (ssh-keygen -t ed25519) and add its public key on the server."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les clés RSA ne sont pas encore prises en charge. Crée une clé ed25519 (ssh-keygen -t ed25519) et ajoute sa clé publique sur le serveur."
+          }
+        }
+      }
+    },
+    "mode manquant : check, skip ou replace" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mode missing: check, skip or replace"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mode manquant : check, skip ou replace"
+          }
+        }
+      }
+    },
+    "Mongo ne répond pas par le tunnel SSH après %@ s" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mongo does not answer through the SSH tunnel after %@ s"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mongo ne répond pas par le tunnel SSH après %@ s"
+          }
+        }
+      }
+    },
+    "mongodb+srv n’est pas pris en charge à travers un tunnel SSH." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mongodb+srv is not supported through an SSH tunnel."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mongodb+srv n’est pas pris en charge à travers un tunnel SSH."
+          }
+        }
+      }
+    },
+    "opération introuvable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "operation not found"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "opération introuvable"
+          }
+        }
+      }
+    },
+    "operation manquant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "operation missing"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "operation manquant"
+          }
+        }
+      }
+    },
+    "passphrase incorrecte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "incorrect passphrase"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "passphrase incorrecte"
+          }
+        }
+      }
+    },
+    "passphrase requise" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "passphrase required"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "passphrase requise"
+          }
+        }
+      }
+    },
+    "pipeline d’agrégation non pris en charge : utilisez des opérateurs ($set, $unset, $inc…)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aggregation pipeline not supported: use operators ($set, $unset, $inc…)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pipeline d’agrégation non pris en charge : utilisez des opérateurs ($set, $unset, $inc…)"
+          }
+        }
+      }
+    },
+    "port local du tunnel introuvable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "local tunnel port not found"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "port local du tunnel introuvable"
+          }
+        }
+      }
+    },
+    "port Mongo manquant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mongo port missing"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "port Mongo manquant"
+          }
+        }
+      }
+    },
+    "presse-papiers : _id en double, élément %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clipboard: duplicate _id, item %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "presse-papiers : _id en double, élément %lld"
+          }
+        }
+      }
+    },
+    "presse-papiers : aucun document" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clipboard: no documents"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "presse-papiers : aucun document"
+          }
+        }
+      }
+    },
+    "presse-papiers : l’élément %lld n’est pas un document" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clipboard: item %lld is not a document"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "presse-papiers : l’élément %lld n’est pas un document"
+          }
+        }
+      }
+    },
+    "presse-papiers illisible : %@ (position %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable clipboard: %@ (position %lld)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "presse-papiers illisible : %@ (position %lld)"
+          }
+        }
+      }
+    },
+    "ProxyJump illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unreadable ProxyJump"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ProxyJump illisible"
+          }
+        }
+      }
+    },
+    "Requête annulée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Query cancelled"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requête annulée"
+          }
+        }
+      }
+    },
+    "Résolution DNS trop longue : %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS resolution took too long: %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résolution DNS trop longue : %@."
+          }
+        }
+      }
+    },
+    "restauration interrompue : certains des %lld documents ont peut-être été restaurés : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "restore interrupted: some of the %lld documents may have been restored: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "restauration interrompue : certains des %lld documents ont peut-être été restaurés : %@"
+          }
+        }
+      }
+    },
+    "sans identifiants" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no credentials"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sans identifiants"
+          }
+        }
+      }
+    },
+    "schéma %lld inconnu, créé par une version plus récente de l’app" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unknown schema %lld, created by a newer version of the app"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "schéma %lld inconnu, créé par une version plus récente de l’app"
+          }
+        }
+      }
+    },
+    "ssh illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable ssh"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ssh illisible"
+          }
+        }
+      }
+    },
+    "TLS ne fonctionne pas avec une adresse IP : utilise le nom d’hôte du certificat." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS does not work with an IP address: use the host name of the certificate."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS ne fonctionne pas avec une adresse IP : utilise le nom d’hôte du certificat."
+          }
+        }
+      }
+    },
+    "tunnel SSH : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH tunnel: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tunnel SSH : %@"
+          }
+        }
+      }
+    },
+    "tunnel SSH fermé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH tunnel closed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tunnel SSH fermé"
+          }
+        }
+      }
+    },
+    "un index TTL porte sur un seul champ" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "a TTL index covers a single field"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un index TTL porte sur un seul champ"
+          }
+        }
+      }
+    },
+    "un seul ProxyJump" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "only one ProxyJump"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un seul ProxyJump"
+          }
+        }
+      }
+    },
+    "update sans opérateur : un document de remplacement est refusé ($set, $unset, $inc…)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "update without operators: a replacement document is refused ($set, $unset, $inc…)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "update sans opérateur : un document de remplacement est refusé ($set, $unset, $inc…)"
+          }
+        }
+      }
+    },
+    "update vide" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "empty update"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "update vide"
+          }
+        }
+      }
+    },
+    "utilisateur SSH manquant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH user missing"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "utilisateur SSH manquant"
+          }
+        }
+      }
+    },
+    "valeur non gérée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unsupported value"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "valeur non gérée"
+          }
+        }
+      }
+    },
+    "vérification de la clé d’hôte SSH indisponible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH host key verification unavailable"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vérification de la clé d’hôte SSH indisponible"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -26,7 +26,7 @@ extension SwiftEngine {
             case .dns: return "DNS"
             case .tcp: return "TCP"
             case .ssh: return "SSH"
-            case .auth: return "Authentification"
+            case .auth: return String(localized: "Authentification", bundle: .module)
             case .ping: return "Ping"
             }
         }
@@ -89,7 +89,7 @@ extension SwiftEngine {
                     failure = failure ?? error
                 }
             }
-            if resolved.isEmpty { throw failure ?? SwiftEngineError.failure("Aucun hôte.") }
+            if resolved.isEmpty { throw failure ?? SwiftEngineError.failure(String(localized: "Aucun hôte.", bundle: .module)) }
             return resolved
         }
         guard let resolvable else { return steps }
@@ -102,12 +102,14 @@ extension SwiftEngine {
                     try await Self.tcpConnect(candidate.host, candidate.port, timeout: tcpTimeout)
                     return
                 } catch {
+                    let address = "\(candidate.host):\(candidate.port)"
+                    let reason = ErrorMessages.shortMessage(for: error)
                     failure = failure ?? SwiftEngineError.failure(
-                        "\(candidate.host):\(candidate.port) : \(ErrorMessages.shortMessage(for: error))"
+                        String(localized: "\(address) : \(reason)", bundle: .module)
                     )
                 }
             }
-            throw failure ?? SwiftEngineError.failure("Aucun hôte.")
+            throw failure ?? SwiftEngineError.failure(String(localized: "Aucun hôte.", bundle: .module))
         }
         guard connected != nil else { return steps }
 
@@ -115,7 +117,7 @@ extension SwiftEngine {
         if let ssh = prepared.ssh {
             tunnel = await attempt(.ssh) {
                 guard let verifier = self.hostKeyVerifier else {
-                    throw SwiftEngineError.failure("vérification de la clé d’hôte SSH indisponible")
+                    throw SwiftEngineError.failure(String(localized: "vérification de la clé d’hôte SSH indisponible", bundle: .module))
                 }
                 return try await SSHTunnel.open(ssh, verifier: verifier)
             }
@@ -124,7 +126,7 @@ extension SwiftEngine {
 
         // MongoKitten authenticates while it connects: this step is the connection itself, with or without credentials.
         let hasCredentials = (params["user"] as? String)?.isEmpty == false
-        let session = await attempt(.auth, okMessage: hasCredentials ? nil : "sans identifiants") { () -> Session in
+        let session = await attempt(.auth, okMessage: hasCredentials ? nil : String(localized: "sans identifiants", bundle: .module)) { () -> Session in
             if let tunnel {
                 return try await Self.tunneledSession(
                     tunnel, prepared.settings, readOnly: false, serverSelectionTimeout: prepared.serverSelectionTimeout
@@ -141,7 +143,7 @@ extension SwiftEngine {
 
     /// The hosts of the `_mongodb._tcp` SRV records of `host`.
     private static func srvHosts(of host: String, dnsServer: String?) async throws -> [(host: String, port: Int)] {
-        let missing = SwiftEngineError.failure("Enregistrement SRV introuvable pour \(host).")
+        let missing = SwiftEngineError.failure(String(localized: "Enregistrement SRV introuvable pour \(host).", bundle: .module))
         let group = MultiThreadedEventLoopGroup.singleton
         let reply: Message
         do {
@@ -176,11 +178,11 @@ extension SwiftEngine {
                     _ = try SocketAddress.makeAddressResolvingHost(host, port: 0)
                     finish(.success(()))
                 } catch {
-                    finish(.failure(SwiftEngineError.failure("Hôte introuvable : \(host).")))
+                    finish(.failure(SwiftEngineError.failure(String(localized: "Hôte introuvable : \(host).", bundle: .module))))
                 }
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                finish(.failure(SwiftEngineError.failure("Résolution DNS trop longue : \(host).")))
+                finish(.failure(SwiftEngineError.failure(String(localized: "Résolution DNS trop longue : \(host).", bundle: .module))))
             }
         }
     }

@@ -32,8 +32,8 @@ public enum SSHConfig {
 
     /// Reads one `ProxyJump` value, `[user@]host[:port]`, where host may be an alias of the file.
     public static func resolveJump(_ config: String, _ value: String) throws -> Host {
-        if value.contains(",") { throw SwiftEngineError.failure("un seul ProxyJump") }
-        if value.contains(where: \.isWhitespace) { throw SwiftEngineError.failure("ProxyJump illisible") }
+        if value.contains(",") { throw SwiftEngineError.failure(String(localized: "un seul ProxyJump", bundle: .module)) }
+        if value.contains(where: \.isWhitespace) { throw SwiftEngineError.failure(String(localized: "ProxyJump illisible", bundle: .module)) }
         var rest = Substring(value)
         var user: String?
         if let at = rest.firstIndex(of: "@") {
@@ -44,12 +44,12 @@ public enum SSHConfig {
         if let colon = rest.firstIndex(of: ":") {
             let digits = rest[rest.index(after: colon)...]
             guard !digits.isEmpty, digits.allSatisfy(\.isASCII), digits.allSatisfy(\.isNumber), let number = Int(digits) else {
-                throw SwiftEngineError.failure("ProxyJump illisible")
+                throw SwiftEngineError.failure(String(localized: "ProxyJump illisible", bundle: .module))
             }
             port = number
             rest = rest[..<colon]
         }
-        if user?.isEmpty == true || rest.isEmpty { throw SwiftEngineError.failure("ProxyJump illisible") }
+        if user?.isEmpty == true || rest.isEmpty { throw SwiftEngineError.failure(String(localized: "ProxyJump illisible", bundle: .module)) }
         var resolved = resolve(config, host: String(rest))
         if let user { resolved.user = user }
         if let port { resolved.port = port }
@@ -90,8 +90,10 @@ public enum SSHConfig {
 
 public enum SSHPrivateKey {
     /// Citadel 0.12.1 reads neither PEM RSA keys nor signs with rsa-sha2, which OpenSSH 8.8+ requires.
-    public static let rsaUnsupported =
-        "Les clés RSA ne sont pas encore prises en charge. Crée une clé ed25519 (ssh-keygen -t ed25519) et ajoute sa clé publique sur le serveur."
+    public static let rsaUnsupported = String(
+        localized: "Les clés RSA ne sont pas encore prises en charge. Crée une clé ed25519 (ssh-keygen -t ed25519) et ajoute sa clé publique sur le serveur.",
+        bundle: .module
+    )
 
     /// DER of the rsaEncryption OID, 1.2.840.113549.1.1.1.
     private static let rsaEncryption = Data([0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01])
@@ -121,10 +123,13 @@ public enum SSHPrivateKey {
         if isRSA(key) { throw SwiftEngineError.failure(rsaUnsupported) }
         guard let text = text(key),
               let type = try? SSHKeyDetection.detectPrivateKeyType(from: text) else {
-            throw SwiftEngineError.failure("clé SSH illisible : seules les clés OpenSSH ed25519 sont prises en charge (ssh-keygen -t ed25519)")
+            throw SwiftEngineError.failure(String(localized: "clé SSH illisible : seules les clés OpenSSH ed25519 sont prises en charge (ssh-keygen -t ed25519)", bundle: .module))
         }
         guard type == .ed25519 else {
-            throw SwiftEngineError.failure("clé SSH \(type) non prise en charge : crée une clé ed25519 (ssh-keygen -t ed25519)")
+            let typeName = String(describing: type)
+            throw SwiftEngineError.failure(
+                String(localized: "clé SSH \(typeName) non prise en charge : crée une clé ed25519 (ssh-keygen -t ed25519)", bundle: .module)
+            )
         }
         do {
             let privateKey = try Curve25519.Signing.PrivateKey(sshEd25519: text, decryptionKey: passphrase.map { Data($0.utf8) })
@@ -132,22 +137,27 @@ public enum SSHPrivateKey {
         } catch {
             // A wrong passphrase decrypts to garbage and fails the check bytes; no passphrase fails before.
             let reason = String(describing: error)
-            if reason.contains("missingDecryptionKey") { throw SwiftEngineError.failure("passphrase requise") }
+            if reason.contains("missingDecryptionKey") { throw SwiftEngineError.failure(String(localized: "passphrase requise", bundle: .module)) }
             if reason.contains("invalidCheck") {
-                throw SwiftEngineError.failure(passphrase == nil ? "passphrase requise" : "passphrase incorrecte")
+                if passphrase == nil { throw SwiftEngineError.failure(String(localized: "passphrase requise", bundle: .module)) }
+                throw SwiftEngineError.failure(String(localized: "passphrase incorrecte", bundle: .module))
             }
-            throw SwiftEngineError.failure("clé SSH illisible")
+            throw SwiftEngineError.failure(String(localized: "clé SSH illisible", bundle: .module))
         }
     }
 }
 
 /// A local port on 127.0.0.1 relayed through SSH to the Mongo host.
 final class SSHTunnel {
-    static let passwordRefused =
-        "L’authentification SSH par mot de passe n’est pas prise en charge : utilise une clé (ssh-keygen -t ed25519)."
+    static let passwordRefused = String(
+        localized: "L’authentification SSH par mot de passe n’est pas prise en charge : utilise une clé (ssh-keygen -t ed25519).",
+        bundle: .module
+    )
 
-    static let keyMissing =
-        "clé SSH manquante : choisis une clé dans la connexion ou déclare un IdentityFile dans ~/.ssh/config"
+    static let keyMissing = String(
+        localized: "clé SSH manquante : choisis une clé dans la connexion ou déclare un IdentityFile dans ~/.ssh/config",
+        bundle: .module
+    )
 
     struct Request {
         var host: String
@@ -183,7 +193,7 @@ final class SSHTunnel {
         do {
             if let proxyJump = target.proxyJump {
                 if proxyJump.contains(",") || proxyJump.contains(where: \.isWhitespace) {
-                    throw SwiftEngineError.failure("un seul ProxyJump")
+                    throw SwiftEngineError.failure(String(localized: "un seul ProxyJump", bundle: .module))
                 }
                 let jumpHost = try SSHConfig.resolveJump(request.config, proxyJump)
                 let jumpSettings = try settings(jumpHost, request, key: request.jumpPrivateKey)
@@ -211,7 +221,7 @@ final class SSHTunnel {
             let server = try await listen(through: clients[0], mongoHost: mongoHost, mongoPort: request.mongoPort)
             guard let port = server.localAddress?.port else {
                 try? await server.close()
-                throw SwiftEngineError.failure("port local du tunnel introuvable")
+                throw SwiftEngineError.failure(String(localized: "port local du tunnel introuvable", bundle: .module))
             }
             return SSHTunnel(port: port, server: server, clients: clients, groups: groups)
         } catch {
@@ -232,7 +242,7 @@ final class SSHTunnel {
         _ request: Request,
         key: Data?
     ) throws -> SSHClientSettings {
-        guard let user = host.user, !user.isEmpty else { throw SwiftEngineError.failure("utilisateur SSH manquant") }
+        guard let user = host.user, !user.isEmpty else { throw SwiftEngineError.failure(String(localized: "utilisateur SSH manquant", bundle: .module)) }
         guard let key else {
             throw SwiftEngineError.failure(keyMissing)
         }
@@ -261,7 +271,7 @@ final class SSHTunnel {
             do {
                 return try verifier.store.fingerprint(for: id)
             } catch {
-                throw SwiftEngineError.failure("known_hosts.json illisible : \(error.localizedDescription)")
+                throw SwiftEngineError.failure(String(localized: "known_hosts.json illisible : \(error.localizedDescription)", bundle: .module))
             }
         }
         var known = try stored()
@@ -280,13 +290,13 @@ final class SSHTunnel {
                     continue
                 }
                 guard await verifier.prompt(host.hostname, host.port, presented) else {
-                    throw SwiftEngineError.failure("Connexion annulée : clé d’hôte SSH non acceptée")
+                    throw SwiftEngineError.failure(String(localized: "Connexion annulée : clé d’hôte SSH non acceptée", bundle: .module))
                 }
                 let saved: String
                 do {
                     saved = try verifier.store.save(presented, for: id)
                 } catch {
-                    throw SwiftEngineError.failure("known_hosts.json non enregistré : \(error.localizedDescription)")
+                    throw SwiftEngineError.failure(String(localized: "known_hosts.json non enregistré : \(error.localizedDescription)", bundle: .module))
                 }
                 guard saved == presented else { throw SSHHostKeyVerifier.changed(id: id, old: saved, new: presented) }
                 known = presented
@@ -342,15 +352,16 @@ final class SSHTunnel {
         } catch let error as SwiftEngineError {
             throw error
         } catch SSHClientError.allAuthenticationOptionsFailed {
-            throw SwiftEngineError.failure("authentification SSH refusée")
+            throw SwiftEngineError.failure(String(localized: "authentification SSH refusée", bundle: .module))
         } catch is AuthenticationFailed {
-            throw SwiftEngineError.failure("authentification SSH refusée")
+            throw SwiftEngineError.failure(String(localized: "authentification SSH refusée", bundle: .module))
         } catch is NIOConnectionError, is SocketAddressError, is IOError {
-            throw SwiftEngineError.failure("hôte SSH injoignable")
+            throw SwiftEngineError.failure(String(localized: "hôte SSH injoignable", bundle: .module))
         } catch ChannelError.connectTimeout(_) {
-            throw SwiftEngineError.failure("hôte SSH injoignable")
+            throw SwiftEngineError.failure(String(localized: "hôte SSH injoignable", bundle: .module))
         } catch {
-            throw SwiftEngineError.failure("tunnel SSH : \(error)")
+            let reason = String(describing: error)
+            throw SwiftEngineError.failure(String(localized: "tunnel SSH : \(reason)", bundle: .module))
         }
     }
 }

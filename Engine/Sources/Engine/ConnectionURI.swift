@@ -12,7 +12,7 @@ public struct ConnectionURI: Equatable {
     public static func parse(_ text: String) throws -> ConnectionURI {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let scheme = ["mongodb+srv://", "mongodb://"].first(where: text.hasPrefix) else {
-            throw SwiftEngineError.failure("L’URI doit commencer par mongodb:// ou mongodb+srv://.")
+            throw SwiftEngineError.failure(String(localized: "L’URI doit commencer par mongodb:// ou mongodb+srv://.", bundle: .module))
         }
         let rest = text.dropFirst(scheme.count)
         let queryStart = rest.firstIndex(of: "?") ?? rest.endIndex
@@ -21,7 +21,7 @@ public struct ConnectionURI: Equatable {
         let at = head.lastIndex(of: "@")
         let hosts = at.map { head[head.index(after: $0)...] } ?? head
         if hosts.prefix(while: { $0 != "/" }).isEmpty {
-            throw SwiftEngineError.failure("L’URI ne contient aucun hôte.")
+            throw SwiftEngineError.failure(String(localized: "L’URI ne contient aucun hôte.", bundle: .module))
         }
         guard let at else { return ConnectionURI(uri: text, user: nil, password: nil) }
 
@@ -32,7 +32,7 @@ public struct ConnectionURI: Equatable {
         guard let user = rawUser.removingPercentEncoding,
               rawPassword == nil || rawPassword?.removingPercentEncoding != nil
         else {
-            throw SwiftEngineError.failure("Identifiants illisibles : encode @ en %40 et : en %3A.")
+            throw SwiftEngineError.failure(String(localized: "Identifiants illisibles : encode @ en %40 et : en %3A.", bundle: .module))
         }
         return ConnectionURI(
             uri: scheme + hosts + rest[queryStart...],

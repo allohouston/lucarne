@@ -25,16 +25,16 @@ public enum ErrorMessages {
             return message(for: error)
         }
         if error is MongoAuthenticationError {
-            return L("Authentification MongoDB refusée.")
+            return String(localized: "Authentification MongoDB refusée.", bundle: .module)
         }
 
         switch error {
         case SSHClientError.allAuthenticationOptionsFailed, is AuthenticationFailed:
-            return L("Authentification SSH refusée.")
+            return String(localized: "Authentification SSH refusée.", bundle: .module)
         case is NIOConnectionError, is SocketAddressError, is IOError:
-            return L("Hôte injoignable.")
+            return String(localized: "Hôte injoignable.", bundle: .module)
         case ChannelError.connectTimeout:
-            return L("Délai de connexion dépassé.")
+            return String(localized: "Délai de connexion dépassé.", bundle: .module)
         default:
             break
         }
@@ -47,46 +47,42 @@ public enum ErrorMessages {
 
     private static func message(for reply: MongoGenericErrorReply) -> String {
         if reply.code == 26 || reply.codeName == "NamespaceNotFound" {
-            return L("Base ou collection introuvable.")
+            return String(localized: "Base ou collection introuvable.", bundle: .module)
         }
         if reply.code == 13 || reply.code == 18 || reply.codeName == "Unauthorized"
             || reply.codeName == "AuthenticationFailed"
         {
-            return L("Authentification MongoDB refusée.")
+            return String(localized: "Authentification MongoDB refusée.", bundle: .module)
         }
         let text = reply.errorMessage?.lowercased() ?? ""
         if text.contains("ns not found") || text.contains("namespace") {
-            return L("Base ou collection introuvable.")
+            return String(localized: "Base ou collection introuvable.", bundle: .module)
         }
         if text.contains("auth") || text.contains("credential") || text.contains("user") {
-            return L("Authentification MongoDB refusée.")
+            return String(localized: "Authentification MongoDB refusée.", bundle: .module)
         }
         if let message = reply.errorMessage, !message.isEmpty {
             return message
         }
-        return L("La requête MongoDB a échoué.")
+        return String(localized: "La requête MongoDB a échoué.", bundle: .module)
     }
 
     private static func message(for error: MongoError) -> String {
         switch error.kind {
         case .authenticationFailure:
-            return L("Authentification MongoDB refusée.")
+            return String(localized: "Authentification MongoDB refusée.", bundle: .module)
         case .queryTimeout:
-            return L("Délai de connexion dépassé.")
+            return String(localized: "Délai de connexion dépassé.", bundle: .module)
         case .cannotConnect:
             switch error.reason {
             case .noAvailableHosts, .handshakeFailed, .noHostSpecified:
-                return L("Hôte injoignable.")
+                return String(localized: "Hôte injoignable.", bundle: .module)
             default:
-                return L("Impossible de se connecter à MongoDB.")
+                return String(localized: "Impossible de se connecter à MongoDB.", bundle: .module)
             }
         default:
             break
         }
         return String(describing: error)
-    }
-
-    private static func L(_ defaultValue: String) -> String {
-        String(localized: String.LocalizationValue(defaultValue), locale: Locale(identifier: "fr"))
     }
 }
