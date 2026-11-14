@@ -10,20 +10,20 @@ final class AggregationEditorController: NSWindowController, NSTextViewDelegate 
     private let scroll = NSTextView.scrollableTextView()
     private var textView: NSTextView { scroll.documentView as! NSTextView }
     private let problem = NSTextField(labelWithString: "")
-    private let runButton = NSButton(title: "Exécuter", target: nil, action: nil)
+    private let runButton = NSButton(title: String(localized: "Exécuter"), target: nil, action: nil)
     private let stagePopup = NSPopUpButton(frame: .zero, pullsDown: true)
 
     static let stages: [(String, String)] = [
-        ("$match", "{ $match: { champ: \"valeur\" } }"),
-        ("$group", "{ $group: { _id: \"$champ\", total: { $sum: 1 } } }"),
+        ("$match", String(localized: "{ $match: { champ: \"valeur\" } }")),
+        ("$group", String(localized: "{ $group: { _id: \"$champ\", total: { $sum: 1 } } }")),
         ("$sort", "{ $sort: { total: -1 } }"),
-        ("$project", "{ $project: { _id: 0, champ: 1 } }"),
+        ("$project", String(localized: "{ $project: { _id: 0, champ: 1 } }")),
         ("$limit", "{ $limit: 20 }"),
         ("$skip", "{ $skip: 0 }"),
-        ("$unwind", "{ $unwind: \"$tableau\" }"),
-        ("$lookup", "{ $lookup: { from: \"autre\", localField: \"champ\", foreignField: \"_id\", as: \"lies\" } }"),
+        ("$unwind", String(localized: "{ $unwind: \"$tableau\" }")),
+        ("$lookup", String(localized: "{ $lookup: { from: \"autre\", localField: \"champ\", foreignField: \"_id\", as: \"lies\" } }")),
         ("$count", "{ $count: \"total\" }"),
-        ("$addFields", "{ $addFields: { nouveau: \"$champ\" } }"),
+        ("$addFields", String(localized: "{ $addFields: { nouveau: \"$champ\" } }")),
     ]
 
     init(namespace: String, pipeline: String) {
@@ -45,7 +45,7 @@ final class AggregationEditorController: NSWindowController, NSTextViewDelegate 
         textView.isAutomaticSpellingCorrectionEnabled = false
         textView.allowsUndo = true
         textView.delegate = self
-        textView.setAccessibilityLabel("Pipeline d’agrégation")
+        textView.setAccessibilityLabel(String(localized: "Pipeline d’agrégation"))
         let trimmed = pipeline.trimmingCharacters(in: .whitespacesAndNewlines)
         textView.string = trimmed.isEmpty ? "[\n  { $match: {} }\n]" : Self.layout(trimmed)
         scroll.borderType = .bezelBorder
@@ -55,17 +55,17 @@ final class AggregationEditorController: NSWindowController, NSTextViewDelegate 
         problem.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         problem.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        stagePopup.addItem(withTitle: "Ajouter une étape")
+        stagePopup.addItem(withTitle: String(localized: "Ajouter une étape"))
         for (name, _) in Self.stages { stagePopup.addItem(withTitle: name) }
         stagePopup.target = self
         stagePopup.action = #selector(addStage(_:))
-        stagePopup.setAccessibilityLabel("Ajouter une étape au pipeline")
+        stagePopup.setAccessibilityLabel(String(localized: "Ajouter une étape au pipeline"))
         runButton.target = self
         runButton.action = #selector(run(_:))
         runButton.bezelStyle = .rounded
         runButton.keyEquivalent = "\r"
         runButton.keyEquivalentModifierMask = [.command]
-        runButton.toolTip = "Exécuter le pipeline (⌘↩)"
+        runButton.toolTip = String(localized: "Exécuter le pipeline (⌘↩)")
         let bottom = NSStackView(views: [stagePopup, problem, runButton])
         bottom.orientation = .horizontal
 
@@ -94,7 +94,7 @@ final class AggregationEditorController: NSWindowController, NSTextViewDelegate 
     }
 
     func setNamespace(_ namespace: String) {
-        window?.title = "Agrégation · \(namespace)"
+        window?.title = String(localized: "Agrégation · \(namespace)")
     }
 
     func showResult(_ text: String, ok: Bool) {
@@ -111,7 +111,7 @@ final class AggregationEditorController: NSWindowController, NSTextViewDelegate 
     private func validate() -> Bool {
         switch parsePipeline(textView.string) {
         case .success(let stages):
-            showResult(countText(stages.count, one: "étape", many: "étapes"), ok: true)
+            showResult(countText(stages.count, one: String(localized: "étape"), many: String(localized: "étapes")), ok: true)
             runButton.isEnabled = true
             return true
         case .failure(let error):
@@ -123,7 +123,7 @@ final class AggregationEditorController: NSWindowController, NSTextViewDelegate 
 
     @objc private func run(_ sender: Any?) {
         guard validate() else { return }
-        showResult("exécution…", ok: true)
+        showResult(String(localized: "exécution…"), ok: true)
         onRun?(textView.string)
     }
 
@@ -189,7 +189,7 @@ func parsePipeline(_ text: String) -> Result<[Any], PipelineSyntaxError> {
         let prefix = trimmed.prefix(position)
         let line = prefix.filter(\.isNewline).count + 1
         let column = prefix.count - (prefix.lastIndex(where: \.isNewline).map { prefix.distance(from: prefix.startIndex, to: $0) + 1 } ?? 0) + 1
-        return .failure(PipelineSyntaxError(message: "\(message) (ligne \(line), colonne \(column))"))
+        return .failure(PipelineSyntaxError(message: String(localized: "\(message) (ligne \(line), colonne \(column))")))
     } catch {
         return .failure(PipelineSyntaxError(message: error.localizedDescription))
     }
@@ -198,7 +198,8 @@ func parsePipeline(_ text: String) -> Result<[Any], PipelineSyntaxError> {
 private func validStages(_ array: [Any]) -> Result<[Any], PipelineSyntaxError> {
     for (index, stage) in array.enumerated() {
         guard let object = stage as? OrderedObject, object.count == 1, let key = object.keys.first, key.hasPrefix("$") else {
-            return .failure(PipelineSyntaxError(message: "étape \(index + 1) : un objet avec un seul opérateur est attendu, { $match: … }"))
+            let number = index + 1
+            return .failure(PipelineSyntaxError(message: String(localized: "étape \(number) : un objet avec un seul opérateur est attendu, { $match: … }")))
         }
     }
     return .success(array)

@@ -52,7 +52,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
     private let journalField = NSTextField()
     private let languagePopup = NSPopUpButton()
     private let message = NSTextField(labelWithString: "")
-    private static let languages: [(String?, String)] = [(nil, "Langue du système"), ("fr", "Français"), ("en", "English")]
+    private static let languages: [(String?, String)] = [(nil, String(localized: "Langue du système")), ("fr", "Français"), ("en", "English")]
 
     init() {
         let window = NSWindow(
@@ -61,14 +61,14 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "Réglages"
+        window.title = String(localized: "Réglages")
         window.isReleasedWhenClosed = false
         super.init(window: window)
 
         let fields: [(NSTextField, String, String, String)] = [
-            (connectField, AppSettings.connectTimeoutKey, "4", "Délai de connexion (s)"),
-            (selectionField, AppSettings.serverSelectionTimeoutKey, "20 par tunnel SSH", "Sélection du serveur (s)"),
-            (socketField, AppSettings.socketTimeoutKey, "aucun", "Délai socket (s)"),
+            (connectField, AppSettings.connectTimeoutKey, "4", String(localized: "Délai de connexion (s)")),
+            (selectionField, AppSettings.serverSelectionTimeoutKey, String(localized: "20 par tunnel SSH"), String(localized: "Sélection du serveur (s)")),
+            (socketField, AppSettings.socketTimeoutKey, String(localized: "aucun"), String(localized: "Délai socket (s)")),
         ]
         var rows: [[NSView]] = []
         for (field, key, placeholder, title) in fields {
@@ -80,11 +80,10 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         journalField.placeholderString = AppSettings.defaultJournalLimit.formatted()
         journalField.stringValue = UserDefaults.standard.object(forKey: AppSettings.journalLimitKey) != nil
             ? String(AppSettings.journalLimit) : ""
-        journalField.setAccessibilityLabel("Plafond du journal, en documents")
-        rows.append([Self.label("Plafond du journal (documents)"), journalField])
+        journalField.setAccessibilityLabel(String(localized: "Plafond du journal, en documents"))
+        rows.append([Self.label(String(localized: "Plafond du journal (documents)")), journalField])
         let journalHelp = Self.help(
-            "Au-delà, une écriture en masse demande confirmation avant de journaliser tous les documents ; "
-                + "une écriture d’un document est refusée."
+            String(localized: "Au-delà, une écriture en masse demande confirmation avant de journaliser tous les documents ; une écriture d’un document est refusée.")
         )
         rows.append([NSGridCell.emptyContentView, journalHelp])
 
@@ -95,9 +94,9 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         languagePopup.selectItem(at: Self.languages.firstIndex { $0.0 == AppSettings.language } ?? 0)
         languagePopup.target = self
         languagePopup.action = #selector(languageChanged(_:))
-        languagePopup.setAccessibilityLabel("Langue de l’app")
-        rows.append([Self.label("Langue"), languagePopup])
-        rows.append([NSGridCell.emptyContentView, Self.help("Prend effet au prochain lancement.")])
+        languagePopup.setAccessibilityLabel(String(localized: "Langue de l’app"))
+        rows.append([Self.label(String(localized: "Langue")), languagePopup])
+        rows.append([NSGridCell.emptyContentView, Self.help(String(localized: "Prend effet au prochain lancement."))])
 
         for field in [connectField, selectionField, socketField, journalField] {
             field.delegate = self
@@ -109,7 +108,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         grid.columnSpacing = 10
         message.textColor = .systemRed
         message.font = .systemFont(ofSize: 12)
-        let defaults = Self.help("Les délais d’un favori, dans sa section avancée, priment sur ceux-ci. Vide : valeur par défaut.")
+        let defaults = Self.help(String(localized: "Les délais d’un favori, dans sa section avancée, priment sur ceux-ci. Vide : valeur par défaut."))
 
         let stack = NSStackView(views: [defaults, grid, message])
         stack.orientation = .vertical
@@ -162,7 +161,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             } else if let value = Int(text.replacingOccurrences(of: " ", with: "")), SwiftEngine.journalLimits.contains(value) {
                 UserDefaults.standard.set(value, forKey: AppSettings.journalLimitKey)
             } else {
-                message.stringValue = "Plafond du journal : un nombre entre 0 et 1 000 000."
+                message.stringValue = String(localized: "Plafond du journal : un nombre entre 0 et 1 000 000.")
                 return
             }
             onJournalLimit?(AppSettings.journalLimit)
@@ -175,7 +174,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         } else if let value = Double(text), value.isFinite, value > 0, value <= 3600 {
             UserDefaults.standard.set(value, forKey: key)
         } else {
-            message.stringValue = "Délai : un nombre de secondes entre 0 et 3 600."
+            message.stringValue = String(localized: "Délai : un nombre de secondes entre 0 et 3 600.")
         }
     }
 

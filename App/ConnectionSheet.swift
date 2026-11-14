@@ -76,7 +76,7 @@ private final class TestStepRow {
             symbol.textColor = .secondaryLabelColor
         }
         title.textColor = status == "pending" || status == "skipped" ? .secondaryLabelColor : .labelColor
-        message.stringValue = text ?? (status == "skipped" ? "non applicable" : "")
+        message.stringValue = text ?? (status == "skipped" ? String(localized: "non applicable") : "")
         message.textColor = status == "failed" ? .systemRed : .secondaryLabelColor
     }
 }
@@ -96,11 +96,11 @@ private final class ConnectionTestPanel: NSObject {
             defer: false
         )
         super.init()
-        window.title = "Test de connexion"
+        window.title = String(localized: "Test de connexion")
         list.orientation = .vertical
         list.alignment = .leading
         list.spacing = 8
-        let close = NSButton(title: "Fermer", target: self, action: #selector(closePanel(_:)))
+        let close = NSButton(title: String(localized: "Fermer"), target: self, action: #selector(closePanel(_:)))
         close.bezelStyle = .rounded
         close.keyEquivalent = "\r"
         for view in [list, close] {
@@ -151,24 +151,24 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private let uriField = NSTextField(string: "mongodb://127.0.0.1:27017")
     private let userField = NSTextField()
     private let passwordField = NSSecureTextField()
-    private let readOnlyBox = NSButton(checkboxWithTitle: "Lecture seule", target: nil, action: nil)
-    private let productionBox = NSButton(checkboxWithTitle: "Production", target: nil, action: nil)
-    private let sshBox = NSButton(checkboxWithTitle: "Tunnel SSH", target: nil, action: nil)
+    private let readOnlyBox = NSButton(checkboxWithTitle: String(localized: "Lecture seule"), target: nil, action: nil)
+    private let productionBox = NSButton(checkboxWithTitle: String(localized: "Production"), target: nil, action: nil)
+    private let sshBox = NSButton(checkboxWithTitle: String(localized: "Tunnel SSH"), target: nil, action: nil)
     private let sshHostField = NSTextField()
     private let sshUserField = NSTextField()
     private let sshMongoHostField = NSTextField()
     private let sshPortField = NSTextField(string: "27017")
     private let sshKeyLabel = NSTextField(labelWithString: "")
-    private let sshKeyChooseButton = NSButton(title: "Choisir…", target: nil, action: nil)
-    private let sshKeyClearButton = NSButton(title: "Retirer", target: nil, action: nil)
+    private let sshKeyChooseButton = NSButton(title: String(localized: "Choisir…"), target: nil, action: nil)
+    private let sshKeyClearButton = NSButton(title: String(localized: "Retirer"), target: nil, action: nil)
     private let sshKeyWarning = NSTextField(wrappingLabelWithString: SSHPrivateKey.rsaUnsupported)
-    private let sshFolderButton = NSButton(title: "Autoriser l’accès à ~/.ssh…", target: nil, action: nil)
+    private let sshFolderButton = NSButton(title: String(localized: "Autoriser l’accès à ~/.ssh…"), target: nil, action: nil)
     private let connectTimeoutField = NSTextField()
     private let serverSelectionTimeoutField = NSTextField()
     private let socketTimeoutField = NSTextField()
     private let caLabel = NSTextField(labelWithString: "")
-    private let caChooseButton = NSButton(title: "Choisir…", target: nil, action: nil)
-    private let caClearButton = NSButton(title: "Retirer", target: nil, action: nil)
+    private let caChooseButton = NSButton(title: String(localized: "Choisir…"), target: nil, action: nil)
+    private let caClearButton = NSButton(title: String(localized: "Retirer"), target: nil, action: nil)
     private var sshFolderRow: NSGridRow?
     private var sshKeyWarningRow: NSGridRow?
     private var sshRows: [NSGridRow] = []
@@ -192,7 +192,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             backing: .buffered,
             defer: false
         )
-        window.title = "Connexion"
+        window.title = String(localized: "Connexion")
         super.init(window: window)
         build()
     }
@@ -215,7 +215,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     func presentNew(on parent: NSWindow) {
         present(on: parent)
         newFavorite(nil)
-        if store.favorites.isEmpty { nameField.stringValue = "Local" }
+        if store.favorites.isEmpty { nameField.stringValue = String(localized: "Local") }
     }
 
     /// Opens straight on the choice of a Studio 3T export.
@@ -338,32 +338,32 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         separator.boxType = .separator
         let advancedSeparator = NSBox()
         advancedSeparator.boxType = .separator
-        let advancedTitle = NSTextField(labelWithString: "Avancé")
+        let advancedTitle = NSTextField(labelWithString: String(localized: "Avancé"))
         advancedTitle.font = .systemFont(ofSize: 11, weight: .semibold)
         advancedTitle.textColor = .secondaryLabelColor
         let grid = NSGridView(views: [
-            [label("Nom"), nameField],
-            [label("Dossier"), folderPopup],
-            [label("Couleur"), colorPopup],
-            [label("URI"), uriField],
-            [label("Utilisateur"), userField],
-            [label("Mot de passe"), passwordField],
+            [label(String(localized: "Nom")), nameField],
+            [label(String(localized: "Dossier")), folderPopup],
+            [label(String(localized: "Couleur")), colorPopup],
+            [label(String(localized: "URI")), uriField],
+            [label(String(localized: "Utilisateur")), userField],
+            [label(String(localized: "Mot de passe")), passwordField],
             [NSGridCell.emptyContentView, favoriteFlagsRow()],
             [separator, NSGridCell.emptyContentView],
             [NSGridCell.emptyContentView, sshBox],
-            [label("Hôte SSH"), sshHostField],
-            [label("Utilisateur SSH"), sshUserField],
-            [label("Hôte Mongo"), sshMongoHostField],
-            [label("Port Mongo"), sshPortField],
-            [label("Clé SSH"), sshKeyRow],
+            [label(String(localized: "Hôte SSH")), sshHostField],
+            [label(String(localized: "Utilisateur SSH")), sshUserField],
+            [label(String(localized: "Hôte Mongo")), sshMongoHostField],
+            [label(String(localized: "Port Mongo")), sshPortField],
+            [label(String(localized: "Clé SSH")), sshKeyRow],
             [NSGridCell.emptyContentView, sshFolderButton],
             [NSGridCell.emptyContentView, sshKeyWarning],
             [advancedSeparator, NSGridCell.emptyContentView],
             [NSGridCell.emptyContentView, advancedTitle],
-            [label("Connexion (s)"), connectTimeoutField],
-            [label("Sélection serveur (s)"), serverSelectionTimeoutField],
-            [label("Socket (s)"), socketTimeoutField],
-            [label("Certificat CA"), caRow],
+            [label(String(localized: "Connexion (s)")), connectTimeoutField],
+            [label(String(localized: "Sélection serveur (s)")), serverSelectionTimeoutField],
+            [label(String(localized: "Socket (s)")), socketTimeoutField],
+            [label(String(localized: "Certificat CA")), caRow],
         ])
         grid.translatesAutoresizingMaskIntoConstraints = false
         grid.rowSpacing = 10
@@ -396,17 +396,17 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         grid.row(at: 16).bottomPadding = 2
         grid.cell(for: advancedTitle)?.xPlacement = .leading
         for field in [connectTimeoutField, serverSelectionTimeoutField, socketTimeoutField] {
-            field.placeholderString = "défaut"
+            field.placeholderString = String(localized: "défaut")
         }
 
-        let folderButton = button("Nouveau dossier", #selector(newFolder(_:)))
-        let newButton = button("Nouveau", #selector(newFavorite(_:)))
-        let deleteButton = button("Supprimer", #selector(deleteSelection(_:)))
-        let importButton = button("Importer 3T", #selector(importStudio(_:)))
-        let saveButton = button("Enregistrer", #selector(saveFavorite(_:)))
-        let testConnectionButton = button("Tester", #selector(testConnection(_:)))
-        let connect = button("Connecter", #selector(connectFavorite(_:)))
-        let closeButton = button("Fermer", #selector(closeSheet(_:)))
+        let folderButton = button(String(localized: "Nouveau dossier"), #selector(newFolder(_:)))
+        let newButton = button(String(localized: "Nouveau"), #selector(newFavorite(_:)))
+        let deleteButton = button(String(localized: "Supprimer"), #selector(deleteSelection(_:)))
+        let importButton = button(String(localized: "Importer 3T"), #selector(importStudio(_:)))
+        let saveButton = button(String(localized: "Enregistrer"), #selector(saveFavorite(_:)))
+        let testConnectionButton = button(String(localized: "Tester"), #selector(testConnection(_:)))
+        let connect = button(String(localized: "Connecter"), #selector(connectFavorite(_:)))
+        let closeButton = button(String(localized: "Fermer"), #selector(closeSheet(_:)))
         connectButton = connect
         testButton = testConnectionButton
 
@@ -506,7 +506,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         uriField.stringValue = favorite.uri
         userField.stringValue = favorite.user
         passwordField.stringValue = ""
-        passwordField.placeholderString = favorite.hasPassword ? "enregistré" : ""
+        passwordField.placeholderString = favorite.hasPassword ? String(localized: "enregistré") : ""
         readOnlyBox.state = favorite.readOnly ? .on : .off
         productionBox.state = favorite.production ? .on : .off
         fillPopups(folderId: favorite.folderId, color: favorite.color)
@@ -526,7 +526,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
 
     private func editedFavorite() throws -> Favorite {
         let name = trimmed(nameField)
-        if name.isEmpty || trimmed(uriField).isEmpty { throw SheetError(message: "Le nom et l’URI sont requis.") }
+        if name.isEmpty || trimmed(uriField).isEmpty { throw SheetError(message: String(localized: "Le nom et l’URI sont requis.")) }
         // Typed, not pasted: the password still must not stay in the stored URI.
         try moveCredentialsOutOfURI()
         let uri = trimmed(uriField)
@@ -535,10 +535,10 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             let host = trimmed(sshHostField)
             let mongoHost = trimmed(sshMongoHostField)
             if host.isEmpty || mongoHost.isEmpty {
-                throw SheetError(message: "L’hôte SSH et l’hôte Mongo sont requis.")
+                throw SheetError(message: String(localized: "L’hôte SSH et l’hôte Mongo sont requis."))
             }
             guard let port = Int(trimmed(sshPortField)), (1...65535).contains(port) else {
-                throw SheetError(message: "Port Mongo invalide.")
+                throw SheetError(message: String(localized: "Port Mongo invalide."))
             }
             ssh = SSHTunnel(
                 host: host,
@@ -563,9 +563,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             color: color?.isEmpty == false ? color : nil,
             ssh: ssh,
             hasPassword: previous?.hasPassword ?? false,
-            connectTimeout: try optionalTimeout(connectTimeoutField, label: "Connexion"),
-            serverSelectionTimeout: try optionalTimeout(serverSelectionTimeoutField, label: "Sélection serveur"),
-            socketTimeout: try optionalTimeout(socketTimeoutField, label: "Socket"),
+            connectTimeout: try optionalTimeout(connectTimeoutField, label: String(localized: "Connexion")),
+            serverSelectionTimeout: try optionalTimeout(serverSelectionTimeoutField, label: String(localized: "Sélection serveur")),
+            socketTimeout: try optionalTimeout(socketTimeoutField, label: String(localized: "Socket")),
             caFile: caFile,
             caBookmark: caBookmark
         )
@@ -621,7 +621,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             colorPopup.lastItem?.representedObject = preset.hex ?? ""
         }
         if let color, !color.isEmpty, !favoriteColorPresets.contains(where: { $0.hex?.caseInsensitiveCompare(color) == .orderedSame }) {
-            colorPopup.addItem(withTitle: "Importée")
+            colorPopup.addItem(withTitle: String(localized: "Importée"))
             colorPopup.lastItem?.representedObject = color
         }
         select(colorPopup, value: color)
@@ -680,7 +680,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         let text = trimmed(field)
         if text.isEmpty { return nil }
         guard let value = Double(text), value.isFinite, value > 0 else {
-            throw SheetError(message: "\(label) : nombre strictement positif requis.")
+            throw SheetError(message: String(localized: "\(label) : nombre strictement positif requis."))
         }
         return value
     }
@@ -710,8 +710,8 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.message = "Choisir la clé privée SSH"
-        panel.prompt = "Choisir"
+        panel.message = String(localized: "Choisir la clé privée SSH")
+        panel.prompt = String(localized: "Choisir")
         guard let window else { return }
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let self, let url = panel.url else { return }
@@ -758,7 +758,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             sshKeyLabel.textColor = .labelColor
             sshKeyLabel.toolTip = identityFile
         } else {
-            sshKeyLabel.stringValue = "Aucune clé choisie"
+            sshKeyLabel.stringValue = String(localized: "Aucune clé choisie")
             sshKeyLabel.textColor = .secondaryLabelColor
             sshKeyLabel.toolTip = nil
         }
@@ -770,8 +770,8 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.message = "Choisir le certificat CA du serveur (PEM, un seul certificat)"
-        panel.prompt = "Choisir"
+        panel.message = String(localized: "Choisir le certificat CA du serveur (PEM, un seul certificat)")
+        panel.prompt = String(localized: "Choisir")
         guard let window else { return }
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let self, let url = panel.url else { return }
@@ -791,7 +791,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             caLabel.textColor = .labelColor
             caLabel.toolTip = caFile
         } else {
-            caLabel.stringValue = "Aucun certificat choisi"
+            caLabel.stringValue = String(localized: "Aucun certificat choisi")
             caLabel.textColor = .secondaryLabelColor
             caLabel.toolTip = nil
         }
@@ -813,9 +813,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     @objc private func newFolder(_ sender: Any?) {
         let parentId = selectedParentFolderId()
         let alert = NSAlert()
-        alert.messageText = "Nouveau dossier"
-        alert.addButton(withTitle: "Créer")
-        alert.addButton(withTitle: "Annuler")
+        alert.messageText = String(localized: "Nouveau dossier")
+        alert.addButton(withTitle: String(localized: "Créer"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
         alert.accessoryView = field
         guard let window else { return }
@@ -881,7 +881,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             guard let id = editingId else { return }
             let name = trimmed(nameField)
             if name.isEmpty {
-                alert(message: "Le nom du dossier est requis.")
+                alert(message: String(localized: "Le nom du dossier est requis."))
                 return
             }
             do {
@@ -957,8 +957,8 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.message = "Choisir un export URI Studio 3T"
-        panel.prompt = "Importer"
+        panel.message = String(localized: "Choisir un export URI Studio 3T")
+        panel.prompt = String(localized: "Importer")
         guard let window else { return }
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let self, let url = panel.url else { return }
@@ -972,13 +972,14 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
                 } else {
                     self.reloadTree(select: nil, folder: false)
                 }
-                let label = count > 1 ? "connexions importées" : "connexion importée"
-                var message = "\(count) \(label)."
+                var message = count > 1
+                    ? String(localized: "\(count) connexions importées.")
+                    : String(localized: "\(count) connexion importée.")
                 let needKey = items.filter(\.sshPasswordOnly).map(\.name)
                 if !needKey.isEmpty {
                     let shown = needKey.prefix(10).joined(separator: ", ") + (needKey.count > 10 ? "…" : "")
-                    message += "\n\n\(needKey.count) utilisaient un mot de passe SSH, qui n’est plus pris en charge : "
-                        + "choisis une clé SSH pour chacune (\(shown))."
+                    let needKeyCount = needKey.count
+                    message += "\n\n" + String(localized: "\(needKeyCount) utilisaient un mot de passe SSH, qui n’est plus pris en charge : choisis une clé SSH pour chacune (\(shown)).")
                 }
                 self.alert(message: message)
             } catch {
@@ -1018,12 +1019,12 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
 }
 
 let favoriteColorPresets: [(title: String, hex: String?)] = [
-    ("Aucune", nil),
-    ("Rouge", "D64545"),
-    ("Orange", "E08A1E"),
-    ("Vert", "2E8B57"),
-    ("Bleu", "3A7BD5"),
-    ("Violet", "7A5AF5"),
+    (String(localized: "Aucune"), nil),
+    (String(localized: "Rouge"), "D64545"),
+    (String(localized: "Orange"), "E08A1E"),
+    (String(localized: "Vert"), "2E8B57"),
+    (String(localized: "Bleu"), "3A7BD5"),
+    (String(localized: "Violet"), "7A5AF5"),
 ]
 
 func favoriteColor(_ hex: String?) -> NSColor? {

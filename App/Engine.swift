@@ -76,7 +76,7 @@ final class AppEngine {
             let granted = SSHFolderAccess.grantedPath.map { SSHPaths.isInside(configPath, directory: $0) } == true
             if granted, FileManager.default.fileExists(atPath: configPath) {
                 guard let text = try? String(contentsOfFile: configPath, encoding: .utf8) else {
-                    throw RpcFailure(message: "~/.ssh/config illisible")
+                    throw RpcFailure(message: String(localized: "~/.ssh/config illisible"))
                 }
                 config = text
             }
@@ -96,7 +96,7 @@ final class AppEngine {
         let expanded = paths.filter { !$0.isEmpty }.map { SSHPaths.expand($0) }
         guard let path = expanded.first(where: { FileManager.default.fileExists(atPath: $0) }) else { return nil }
         guard let key = FileManager.default.contents(atPath: path) else {
-            throw RpcFailure(message: "clé SSH illisible")
+            throw RpcFailure(message: String(localized: "clé SSH illisible"))
         }
         return key
     }

@@ -5,7 +5,7 @@ import Engine
 /// the time. The raw JSON stays one click away.
 final class ExplainPanelController: NSWindowController {
     private let rawScroll = NSTextView.scrollableTextView()
-    private let rawButton = NSButton(title: "Afficher le JSON brut", target: nil, action: nil)
+    private let rawButton = NSButton(title: String(localized: "Afficher le JSON brut"), target: nil, action: nil)
     private var rawHeight: NSLayoutConstraint?
 
     init(explain: [String: Any], namespace: String, filter: String) {
@@ -15,7 +15,7 @@ final class ExplainPanelController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "Explain · \(namespace)"
+        window.title = String(localized: "Explain · \(namespace)")
         window.minSize = NSSize(width: 480, height: 240)
         window.isReleasedWhenClosed = false
         super.init(window: window)
@@ -38,13 +38,13 @@ final class ExplainPanelController: NSWindowController {
         filterLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let figures = NSGridView(views: [
-            Self.row("Documents renvoyés", summary.returned.map(Self.number) ?? "—"),
-            Self.row("Documents examinés", summary.docsExamined.map(Self.number) ?? "—", alert: summary.collectionScan),
-            Self.row("Clés d’index examinées", summary.keysExamined.map(Self.number) ?? "—"),
-            Self.row("Examinés par document renvoyé", summary.examinedPerReturned.map { String(format: "%.1f", $0) } ?? "—"),
-            Self.row("Temps d’exécution", summary.milliseconds.map { "\($0) ms" } ?? "—"),
-            Self.row("Étapes", summary.stages.isEmpty ? "—" : summary.stages.joined(separator: " ← ")),
-            Self.row("Plans écartés", String(summary.rejectedPlans)),
+            Self.row(String(localized: "Documents renvoyés"), summary.returned.map(Self.number) ?? "—"),
+            Self.row(String(localized: "Documents examinés"), summary.docsExamined.map(Self.number) ?? "—", alert: summary.collectionScan),
+            Self.row(String(localized: "Clés d’index examinées"), summary.keysExamined.map(Self.number) ?? "—"),
+            Self.row(String(localized: "Examinés par document renvoyé"), summary.examinedPerReturned.map { String(format: "%.1f", $0) } ?? "—"),
+            Self.row(String(localized: "Temps d’exécution"), summary.milliseconds.map { String(localized: "\($0) ms") } ?? "—"),
+            Self.row(String(localized: "Étapes"), summary.stages.isEmpty ? "—" : summary.stages.joined(separator: " ← ")),
+            Self.row(String(localized: "Plans écartés"), String(summary.rejectedPlans)),
         ])
         figures.column(at: 0).xPlacement = .trailing
         figures.rowSpacing = 6
@@ -53,7 +53,7 @@ final class ExplainPanelController: NSWindowController {
         rawButton.target = self
         rawButton.action = #selector(toggleRaw(_:))
         rawButton.bezelStyle = .rounded
-        let close = NSButton(title: "Fermer", target: self, action: #selector(closePanel(_:)))
+        let close = NSButton(title: String(localized: "Fermer"), target: self, action: #selector(closePanel(_:)))
         close.bezelStyle = .rounded
         close.keyEquivalent = "\r"
         let buttons = NSStackView(views: [rawButton, NSView(), close])
@@ -98,25 +98,25 @@ final class ExplainPanelController: NSWindowController {
 
     static func headline(_ summary: ExplainSummary) -> String {
         if summary.collectionScan {
-            return "COLLSCAN : parcours complet de la collection, sans index"
+            return String(localized: "COLLSCAN : parcours complet de la collection, sans index")
         }
         if !summary.indexes.isEmpty {
-            return "IXSCAN : index \(summary.indexes.joined(separator: ", "))"
+            let names = summary.indexes.joined(separator: ", ")
+            return String(localized: "IXSCAN : index \(names)")
         }
-        if summary.stages.contains("EOF") { return "Collection inexistante : rien à lire" }
-        return summary.stages.first.map { "Plan : \($0)" } ?? "Plan inconnu"
+        if summary.stages.contains("EOF") { return String(localized: "Collection inexistante : rien à lire") }
+        return summary.stages.first.map { String(localized: "Plan : \($0)") } ?? String(localized: "Plan inconnu")
     }
 
     private static func advice(_ summary: ExplainSummary) -> String {
         if summary.collectionScan {
-            return "Chaque document de la collection est lu pour trouver ceux qui correspondent. "
-                + "Sur une grosse collection, un index sur les champs du filtre évite ce parcours."
+            return String(localized: "Chaque document de la collection est lu pour trouver ceux qui correspondent. Sur une grosse collection, un index sur les champs du filtre évite ce parcours.")
         }
         if let ratio = summary.examinedPerReturned, ratio > 10 {
-            return "L’index ne filtre qu’en partie : le serveur examine en moyenne \(Int(ratio)) documents "
-                + "par document renvoyé. Un index qui couvre plus de champs du filtre serait plus sélectif."
+            let average = Int(ratio)
+            return String(localized: "L’index ne filtre qu’en partie : le serveur examine en moyenne \(average) documents par document renvoyé. Un index qui couvre plus de champs du filtre serait plus sélectif.")
         }
-        return "Le filtre est servi par un index."
+        return String(localized: "Le filtre est servi par un index.")
     }
 
     private static func row(_ title: String, _ value: String, alert: Bool = false) -> [NSView] {
@@ -140,7 +140,7 @@ final class ExplainPanelController: NSWindowController {
         let show = rawScroll.isHidden
         rawScroll.isHidden = !show
         rawHeight?.constant = show ? 260 : 0
-        rawButton.title = show ? "Masquer le JSON brut" : "Afficher le JSON brut"
+        rawButton.title = show ? String(localized: "Masquer le JSON brut") : String(localized: "Afficher le JSON brut")
         var frame = window.frame
         let delta: CGFloat = show ? 270 : -270
         frame.size.height += delta

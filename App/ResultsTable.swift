@@ -33,7 +33,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     var onSelection: ((Int) -> Void)?
     var onCommit: ((DocumentUpdate) -> Void)?
     var onEditError: ((String) -> Void)?
-    var rootTitle = "Documents"
+    var rootTitle = String(localized: "Documents")
     private let table = DragTable()
     private let crumbBar = NSStackView()
     private var crumbHeight: NSLayoutConstraint!
@@ -128,8 +128,8 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         outline.allowsMultipleSelection = true
         outline.columnAutoresizingStyle = .noColumnAutoresizing
         outline.indentationPerLevel = 14
-        outline.setAccessibilityLabel("Arbre des documents")
-        for (id, title, width) in [("field", "Champ", 280.0), ("value", "Valeur", 380.0), ("type", "Type", 110.0)] {
+        outline.setAccessibilityLabel(String(localized: "Arbre des documents"))
+        for (id, title, width) in [("field", String(localized: "Champ"), 280.0), ("value", String(localized: "Valeur"), 380.0), ("type", String(localized: "Type"), 110.0)] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
             column.title = title
             column.width = width
@@ -161,7 +161,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     private func documentLabel(_ document: [String: Any]) -> String {
-        document["_id"].map { cellText($0, truncate: false) } ?? "(sans _id)"
+        document["_id"].map { cellText($0, truncate: false) } ?? String(localized: "(sans _id)")
     }
 
     @available(*, unavailable)
@@ -390,7 +390,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         let column = columns[index]
         guard let cellValue = value(line, column) else { return }
         guard let target = editTarget(line, column), let id = documents[line.root]["_id"] else {
-            if !isRootID(line, column) { onEditError?("ce champ n'est pas modifiable ici") }
+            if !isRootID(line, column) { onEditError?(String(localized: "ce champ n'est pas modifiable ici")) }
             return
         }
         if let flag = boolValue(cellValue) {
@@ -404,7 +404,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     private func chooseBool(row: Int, view: Int, column: Int, current: Bool) {
         let menu = NSMenu()
-        for (title, flag) in [("vrai", true), ("faux", false)] {
+        for (title, flag) in [(String(localized: "vrai"), true), (String(localized: "faux"), false)] {
             let item = NSMenuItem(title: title, action: #selector(boolChosen(_:)), keyEquivalent: "")
             item.target = self
             item.tag = flag ? 1 : 0
@@ -453,19 +453,20 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         guard let index = modelColumn(view) else { return }
         let column = columns[index]
         if canExpand(column) {
-            let item = NSMenuItem(title: "Déplier « \(column.id) » en colonnes", action: #selector(expandClicked(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: String(localized: "Déplier « \(column.id) » en colonnes"), action: #selector(expandClicked(_:)), keyEquivalent: "")
             item.target = self
             item.tag = index
             menu.addItem(item)
         }
         if let parent = column.parent {
-            let item = NSMenuItem(title: "Replier « \(parent.joined(separator: ".")) »", action: #selector(collapseClicked(_:)), keyEquivalent: "")
+            let parentPath = parent.joined(separator: ".")
+            let item = NSMenuItem(title: String(localized: "Replier « \(parentPath) »"), action: #selector(collapseClicked(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = parent
             menu.addItem(item)
         }
         if lines.indices.contains(row), let cellValue = value(lines[row], column), isContainer(cellValue) {
-            let item = NSMenuItem(title: "Step Into", action: #selector(stepClicked(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: String(localized: "Step Into"), action: #selector(stepClicked(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = [row, index]
             menu.addItem(item)
@@ -541,7 +542,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
                     .font: NSFont.systemFont(ofSize: 12),
                 ])
                 button.tag = depth
-                button.setAccessibilityLabel("Remonter à \(label)")
+                button.setAccessibilityLabel(String(localized: "Remonter à \(label)"))
                 crumbBar.addArrangedSubview(button)
             }
         }
@@ -742,10 +743,12 @@ private final class TreeNode {
 
     var valueText: String {
         if isSubdocument(value), let object = value as? [String: Any] {
-            return "{ \(object.count) champ\(object.count > 1 ? "s" : "") }"
+            let fieldCount = countText(object.count, one: String(localized: "champ"), many: String(localized: "champs"))
+            return "{ \(fieldCount) }"
         }
         if let array = value as? [Any] {
-            return "[ \(array.count) élément\(array.count > 1 ? "s" : "") ]"
+            let itemCount = countText(array.count, one: String(localized: "élément"), many: String(localized: "éléments"))
+            return "[ \(itemCount) ]"
         }
         return cellText(value, truncate: false)
     }
@@ -753,21 +756,21 @@ private final class TreeNode {
     var typeText: String {
         guard let value else { return "" }
         if value is NSNull { return "null" }
-        if value is String { return "Chaîne" }
+        if value is String { return String(localized: "Chaîne") }
         if let number = value as? NSNumber {
-            if boolValue(number) != nil { return "Booléen" }
-            return CFNumberIsFloatType(number) ? "Double" : "Entier"
+            if boolValue(number) != nil { return String(localized: "Booléen") }
+            return CFNumberIsFloatType(number) ? "Double" : String(localized: "Entier")
         }
         if let object = value as? [String: Any] {
             let names = [
                 "$oid": "ObjectId", "$date": "Date", "$numberLong": "Long", "$numberDecimal": "Decimal128",
-                "$numberInt": "Int32", "$numberDouble": "Double", "$binary": "Binaire",
+                "$numberInt": "Int32", "$numberDouble": "Double", "$binary": String(localized: "Binaire"),
                 "$regularExpression": "Regex", "$timestamp": "Timestamp",
             ]
             if let name = names.first(where: { object[$0.key] != nil })?.value { return name }
-            return isSubdocument(object) ? "Document" : "EJSON"
+            return isSubdocument(object) ? String(localized: "Document") : "EJSON"
         }
-        return value is [Any] ? "Tableau" : ""
+        return value is [Any] ? String(localized: "Tableau") : ""
     }
 }
 
@@ -975,49 +978,49 @@ func isInlineEditable(_ value: Any?) -> Bool {
 func typedEdit(_ text: String, original: Any?) -> Result<Any, EditError> {
     if original is String { return .success(text) }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    if trimmed.isEmpty { return .failure(EditError(message: "valeur vide")) }
+    if trimmed.isEmpty { return .failure(EditError(message: String(localized: "valeur vide"))) }
     if boolValue(original) != nil {
         guard trimmed == "true" || trimmed == "false" else {
-            return .failure(EditError(message: "booléen attendu : true ou false"))
+            return .failure(EditError(message: String(localized: "booléen attendu : true ou false")))
         }
         return .success(trimmed == "true")
     }
     if let number = original as? NSNumber {
         if CFNumberIsFloatType(number) {
             guard let double = Double(trimmed), double.isFinite else {
-                return .failure(EditError(message: "nombre attendu"))
+                return .failure(EditError(message: String(localized: "nombre attendu")))
             }
             return .success(["$numberDouble": "\(double)"])
         }
         guard let int = Int(trimmed) else {
-            return .failure(EditError(message: "entier attendu"))
+            return .failure(EditError(message: String(localized: "entier attendu")))
         }
         return .success(Int(Int32.min) <= int && int <= Int(Int32.max) ? int : ["$numberLong": String(int)])
     }
     if let object = original as? [String: Any], object.count == 1 {
         if object["$numberLong"] != nil {
-            guard let long = Int64(trimmed) else { return .failure(EditError(message: "entier attendu")) }
+            guard let long = Int64(trimmed) else { return .failure(EditError(message: String(localized: "entier attendu"))) }
             return .success(["$numberLong": String(long)])
         }
         if object["$numberDecimal"] != nil {
             guard Decimal(string: trimmed, locale: Locale(identifier: "en_US_POSIX")) != nil else {
-                return .failure(EditError(message: "décimal attendu"))
+                return .failure(EditError(message: String(localized: "décimal attendu")))
             }
             return .success(["$numberDecimal": trimmed])
         }
         if object["$oid"] != nil {
             guard trimmed.count == 24, trimmed.allSatisfy(\.isHexDigit) else {
-                return .failure(EditError(message: "ObjectId attendu : 24 caractères hexadécimaux"))
+                return .failure(EditError(message: String(localized: "ObjectId attendu : 24 caractères hexadécimaux")))
             }
             return .success(["$oid": trimmed.lowercased()])
         }
         if object["$date"] != nil {
             guard let date = utcDateFormat.date(from: trimmed) ?? parseISO(trimmed) else {
-                return .failure(EditError(message: "date ISO attendue, par exemple 2024-01-31T10:00:00.000Z"))
+                return .failure(EditError(message: String(localized: "date ISO attendue, par exemple 2024-01-31T10:00:00.000Z")))
             }
             return .success(["$date": isoWithFraction.string(from: date)])
         }
-        return .failure(EditError(message: "type non modifiable ici"))
+        return .failure(EditError(message: String(localized: "type non modifiable ici")))
     }
     if original == nil || original is NSNull {
         if trimmed == "null" { return .success(NSNull()) }
@@ -1027,7 +1030,7 @@ func typedEdit(_ text: String, original: Any?) -> Result<Any, EditError> {
         if let double = Double(trimmed), double.isFinite { return .success(double) }
         return .success(text)
     }
-    return .failure(EditError(message: "type non modifiable ici"))
+    return .failure(EditError(message: String(localized: "type non modifiable ici")))
 }
 
 private let utcDateFormat: DateFormatter = {

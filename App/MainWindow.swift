@@ -7,12 +7,12 @@ private struct QuerySyntaxError: Error {
 
 final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let colorBar = NSView()
-    private let connectionLabel = NSTextField(labelWithString: "Aucune connexion")
-    private let closeSessionButton = NSButton(title: "Déconnecter", target: nil, action: nil)
-    private let connectionButton = NSButton(title: "Connexion…", target: nil, action: nil)
-    private let reloadButton = NSButton(title: "Recharger", target: nil, action: nil)
-    private let reconnectButton = NSButton(title: "Reconnecter", target: nil, action: nil)
-    private let cancelButton = NSButton(title: "Annuler", target: nil, action: nil)
+    private let connectionLabel = NSTextField(labelWithString: String(localized: "Aucune connexion"))
+    private let closeSessionButton = NSButton(title: String(localized: "Déconnecter"), target: nil, action: nil)
+    private let connectionButton = NSButton(title: String(localized: "Connexion…"), target: nil, action: nil)
+    private let reloadButton = NSButton(title: String(localized: "Recharger"), target: nil, action: nil)
+    private let reconnectButton = NSButton(title: String(localized: "Reconnecter"), target: nil, action: nil)
+    private let cancelButton = NSButton(title: String(localized: "Annuler"), target: nil, action: nil)
     /// The find or aggregation the cancel button and Escape cancel; nil when none runs or it was left behind.
     private var runningRequestId: String?
     private lazy var statusBeforeCancel = status.trailingAnchor.constraint(
@@ -27,7 +27,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var connectionSheet: ConnectionSheetController?
     private let sidebar = SidebarView()
     private let results = ResultsTable()
-    private let status = NSTextField(labelWithString: "démarrage du moteur…")
+    private let status = NSTextField(labelWithString: String(localized: "démarrage du moteur…"))
     private var rpc: AppEngine?
     private var sessions: [Favorite] = []
     private var bulkProductionGate: BulkProductionGate?
@@ -47,24 +47,24 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var statusAfterReload: String?
     private var databasesByConnection: [String: [String]] = [:]
     private var suppressChrome = false
-    private let filterField = queryField("Filtre")
+    private let filterField = queryField(String(localized: "Filtre"))
     private let queryBuilder = QueryBuilderView()
     private let firstPageButton = pagerButton("«")
     private let previousPageButton = pagerButton("‹")
     private let nextPageButton = pagerButton("›")
     private let lastPageButton = pagerButton("»")
-    private let pageField = queryField("Page")
+    private let pageField = queryField(String(localized: "Page"))
     private let rangeLabel = NSTextField(labelWithString: "")
-    private let viewModeControl = NSSegmentedControl(labels: ["Table", "Arbre"], trackingMode: .selectOne, target: nil, action: nil)
+    private let viewModeControl = NSSegmentedControl(labels: [String(localized: "Table"), String(localized: "Arbre")], trackingMode: .selectOne, target: nil, action: nil)
     private let selectionLabel = NSTextField(labelWithString: "")
-    private let countButton = NSButton(title: "Compter", target: nil, action: nil)
+    private let countButton = NSButton(title: String(localized: "Compter"), target: nil, action: nil)
     private var page = 1
     private var knownCount: Int?
     private var pagingEnabled = false
-    private let projectionField = queryField("Projection")
-    private let sortField = queryField("Tri")
-    private let limitField = queryField("Limite")
-    private let pipelineField = queryField("Pipeline []")
+    private let projectionField = queryField(String(localized: "Projection"))
+    private let sortField = queryField(String(localized: "Tri"))
+    private let limitField = queryField(String(localized: "Limite"))
+    private let pipelineField = queryField(String(localized: "Pipeline []"))
     private let historyPopup = NSPopUpButton()
     private let tabBar = CollectionTabBar()
     private let queryLog = QueryLog()
@@ -81,7 +81,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "MongoExplorer"
+        window.title = About.name
         window.minSize = NSSize(width: 800, height: 560)
         window.setFrameAutosaveName("MainWindow")
         let contentHeight = window.contentRect(forFrameRect: window.frame).height
@@ -140,7 +140,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         reconnectButton.action = #selector(reconnectSession(_:))
         reconnectButton.bezelStyle = .rounded
         reconnectButton.font = .systemFont(ofSize: 12, weight: .regular)
-        reconnectButton.toolTip = "Rouvrir la connexion sans renvoyer l’écriture"
+        reconnectButton.toolTip = String(localized: "Rouvrir la connexion sans renvoyer l’écriture")
         reconnectButton.isHidden = true
         reconnectButton.translatesAutoresizingMaskIntoConstraints = false
 
@@ -148,7 +148,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         cancelButton.action = #selector(cancelRunningQuery(_:))
         cancelButton.bezelStyle = .rounded
         cancelButton.font = .systemFont(ofSize: 12, weight: .regular)
-        cancelButton.toolTip = "Annuler la requête en cours (Échap)"
+        cancelButton.toolTip = String(localized: "Annuler la requête en cours (Échap)")
         cancelButton.isHidden = true
         cancelButton.translatesAutoresizingMaskIntoConstraints = false
 
@@ -170,10 +170,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         pageField.target = self
         pageField.action = #selector(jumpToPage(_:))
         pageField.widthAnchor.constraint(equalToConstant: 52).isActive = true
-        configurePager(firstPageButton, #selector(showFirstPage(_:)), "Première page")
-        configurePager(previousPageButton, #selector(showPreviousPage(_:)), "Page précédente")
-        configurePager(nextPageButton, #selector(showNextPage(_:)), "Page suivante")
-        configurePager(lastPageButton, #selector(showLastPage(_:)), "Dernière page")
+        configurePager(firstPageButton, #selector(showFirstPage(_:)), String(localized: "Première page"))
+        configurePager(previousPageButton, #selector(showPreviousPage(_:)), String(localized: "Page précédente"))
+        configurePager(nextPageButton, #selector(showNextPage(_:)), String(localized: "Page suivante"))
+        configurePager(lastPageButton, #selector(showLastPage(_:)), String(localized: "Dernière page"))
         rangeLabel.font = .systemFont(ofSize: 12, weight: .regular)
         rangeLabel.textColor = .secondaryLabelColor
         rangeLabel.lineBreakMode = .byTruncatingTail
@@ -186,7 +186,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         countButton.action = #selector(countCollection(_:))
         countButton.bezelStyle = .rounded
         countButton.font = .systemFont(ofSize: 12, weight: .regular)
-        countButton.toolTip = "Compter les documents"
+        countButton.toolTip = String(localized: "Compter les documents")
         countButton.translatesAutoresizingMaskIntoConstraints = false
         countButton.setContentHuggingPriority(.required, for: .horizontal)
         projectionField.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -196,18 +196,18 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         limitField.setContentHuggingPriority(.required, for: .horizontal)
         limitField.widthAnchor.constraint(equalToConstant: 64).isActive = true
 
-        let executeButton = toolButton("Exécuter", #selector(executeQuery(_:)))
-        let aggregateButton = toolButton("Agréger", #selector(runAggregate(_:)))
-        let aggregationEditorButton = toolButton("Pipeline…", #selector(showAggregationEditor(_:)))
-        aggregationEditorButton.toolTip = "Éditer le pipeline sur plusieurs lignes (⌥⌘A)"
-        let saveQueryButton = toolButton("Enregistrer sous…", #selector(saveQueryAs(_:)))
-        let saveButton = toolButton("Enregistrer", #selector(saveRow(_:)))
-        let deleteButton = toolButton("Supprimer", #selector(deleteRow(_:)))
-        let insertButton = toolButton("Insérer", #selector(insertDocument(_:)))
-        let documentButton = toolButton("Document", #selector(editDocument(_:)))
-        let explainButton = toolButton("Explain", #selector(explainFind(_:)))
-        let indexButton = toolButton("Index", #selector(showIndexes(_:)))
-        let exportButton = toolButton("Exporter…", #selector(exportDocuments(_:)))
+        let executeButton = toolButton(String(localized: "Exécuter"), #selector(executeQuery(_:)))
+        let aggregateButton = toolButton(String(localized: "Agréger"), #selector(runAggregate(_:)))
+        let aggregationEditorButton = toolButton(String(localized: "Pipeline…"), #selector(showAggregationEditor(_:)))
+        aggregationEditorButton.toolTip = String(localized: "Éditer le pipeline sur plusieurs lignes (⌥⌘A)")
+        let saveQueryButton = toolButton(String(localized: "Enregistrer sous…"), #selector(saveQueryAs(_:)))
+        let saveButton = toolButton(String(localized: "Enregistrer"), #selector(saveRow(_:)))
+        let deleteButton = toolButton(String(localized: "Supprimer"), #selector(deleteRow(_:)))
+        let insertButton = toolButton(String(localized: "Insérer"), #selector(insertDocument(_:)))
+        let documentButton = toolButton(String(localized: "Document"), #selector(editDocument(_:)))
+        let explainButton = toolButton(String(localized: "Explain"), #selector(explainFind(_:)))
+        let indexButton = toolButton(String(localized: "Index"), #selector(showIndexes(_:)))
+        let exportButton = toolButton(String(localized: "Exporter…"), #selector(exportDocuments(_:)))
         historyPopup.target = self
         historyPopup.action = #selector(historyChosen(_:))
         historyPopup.font = .systemFont(ofSize: 12, weight: .regular)
@@ -249,8 +249,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         viewModeControl.target = self
         viewModeControl.action = #selector(viewModeChanged(_:))
         viewModeControl.selectedSegment = 0
-        viewModeControl.toolTip = "Afficher les documents en table (⌘1) ou en arbre (⌘2)"
-        viewModeControl.setAccessibilityLabel("Affichage des documents")
+        viewModeControl.toolTip = String(localized: "Afficher les documents en table (⌘1) ou en arbre (⌘2)")
+        viewModeControl.setAccessibilityLabel(String(localized: "Affichage des documents"))
         viewModeControl.translatesAutoresizingMaskIntoConstraints = false
 
         let right = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 560))
@@ -399,7 +399,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             guard let self else { return }
             self.selectionLabel.stringValue = count == 0
                 ? ""
-                : countText(count, one: "document sélectionné", many: "documents sélectionnés")
+                : countText(count, one: String(localized: "document sélectionné"), many: String(localized: "documents sélectionnés"))
         }
         updatePager(shown: 0, paging: false)
 
@@ -416,7 +416,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     func ready(rpc: AppEngine) {
         self.rpc = rpc
-        showStatus("moteur prêt", ok: true)
+        showStatus(String(localized: "moteur prêt"), ok: true)
     }
 
     func showStatus(_ text: String, ok: Bool, elapsed: TimeInterval? = nil) {
@@ -440,13 +440,13 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     /// Reopens the session (tunnel then client) without sending the lost write again.
     @objc func reconnectSession(_ sender: Any?) {
         guard let rpc, let id = reconnectId else { return }
-        showStatus("reconnexion…", ok: true)
+        showStatus(String(localized: "reconnexion…"), ok: true)
         rpc.request(method: "connections.reconnect", params: ["connection": id]) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.activeId == id else { return }
                 switch result {
                 case .success:
-                    self.showStatus("reconnecté", ok: true)
+                    self.showStatus(String(localized: "reconnecté"), ok: true)
                 case .failure(let error):
                     self.showStatus(error.localizedDescription, ok: false)
                     self.showReconnect(id)
@@ -488,10 +488,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         for favorite: Favorite, on parent: NSWindow?, action: String, done: @escaping (String?) -> Void
     ) {
         let alert = NSAlert()
-        alert.messageText = "Passphrase de la clé SSH"
-        alert.informativeText = "\(favorite.name). Laisser vide si la clé n’en a pas. Elle n’est pas enregistrée."
+        alert.messageText = String(localized: "Passphrase de la clé SSH")
+        alert.informativeText = String(localized: "\(favorite.name). Laisser vide si la clé n’en a pas. Elle n’est pas enregistrée.")
         alert.addButton(withTitle: action)
-        alert.addButton(withTitle: "Annuler")
+        alert.addButton(withTitle: String(localized: "Annuler"))
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
@@ -511,8 +511,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.message = "\(favorite.name) : choisir la clé SSH à utiliser"
-        panel.prompt = "Choisir"
+        panel.message = String(localized: "\(favorite.name) : choisir la clé SSH à utiliser")
+        panel.prompt = String(localized: "Choisir")
         guard let parent else {
             done(nil)
             return
@@ -592,9 +592,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func connect(_ favorite: Favorite, secrets: ConnectSecrets) {
         guard rpc != nil else { return }
-        prepareSSH(favorite, secrets, on: window, action: "Connecter", cancelled: { [weak self] in
+        prepareSSH(favorite, secrets, on: window, action: String(localized: "Connecter"), cancelled: { [weak self] in
             guard let self, self.sessions.isEmpty else { return }
-            self.showStatus("moteur prêt", ok: true)
+            self.showStatus(String(localized: "moteur prêt"), ok: true)
         }, proceed: { [weak self] favorite, secrets in
             self?.openConnection(favorite, secrets: secrets)
         })
@@ -610,7 +610,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             let access = SSHIdentityAccess(bookmark: bookmark)
             defer { access?.stop() }
             guard let access, let pem = try? Data(contentsOf: access.url) else {
-                throw RpcFailure(message: "certificat CA illisible : choisis-le à nouveau")
+                throw RpcFailure(message: String(localized: "certificat CA illisible : choisis-le à nouveau"))
             }
             caCertificate = pem
             if let refreshed = access.refreshedBookmark { saveCABookmark(favorite.id, bookmark: refreshed) }
@@ -662,7 +662,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             return
         }
         prepareSSH(
-            favorite, secrets, on: connectionSheet?.window, action: "Tester", cancelled: { done(nil) }
+            favorite, secrets, on: connectionSheet?.window, action: String(localized: "Tester"), cancelled: { done(nil) }
         ) { [weak self] favorite, secrets in
             guard let self else { return }
             let built: (params: [String: Any], access: SSHIdentityAccess?)
@@ -705,7 +705,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         clearResults()
         databasesByConnection[favorite.id] = nil
         reloadSidebar()
-        showStatus("connexion…", ok: true)
+        showStatus(String(localized: "connexion…"), ok: true)
         let requested = favorite.id
         rpc.request(method: "connections.connect", params: params) { [weak self] result in
             access?.stop()
@@ -781,14 +781,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func applyChrome() {
         guard let favorite = sessions.first(where: { $0.id == activeId }) else {
-            connectionLabel.stringValue = "Aucune connexion"
+            connectionLabel.stringValue = String(localized: "Aucune connexion")
             connectionLabel.textColor = .labelColor
             colorBar.layer?.backgroundColor = NSColor.clear.cgColor
-            window?.title = "MongoExplorer"
+            window?.title = About.name
             return
         }
         var connectionTitle = favorite.name
-        if favorite.readOnly { connectionTitle += " · lecture seule" }
+        if favorite.readOnly { connectionTitle += String(localized: " · lecture seule") }
         if favorite.production { connectionTitle += " · PROD" }
         connectionLabel.stringValue = connectionTitle
         let color = favoriteColor(favorite.color)
@@ -804,7 +804,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     @objc func executeQuery(_ sender: Any?) {
         guard let selection else {
-            showStatus("aucune collection", ok: false)
+            showStatus(String(localized: "aucune collection"), ok: false)
             return
         }
         resetPage()
@@ -813,9 +813,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     @objc func copyRow(_ sender: Any?) {
         if results.copySelectedRow() {
-            showStatus("ligne copiée", ok: true)
+            showStatus(String(localized: "ligne copiée"), ok: true)
         } else {
-            showStatus("aucune ligne", ok: false)
+            showStatus(String(localized: "aucune ligne"), ok: false)
         }
     }
 
@@ -824,7 +824,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         guard let rpc, var params = contextParams() else { return }
         let ids = results.selectedDocuments().compactMap { $0["_id"] }
         guard !ids.isEmpty else {
-            showStatus("aucun document sélectionné", ok: false)
+            showStatus(String(localized: "aucun document sélectionné"), ok: false)
             return
         }
         params["ids"] = ids
@@ -836,12 +836,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 case .success(let value):
                     let object = value as? [String: Any]
                     guard let text = object?["text"] as? String, let count = intValue(object?["count"]), count > 0 else {
-                        self.showStatus("documents introuvables : rechargez la page", ok: false)
+                        self.showStatus(String(localized: "documents introuvables : rechargez la page"), ok: false)
                         return
                     }
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
-                    self.showStatus(countText(count, one: "document copié", many: "documents copiés") + " (EJSON canonique)", ok: true)
+                    self.showStatus(countText(count, one: String(localized: "document copié"), many: String(localized: "documents copiés")) + String(localized: " (EJSON canonique)"), ok: true)
                 case .failure(let error):
                     self.showStatus(error.localizedDescription, ok: false)
                 }
@@ -854,11 +854,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         guard let rpc, let id = activeId, let window, var params = contextParams(),
               let favorite = sessions.first(where: { $0.id == id }), let selection else { return }
         guard !favorite.readOnly else {
-            showStatus("connexion en lecture seule", ok: false)
+            showStatus(String(localized: "connexion en lecture seule"), ok: false)
             return
         }
         guard let text = NSPasteboard.general.string(forType: .string), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            showStatus("presse-papiers vide", ok: false)
+            showStatus(String(localized: "presse-papiers vide"), ok: false)
             return
         }
         params["text"] = text
@@ -889,24 +889,27 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         window: NSWindow
     ) {
         let alert = NSAlert()
-        alert.messageText = "Coller \(countText(count, one: "document", many: "documents")) dans \(namespace.database).\(namespace.collection) ?"
-        var lines = ["Connexion : \(favorite.name)"]
+        let pasteCount = countText(count, one: String(localized: "document"), many: String(localized: "documents"))
+        let pasteTarget = "\(namespace.database).\(namespace.collection)"
+        alert.messageText = String(localized: "Coller \(pasteCount) dans \(pasteTarget) ?")
+        var lines = [String(localized: "Connexion : \(favorite.name)")]
         if existing > 0 {
-            lines.append("\(countText(existing, one: "document a", many: "documents ont")) un _id déjà présent dans la collection.")
-            lines.append("Ignorer les garde tels quels ; Remplacer les écrase, après les avoir enregistrés dans le journal.")
-            alert.addButton(withTitle: "Ignorer les existants")
-            alert.addButton(withTitle: "Remplacer les existants")
+            let existingCount = countText(existing, one: String(localized: "document a"), many: String(localized: "documents ont"))
+            lines.append(String(localized: "\(existingCount) un _id déjà présent dans la collection."))
+            lines.append(String(localized: "Ignorer les garde tels quels ; Remplacer les écrase, après les avoir enregistrés dans le journal."))
+            alert.addButton(withTitle: String(localized: "Ignorer les existants"))
+            alert.addButton(withTitle: String(localized: "Remplacer les existants"))
         } else {
-            alert.addButton(withTitle: "Insérer")
+            alert.addButton(withTitle: String(localized: "Insérer"))
         }
-        alert.addButton(withTitle: "Annuler")
-        if favorite.production { lines.append("Production : saisissez le nom exact de la base de données pour confirmer.") }
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        if favorite.production { lines.append(String(localized: "Production : saisissez le nom exact de la base de données pour confirmer.")) }
         alert.informativeText = lines.joined(separator: "\n")
         var field: NSTextField?
         if favorite.production {
             let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
             input.placeholderString = namespace.database
-            input.setAccessibilityLabel("Nom de la base de données")
+            input.setAccessibilityLabel(String(localized: "Nom de la base de données"))
             alert.accessoryView = input
             alert.window.initialFirstResponder = input
             let writing = existing > 0 ? Array(alert.buttons.prefix(2)) : [alert.buttons[0]]
@@ -930,19 +933,19 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func sendPaste(_ params: [String: Any]) {
         guard let rpc, let id = activeId else { return }
-        showStatus("collage…", ok: true)
+        showStatus(String(localized: "collage…"), ok: true)
         rpc.request(method: "documents.paste", params: params) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.activeId == id else { return }
                 switch result {
                 case .success(let value):
                     let object = value as? [String: Any]
-                    var parts = [countText(intValue(object?["inserted"]) ?? 0, one: "document inséré", many: "documents insérés")]
+                    var parts = [countText(intValue(object?["inserted"]) ?? 0, one: String(localized: "document inséré"), many: String(localized: "documents insérés"))]
                     if let replaced = intValue(object?["replaced"]) {
-                        parts.append(countText(replaced, one: "remplacé", many: "remplacés"))
+                        parts.append(countText(replaced, one: String(localized: "remplacé"), many: String(localized: "remplacés")))
                     }
                     if let skipped = intValue(object?["skipped"]), skipped > 0 {
-                        parts.append(countText(skipped, one: "ignoré", many: "ignorés"))
+                        parts.append(countText(skipped, one: String(localized: "ignoré"), many: String(localized: "ignorés")))
                     }
                     self.statusAfterReload = parts.joined(separator: ", ")
                     if let selection = self.selection {
@@ -958,7 +961,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     @objc func saveRow(_ sender: Any?) {
         guard let update = results.pendingUpdate() else {
-            showStatus("aucune modification", ok: true)
+            showStatus(String(localized: "aucune modification"), ok: true)
             return
         }
         write(update)
@@ -999,7 +1002,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     @objc func newResultTab(_ sender: Any?) {
         storeFields()
-        var tab = ResultTab(title: "Requête \(tabs.count + 1)")
+        var tab = ResultTab(title: String(localized: "Requête \(tabs.count + 1)"))
         tab.connectionId = activeId
         tab.database = selection?.database
         tab.collection = selection?.collection
@@ -1061,7 +1064,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.databasesByConnection[id] = names
                     self.reloadSidebar()
                     if self.activeId == id {
-                        self.showStatus(countText(names.count, one: "base", many: "bases"), ok: true)
+                        self.showStatus(countText(names.count, one: String(localized: "base"), many: String(localized: "bases")), ok: true)
                     }
                 case .failure(let error):
                     if self.activeId == id {
@@ -1108,8 +1111,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func runFind(database: String, collection: String, record: Bool) {
         guard let filter = parseFilter() else { return }
-        let projection = optionalJSON(projectionField.stringValue, label: "projection")
-        let sort = optionalJSON(sortField.stringValue, label: "tri")
+        let projection = optionalJSON(projectionField.stringValue, label: String(localized: "projection"))
+        let sort = optionalJSON(sortField.stringValue, label: String(localized: "tri"))
         guard projection.ok, sort.ok else { return }
         let limit = currentLimit()
         var params = baseParams(database: database, collection: collection)
@@ -1124,7 +1127,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     @objc func runAggregate(_ sender: Any?) {
         guard let selection else {
-            showStatus("aucune collection", ok: false)
+            showStatus(String(localized: "aucune collection"), ok: false)
             return
         }
         guard let pipeline = parsePipelineField() else { return }
@@ -1136,7 +1139,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     @objc func showAggregationEditor(_ sender: Any?) {
         guard let selection else {
-            showStatus("aucune collection", ok: false)
+            showStatus(String(localized: "aucune collection"), ok: false)
             return
         }
         let namespace = "\(selection.database).\(selection.collection)"
@@ -1186,7 +1189,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         reloadButton.isEnabled = true
         reloadHistory()
         let started = Date()
-        showStatus("lecture…", ok: true)
+        showStatus(String(localized: "lecture…"), ok: true)
         rpc.request(method: method, params: params) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.findToken == token, self.activeId == id else { return }
@@ -1200,14 +1203,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.updatePager(shown: documents.count, paging: paging)
                     if method == "aggregate.run" {
                         self.aggregationEditor?.showResult(
-                            countText(documents.count, one: "document", many: "documents") + (documents.count >= 200 ? " (200 au plus)" : ""),
+                            countText(documents.count, one: String(localized: "document"), many: String(localized: "documents")) + (documents.count >= 200 ? String(localized: " (200 au plus)") : ""),
                             ok: true
                         )
                     }
                     let written = self.statusAfterReload
                     self.statusAfterReload = nil
                     self.showStatus(
-                        written ?? countText(documents.count, one: "document", many: "documents"),
+                        written ?? countText(documents.count, one: String(localized: "document"), many: String(localized: "documents")),
                         ok: true,
                         elapsed: Date().timeIntervalSince(started)
                     )
@@ -1238,7 +1241,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             DispatchQueue.main.async {
                 guard let self, self.findToken == token else { return }
                 if case .success(let value) = result, (value as? [String: Any])?["serverKilled"] as? Bool == false {
-                    self.showStatus("Requête annulée · arrêt côté serveur impossible", ok: false)
+                    self.showStatus(String(localized: "Requête annulée · arrêt côté serveur impossible"), ok: false)
                 } else if case .failure(let error) = result {
                     self.showStatus(error.localizedDescription, ok: false)
                 }
@@ -1257,14 +1260,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     @objc func deleteRow(_ sender: Any?) {
         guard !results.isSteppedInto else {
-            showStatus("remontez au niveau des documents pour supprimer", ok: false)
+            showStatus(String(localized: "remontez au niveau des documents pour supprimer"), ok: false)
             return
         }
         guard let document = results.selectedDocument(), let id = document["_id"] else {
-            showStatus("aucune ligne", ok: false)
+            showStatus(String(localized: "aucune ligne"), ok: false)
             return
         }
-        confirm("Supprimer ce document ?", action: "Supprimer") { [weak self] in
+        confirm(String(localized: "Supprimer ce document ?"), action: String(localized: "Supprimer")) { [weak self] in
             guard let self, var params = self.contextParams() else { return }
             params["id"] = id
             self.mutate("documents.delete", params)
@@ -1273,10 +1276,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     @objc func insertDocument(_ sender: Any?) {
         guard let window, contextParams() != nil else { return }
-        jsonSheet.show(on: window, title: "Nouveau document", body: "{\n\n}", commitTitle: "Insérer") { [weak self] text in
+        jsonSheet.show(on: window, title: String(localized: "Nouveau document"), body: "{\n\n}", commitTitle: String(localized: "Insérer")) { [weak self] text in
             guard let self else { return }
             guard let document = parseJSONObject(text) else {
-                self.showStatus("document JSON invalide", ok: false)
+                self.showStatus(String(localized: "document JSON invalide"), ok: false)
                 return
             }
             guard var params = self.contextParams() else { return }
@@ -1287,7 +1290,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     @objc func editDocument(_ sender: Any?) {
         guard !results.isSteppedInto else {
-            showStatus("remontez au niveau des documents pour modifier", ok: false)
+            showStatus(String(localized: "remontez au niveau des documents pour modifier"), ok: false)
             return
         }
         guard let window,
@@ -1296,14 +1299,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
               let database = selection?.database,
               let collection = selection?.collection,
               let connection = activeId else {
-            showStatus("aucune ligne", ok: false)
+            showStatus(String(localized: "aucune ligne"), ok: false)
             return
         }
         jsonSheet.show(
             on: window,
-            title: "Document",
+            title: String(localized: "Document"),
             body: prettyJSON(document),
-            commitTitle: "Mettre à jour",
+            commitTitle: String(localized: "Mettre à jour"),
             windowed: true,
             accepts: { jsonObjectError($0) }
         ) { [weak self] text in
@@ -1330,8 +1333,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 case .success(let value):
                     let explain = (value as? [String: Any])?["explain"] as? [String: Any] ?? [:]
                     let summary = ExplainSummary(explain: explain)
+                    let headline = ExplainPanelController.headline(summary)
                     self.showStatus(
-                        "explain · \(ExplainPanelController.headline(summary))",
+                        String(localized: "explain · \(headline)"),
                         ok: !summary.collectionScan,
                         elapsed: Date().timeIntervalSince(started)
                     )
@@ -1350,16 +1354,16 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     @objc func exportDocuments(_ sender: Any?) {
         guard let rpc, let id = activeId, let window else { return }
         guard let selection else {
-            showStatus("aucune collection", ok: false)
+            showStatus(String(localized: "aucune collection"), ok: false)
             return
         }
         guard exporter == nil else {
-            showStatus("un export est déjà en cours", ok: false)
+            showStatus(String(localized: "un export est déjà en cours"), ok: false)
             return
         }
         guard let filter = parseFilter() else { return }
-        let projection = optionalJSON(projectionField.stringValue, label: "projection")
-        let sort = optionalJSON(sortField.stringValue, label: "tri")
+        let projection = optionalJSON(projectionField.stringValue, label: String(localized: "projection"))
+        let sort = optionalJSON(sortField.stringValue, label: String(localized: "tri"))
         guard projection.ok, sort.ok else { return }
         let request = ExportRequest(
             connection: id, database: selection.database, collection: selection.collection,
@@ -1377,7 +1381,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     @objc func showIndexes(_ sender: Any?) {
         guard let rpc, let id = activeId, let favorite = sessions.first(where: { $0.id == id }) else { return }
         guard let selection else {
-            showStatus("aucune collection", ok: false)
+            showStatus(String(localized: "aucune collection"), ok: false)
             return
         }
         indexPanel?.close()
@@ -1388,10 +1392,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func editValue(id: Any, path: String, value current: Any?) {
         guard let window else { return }
-        jsonSheet.show(on: window, title: path, body: prettyJSON(current ?? NSNull()), commitTitle: "Enregistrer") { [weak self] text in
+        jsonSheet.show(on: window, title: path, body: prettyJSON(current ?? NSNull()), commitTitle: String(localized: "Enregistrer")) { [weak self] text in
             guard let self else { return }
             guard let value = parseJSONValue(text) else {
-                self.showStatus("JSON invalide", ok: false)
+                self.showStatus(String(localized: "JSON invalide"), ok: false)
                 return
             }
             guard var params = self.contextParams() else { return }
@@ -1450,11 +1454,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     /// Counts the documents the filter of the tab matches, then asks before writing to all of them.
     private func startBulk(update: Bool) {
         guard selection != nil else {
-            showStatus("aucune collection", ok: false)
+            showStatus(String(localized: "aucune collection"), ok: false)
             return
         }
         if sessions.first(where: { $0.id == activeId })?.readOnly == true {
-            showStatus("connexion en lecture seule", ok: false)
+            showStatus(String(localized: "connexion en lecture seule"), ok: false)
             return
         }
         guard let filter = parseFilter() else { return }
@@ -1462,7 +1466,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         countMatching { [weak self] count in
             guard let self else { return }
             guard count > 0 else {
-                self.showStatus("aucun document ne correspond au filtre", ok: false)
+                self.showStatus(String(localized: "aucun document ne correspond au filtre"), ok: false)
                 return
             }
             self.presentBulk(update: update, filter: filter, filterText: filterText, count: count, text: "{ $set: {  } }", problem: nil)
@@ -1475,23 +1479,27 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         let database = selection.database
         let production = sessions.first(where: { $0.id == activeId })?.production == true
         let alert = NSAlert()
-        alert.messageText = update ? "Mettre à jour en masse" : "Supprimer en masse"
+        alert.messageText = update ? String(localized: "Mettre à jour en masse") : String(localized: "Supprimer en masse")
+        let shownFilter = filterText.isEmpty ? "{}" : filterText
+        let matchCount = countText(count, one: String(localized: "document correspond"), many: String(localized: "documents correspondent"))
         var lines = [
             "\(database).\(selection.collection)",
-            "Filtre : \(filterText.isEmpty ? "{}" : filterText)",
-            "\(countText(count, one: "document correspond", many: "documents correspondent")) au filtre.",
+            String(localized: "Filtre : \(shownFilter)"),
+            String(localized: "\(matchCount) au filtre."),
         ]
         if filter.isEmpty {
-            lines.append("Le filtre est vide : l’opération s’applique à toute la collection.")
+            lines.append(String(localized: "Le filtre est vide : l’opération s’applique à toute la collection."))
             alert.alertStyle = .critical
         }
         if production {
-            lines.append("Production : saisissez le nom exact de la base de données pour confirmer.")
+            lines.append(String(localized: "Production : saisissez le nom exact de la base de données pour confirmer."))
         }
         alert.informativeText = lines.joined(separator: "\n")
-        alert.addButton(withTitle: "\(update ? "Mettre à jour" : "Supprimer") \(countText(count, one: "document", many: "documents"))")
+        let actionVerb = update ? String(localized: "Mettre à jour") : String(localized: "Supprimer")
+        let actionCount = countText(count, one: String(localized: "document"), many: String(localized: "documents"))
+        alert.addButton(withTitle: String(localized: "\(actionVerb) \(actionCount)"))
         if !update { alert.buttons[0].hasDestructiveAction = true }
-        alert.addButton(withTitle: "Annuler")
+        alert.addButton(withTitle: String(localized: "Annuler"))
 
         var editor: NSTextView?
         var productionField: NSTextField?
@@ -1547,10 +1555,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                         params["update"] = object
                         issue = nil
                     } else {
-                        issue = "L’update doit contenir des opérateurs ($set, $unset, $inc…)."
+                        issue = String(localized: "L’update doit contenir des opérateurs ($set, $unset, $inc…).")
                     }
                 case .failure(let error):
-                    issue = "Update invalide : \(error.message)"
+                    issue = String(localized: "Update invalide : \(error.message)")
                 }
                 if let issue {
                     DispatchQueue.main.async {
@@ -1564,7 +1572,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     private func addProductionConfirmField(to accessory: NSView, database: String, y: CGFloat) -> NSTextField {
-        let label = NSTextField(labelWithString: "Base de données (\(database)) :")
+        let label = NSTextField(labelWithString: String(localized: "Base de données (\(database)) :"))
         label.font = .systemFont(ofSize: 12, weight: .regular)
         label.frame = NSRect(x: 0, y: y + 28, width: 440, height: 16)
         let field = NSTextField(frame: NSRect(x: 0, y: y, width: 440, height: 24))
@@ -1577,7 +1585,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private func sendBulk(update: Bool, _ params: [String: Any]) {
         guard let rpc, let id = activeId else { return }
         let started = Date()
-        showStatus("écriture…", ok: true)
+        showStatus(String(localized: "écriture…"), ok: true)
         rpc.request(method: update ? "documents.updateMany" : "documents.deleteMany", params: params) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.activeId == id else { return }
@@ -1587,11 +1595,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     if update {
                         let modified = intValue(object?["modifiedCount"]) ?? 0
                         let matched = intValue(object?["matchedCount"]) ?? 0
-                        self.statusAfterReload = "\(countText(modified, one: "document modifié", many: "documents modifiés")) "
-                            + "(\(countText(matched, one: "trouvé", many: "trouvés")))"
+                        let modifiedText = countText(modified, one: String(localized: "document modifié"), many: String(localized: "documents modifiés"))
+                        let matchedText = countText(matched, one: String(localized: "trouvé"), many: String(localized: "trouvés"))
+                        self.statusAfterReload = "\(modifiedText) (\(matchedText))"
                     } else {
                         let deleted = intValue(object?["deletedCount"]) ?? 0
-                        self.statusAfterReload = countText(deleted, one: "document supprimé", many: "documents supprimés")
+                        self.statusAfterReload = countText(deleted, one: String(localized: "document supprimé"), many: String(localized: "documents supprimés"))
                     }
                     self.resetPage()
                     if let selection = self.selection {
@@ -1619,11 +1628,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         showStatus(refusal, ok: false)
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "\(countText(count, one: "document dépasse", many: "documents dépassent")) le plafond du journal (\(limit))"
-        alert.informativeText = "Avant l’écriture, l’image de chaque document sera quand même enregistrée dans le journal : "
-            + "cela peut être long et occuper de l’espace disque."
-        alert.addButton(withTitle: "Écrire quand même")
-        alert.addButton(withTitle: "Annuler")
+        let exceedCount = countText(count, one: String(localized: "document dépasse"), many: String(localized: "documents dépassent"))
+        alert.messageText = String(localized: "\(exceedCount) le plafond du journal (\(limit))")
+        alert.informativeText = String(localized: "Avant l’écriture, l’image de chaque document sera quand même enregistrée dans le journal : cela peut être long et occuper de l’espace disque.")
+        alert.addButton(withTitle: String(localized: "Écrire quand même"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
         alert.beginSheetModal(for: window) { response in
             if response == .alertFirstButtonReturn { done() }
         }
@@ -1634,7 +1643,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         let alert = NSAlert()
         alert.messageText = message
         alert.addButton(withTitle: action)
-        alert.addButton(withTitle: "Annuler")
+        alert.addButton(withTitle: String(localized: "Annuler"))
         alert.beginSheetModal(for: window) { response in
             if response == .alertFirstButtonReturn { done() }
         }
@@ -1660,9 +1669,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         do {
             return (true, try ShellSyntax.parseOrdered(trimmed))
         } catch ShellSyntax.Error.syntax(let message, let position) {
-            showStatus("\(label) invalide : \(message) (position \(position))", ok: false)
+            showStatus(String(localized: "\(label) invalide : \(message) (position \(position))"), ok: false)
         } catch {
-            showStatus("\(label) invalide : \(error.localizedDescription)", ok: false)
+            showStatus(String(localized: "\(label) invalide : \(error.localizedDescription)"), ok: false)
         }
         return (false, nil)
     }
@@ -1672,7 +1681,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         case .success(let stages):
             return stages
         case .failure(let error):
-            showStatus("pipeline invalide : \(error.message)", ok: false)
+            showStatus(String(localized: "pipeline invalide : \(error.message)"), ok: false)
             aggregationEditor?.showResult(error.message, ok: false)
             return nil
         }
@@ -1686,7 +1695,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         do {
             return .success(try ShellSyntax.parse(isBareHex ? "ObjectId(\"\(trimmed)\")" : trimmed))
         } catch ShellSyntax.Error.syntax(let message, let position) {
-            return .failure(QuerySyntaxError(message: "\(message) (position \(position))"))
+            return .failure(QuerySyntaxError(message: String(localized: "\(message) (position \(position))")))
         } catch {
             return .failure(QuerySyntaxError(message: error.localizedDescription))
         }
@@ -1697,7 +1706,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         case .success(let object):
             return object
         case .failure(let error):
-            showStatus("filtre invalide : \(error.message)", ok: false)
+            showStatus(String(localized: "filtre invalide : \(error.message)"), ok: false)
             return nil
         }
     }
@@ -1719,17 +1728,17 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     @objc func saveQueryAs(_ sender: Any?) {
         guard let connection = activeId, let selection else {
-            showStatus("aucune collection", ok: false)
+            showStatus(String(localized: "aucune collection"), ok: false)
             return
         }
         let alert = NSAlert()
-        alert.messageText = "Enregistrer la requête"
+        alert.messageText = String(localized: "Enregistrer la requête")
         alert.informativeText = "\(selection.database).\(selection.collection)"
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-        field.placeholderString = "Nom"
+        field.placeholderString = String(localized: "Nom")
         alert.accessoryView = field
-        alert.addButton(withTitle: "Enregistrer")
-        alert.addButton(withTitle: "Annuler")
+        alert.addButton(withTitle: String(localized: "Enregistrer"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
         guard let window else { return }
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn, let self else { return }
@@ -1752,7 +1761,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 name: name
             )
             self.reloadHistory()
-            self.showStatus("requête « \(name) » enregistrée", ok: true)
+            self.showStatus(String(localized: "requête « \(name) » enregistrée"), ok: true)
         }
     }
 
@@ -1856,7 +1865,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private func reloadHistory() {
         suppressChrome = true
         historyPopup.removeAllItems()
-        historyPopup.addItem(withTitle: "Récents")
+        historyPopup.addItem(withTitle: String(localized: "Récents"))
         historyMenuQueries = []
         if let connection = activeId, let selection {
             let scoped = queryLog.scoped(
@@ -1959,7 +1968,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func forgetCount() {
         knownCount = nil
-        countButton.title = "Compter"
+        countButton.title = String(localized: "Compter")
     }
 
     private func currentLimit() -> Int {
@@ -1978,11 +1987,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         let start = shown == 0 ? 0 : (paging ? (page - 1) * limit + 1 : 1)
         let end = (paging ? (page - 1) * limit : 0) + shown
         if shown == 0 {
-            rangeLabel.stringValue = "Aucun document"
+            rangeLabel.stringValue = String(localized: "Aucun document")
         } else if let knownCount, paging {
-            rangeLabel.stringValue = "Documents \(start) à \(end) sur \(knownCount.formatted())"
+            let total = knownCount.formatted()
+            rangeLabel.stringValue = String(localized: "Documents \(start) à \(end) sur \(total)")
         } else {
-            rangeLabel.stringValue = "Documents \(start) à \(end)"
+            rangeLabel.stringValue = String(localized: "Documents \(start) à \(end)")
         }
         pageField.stringValue = paging ? "\(page)" : "1"
         pageField.isEnabled = paging && selection != nil
@@ -2002,7 +2012,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         params["filter"] = filter
         let started = Date()
         countButton.isEnabled = false
-        showStatus("comptage…", ok: true)
+        showStatus(String(localized: "comptage…"), ok: true)
         rpc.request(method: "documents.count", params: params) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.activeId == id,
@@ -2013,7 +2023,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 case .success(let value):
                     let count = intValue((value as? [String: Any])?["count"]) ?? 0
                     self.showStatus(
-                        countText(count, one: "document", many: "documents"),
+                        countText(count, one: String(localized: "document"), many: String(localized: "documents")),
                         ok: true,
                         elapsed: Date().timeIntervalSince(started)
                     )
@@ -2197,7 +2207,7 @@ final class CollectionTabBar: NSView {
             close.isBordered = false
             close.font = .systemFont(ofSize: 12, weight: .medium)
             close.contentTintColor = .tertiaryLabelColor
-            close.setAccessibilityLabel("Fermer l’onglet \(title)")
+            close.setAccessibilityLabel(String(localized: "Fermer l’onglet \(title)"))
             close.isHidden = titles.count < 2
             let chip = NSStackView(views: [name, close])
             chip.orientation = .horizontal
@@ -2214,7 +2224,7 @@ final class CollectionTabBar: NSView {
         let add = NSButton(title: "+", target: self, action: #selector(newTab(_:)))
         add.isBordered = false
         add.font = .systemFont(ofSize: 14, weight: .medium)
-        add.setAccessibilityLabel("Nouvel onglet")
+        add.setAccessibilityLabel(String(localized: "Nouvel onglet"))
         stack.addArrangedSubview(add)
     }
 

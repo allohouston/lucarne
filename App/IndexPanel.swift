@@ -12,9 +12,9 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
     private let collection: String
     private let table = NSTableView()
     private let status = NSTextField(labelWithString: "")
-    private let createButton = NSButton(title: "Créer…", target: nil, action: nil)
-    private let hideButton = NSButton(title: "Masquer", target: nil, action: nil)
-    private let dropButton = NSButton(title: "Supprimer…", target: nil, action: nil)
+    private let createButton = NSButton(title: String(localized: "Créer…"), target: nil, action: nil)
+    private let hideButton = NSButton(title: String(localized: "Masquer"), target: nil, action: nil)
+    private let dropButton = NSButton(title: String(localized: "Supprimer…"), target: nil, action: nil)
     private var indexes: [[String: Any]] = []
     private var productionGate: BulkProductionGate?
     private var busy = false
@@ -31,12 +31,12 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
             backing: .buffered,
             defer: false
         )
-        window.title = "Index · \(database).\(collection)"
+        window.title = String(localized: "Index · \(database).\(collection)")
         window.minSize = NSSize(width: 560, height: 260)
         window.isReleasedWhenClosed = false
         super.init(window: window)
 
-        for (id, title, width) in [("name", "Nom", 180.0), ("keys", "Clés", 260.0), ("options", "Options", 260.0)] {
+        for (id, title, width) in [("name", String(localized: "Nom"), 180.0), ("keys", String(localized: "Clés"), 260.0), ("options", String(localized: "Options"), 260.0)] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
             column.title = title
             column.width = width
@@ -46,7 +46,7 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         table.dataSource = self
         table.delegate = self
         table.usesAlternatingRowBackgroundColors = true
-        table.setAccessibilityLabel("Index de la collection")
+        table.setAccessibilityLabel(String(localized: "Index de la collection"))
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
@@ -59,7 +59,7 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
             button.action = action
             button.bezelStyle = .rounded
         }
-        let refresh = NSButton(title: "Actualiser", target: self, action: #selector(refresh(_:)))
+        let refresh = NSButton(title: String(localized: "Actualiser"), target: self, action: #selector(refresh(_:)))
         refresh.bezelStyle = .rounded
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -83,7 +83,7 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
             scroll.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24),
             bottom.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24),
         ])
-        if favorite.readOnly { show("connexion en lecture seule : index en consultation", ok: true) }
+        if favorite.readOnly { show(String(localized: "connexion en lecture seule : index en consultation"), ok: true) }
         updateButtons()
         reload()
     }
@@ -112,7 +112,7 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         createButton.isEnabled = writable
         hideButton.isEnabled = writable && name != nil && name != "_id_"
         dropButton.isEnabled = hideButton.isEnabled
-        hideButton.title = selectedIndex?["hidden"] as? Bool == true ? "Afficher" : "Masquer"
+        hideButton.title = selectedIndex?["hidden"] as? Bool == true ? String(localized: "Afficher") : String(localized: "Masquer")
     }
 
     @objc private func refresh(_ sender: Any?) {
@@ -134,7 +134,7 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
                         self.table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
                     }
                     if !self.busy, self.status.textColor != .systemRed {
-                        self.show(countText(self.indexes.count, one: "index", many: "index"), ok: true)
+                        self.show(countText(self.indexes.count, one: String(localized: "index"), many: String(localized: "index")), ok: true)
                     }
                 case .failure(let error):
                     self.show(error.localizedDescription, ok: false)
@@ -208,11 +208,11 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
 
     static func optionsText(_ index: [String: Any]) -> String {
         var options: [String] = []
-        if index["unique"] as? Bool == true { options.append("unique") }
-        if index["sparse"] as? Bool == true { options.append("sparse") }
-        if let seconds = intValue(index["expireAfterSeconds"]) { options.append("TTL \(seconds) s") }
-        if index["partialFilterExpression"] != nil { options.append("partiel") }
-        if index["hidden"] as? Bool == true { options.append("masqué") }
+        if index[String(localized: "unique")] as? Bool == true { options.append("unique") }
+        if index[String(localized: "sparse")] as? Bool == true { options.append("sparse") }
+        if let seconds = intValue(index["expireAfterSeconds"]) { options.append(String(localized: "TTL \(seconds) s")) }
+        if index["partialFilterExpression"] != nil { options.append(String(localized: "partiel")) }
+        if index["hidden"] as? Bool == true { options.append(String(localized: "masqué")) }
         return options.joined(separator: " · ")
     }
 
@@ -221,26 +221,26 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
     @objc private func createIndex(_ sender: Any?) {
         guard let window, !favorite.readOnly else { return }
         let alert = NSAlert()
-        alert.messageText = "Créer un index"
-        alert.informativeText = "Clés dans l’ordre de l’index : 1 croissant, -1 décroissant, ou \"text\", \"2dsphere\", \"hashed\"."
-        alert.addButton(withTitle: "Créer")
-        alert.addButton(withTitle: "Annuler")
+        alert.messageText = String(localized: "Créer un index")
+        alert.informativeText = String(localized: "Clés dans l’ordre de l’index : 1 croissant, -1 décroissant, ou \"text\", \"2dsphere\", \"hashed\".")
+        alert.addButton(withTitle: String(localized: "Créer"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
         let width: CGFloat = 380
         let accessory = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 132))
         let keys = NSTextField(frame: NSRect(x: 0, y: 108, width: width, height: 24))
-        keys.placeholderString = "{ champ: 1, autre: -1 }"
+        keys.placeholderString = String(localized: "{ champ: 1, autre: -1 }")
         keys.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        keys.setAccessibilityLabel("Clés de l’index")
+        keys.setAccessibilityLabel(String(localized: "Clés de l’index"))
         let name = NSTextField(frame: NSRect(x: 0, y: 76, width: width, height: 24))
-        name.placeholderString = "Nom (facultatif)"
-        name.setAccessibilityLabel("Nom de l’index")
-        let unique = NSButton(checkboxWithTitle: "Unique", target: nil, action: nil)
+        name.placeholderString = String(localized: "Nom (facultatif)")
+        name.setAccessibilityLabel(String(localized: "Nom de l’index"))
+        let unique = NSButton(checkboxWithTitle: String(localized: "Unique"), target: nil, action: nil)
         unique.frame = NSRect(x: 0, y: 44, width: width, height: 22)
-        let ttlLabel = NSTextField(labelWithString: "TTL (secondes, facultatif) :")
+        let ttlLabel = NSTextField(labelWithString: String(localized: "TTL (secondes, facultatif) :"))
         ttlLabel.frame = NSRect(x: 0, y: 6, width: 190, height: 18)
         let ttl = NSTextField(frame: NSRect(x: 196, y: 2, width: 120, height: 24))
         ttl.placeholderString = "3600"
-        ttl.setAccessibilityLabel("Durée de vie en secondes")
+        ttl.setAccessibilityLabel(String(localized: "Durée de vie en secondes"))
         for view in [keys, name, unique, ttlLabel, ttl] { accessory.addSubview(view) }
         alert.accessoryView = accessory
         alert.window.initialFirstResponder = keys
@@ -249,10 +249,11 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
             var params: [String: Any] = [:]
             do {
                 let pairs = try ShellSyntax.parsePairs(keys.stringValue)
-                guard !pairs.isEmpty else { throw QueryError("aucune clé") }
+                guard !pairs.isEmpty else { throw QueryError(String(localized: "aucune clé")) }
                 params["keys"] = pairs.map { [$0.key, $0.value] }
             } catch {
-                self.show("clés illisibles : \(Self.syntaxMessage(error))", ok: false)
+                let detail = Self.syntaxMessage(error)
+                self.show(String(localized: "clés illisibles : \(detail)"), ok: false)
                 return
             }
             let trimmedName = name.stringValue.trimmingCharacters(in: .whitespaces)
@@ -261,12 +262,12 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
             let ttlText = ttl.stringValue.trimmingCharacters(in: .whitespaces)
             if !ttlText.isEmpty {
                 guard let seconds = Int(ttlText), seconds >= 0 else {
-                    self.show("TTL invalide : un nombre de secondes est attendu", ok: false)
+                    self.show(String(localized: "TTL invalide : un nombre de secondes est attendu"), ok: false)
                     return
                 }
                 params["expireAfterSeconds"] = seconds
             }
-            self.send("indexes.create", params, progress: "création de l’index…", done: "index créé")
+            self.send("indexes.create", params, progress: String(localized: "création de l’index…"), done: String(localized: "index créé"))
         }
     }
 
@@ -275,29 +276,29 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         let hidden = selectedIndex?["hidden"] as? Bool != true
         send(
             "indexes.hide", ["name": name, "hidden": hidden],
-            progress: hidden ? "masquage…" : "affichage…", done: hidden ? "index masqué" : "index visible"
+            progress: hidden ? String(localized: "masquage…") : String(localized: "affichage…"), done: hidden ? String(localized: "index masqué") : String(localized: "index visible")
         )
     }
 
     @objc private func dropIndex(_ sender: Any?) {
         guard let window, let index = selectedIndex, let name = index["name"] as? String else { return }
         let alert = NSAlert()
-        alert.messageText = "Supprimer l’index \(name) ?"
+        alert.messageText = String(localized: "Supprimer l’index \(name) ?")
         var lines = [
             "\(database).\(collection) · \(Self.keysText(index))",
-            "Les requêtes qui l’utilisent passeront par un autre index ou un parcours complet de la collection.",
-            "Pour tester sans risque, masquez-le d’abord : un index masqué n’est plus utilisé mais reste maintenu.",
+            String(localized: "Les requêtes qui l’utilisent passeront par un autre index ou un parcours complet de la collection."),
+            String(localized: "Pour tester sans risque, masquez-le d’abord : un index masqué n’est plus utilisé mais reste maintenu."),
         ]
-        if favorite.production { lines.append("Production : saisissez le nom exact de la base de données pour confirmer.") }
+        if favorite.production { lines.append(String(localized: "Production : saisissez le nom exact de la base de données pour confirmer.")) }
         alert.informativeText = lines.joined(separator: "\n")
-        alert.addButton(withTitle: "Supprimer")
-        alert.addButton(withTitle: "Annuler")
+        alert.addButton(withTitle: String(localized: "Supprimer"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
         alert.buttons[0].hasDestructiveAction = true
         var field: NSTextField?
         if favorite.production {
             let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
             input.placeholderString = database
-            input.setAccessibilityLabel("Nom de la base de données")
+            input.setAccessibilityLabel(String(localized: "Nom de la base de données"))
             alert.accessoryView = input
             alert.window.initialFirstResponder = input
             productionGate = BulkProductionGate(expected: database, confirmButton: alert.buttons[0])
@@ -308,13 +309,14 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
             defer { self?.productionGate = nil }
             guard let self, response == .alertFirstButtonReturn else { return }
             if self.favorite.production, field?.stringValue != self.database { return }
-            self.send("indexes.drop", ["name": name], progress: "suppression…", done: "index supprimé")
+            self.send("indexes.drop", ["name": name], progress: String(localized: "suppression…"), done: String(localized: "index supprimé"))
         }
     }
 
     private static func syntaxMessage(_ error: Error) -> String {
         if case .syntax(let message, let position)? = error as? ShellSyntax.Error {
-            return "\(message) (position \(position + 1))"
+            let next = position + 1
+            return String(localized: "\(message) (position \(next))")
         }
         return (error as? QueryError)?.message ?? error.localizedDescription
     }

@@ -60,13 +60,17 @@ final class KnownHosts: SSHHostKeyStore {
                         NSApp.abortModal()
                     }
                 }
-                alert.messageText = "Faire confiance à ce serveur SSH ?"
-                alert.informativeText = "Première connexion à \(host):\(port).\n\n"
-                    + "Empreinte de la clé d’hôte (SHA256) :\n\(fingerprint)\n\n"
-                    + "Compare-la à celle de ton serveur avant d’accepter. "
-                    + "Elle sera enregistrée dans known_hosts.json."
-                alert.addButton(withTitle: "Accepter")
-                alert.addButton(withTitle: "Annuler")
+                alert.messageText = String(localized: "Faire confiance à ce serveur SSH ?")
+                alert.informativeText = String(localized: """
+                    Première connexion à \(host):\(port).
+
+                    Empreinte de la clé d’hôte (SHA256) :
+                    \(fingerprint)
+
+                    Compare-la à celle de ton serveur avant d’accepter. Elle sera enregistrée dans known_hosts.json.
+                    """)
+                alert.addButton(withTitle: String(localized: "Accepter"))
+                alert.addButton(withTitle: String(localized: "Annuler"))
                 let main = NSApp.windows.first { $0.windowController is MainWindowController && $0.isVisible }
                 guard var window = main else {
                     answer(alert.runModal() == .alertFirstButtonReturn)
@@ -86,7 +90,7 @@ final class KnownHosts: SSHHostKeyStore {
         alert.alertStyle = .critical
         alert.messageText = SSHHostKeyVerifier.changedTitle
         alert.informativeText = message
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: String(localized: "OK"))
         if let window {
             alert.beginSheetModal(for: window)
         } else {

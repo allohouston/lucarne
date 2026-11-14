@@ -1,4 +1,4 @@
-# MongoExplorer
+# Lucarne
 
 macOS app for browsing and editing MongoDB. The window is AppKit. Queries run in a Swift engine (`Engine/`, built on MongoKitten and Citadel), including SSH tunnels. Studio 3T connections can be imported.
 

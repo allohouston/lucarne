@@ -104,7 +104,7 @@ struct ConnectSecrets {
 
 struct ConnectionStoreError: LocalizedError {
     let status: OSStatus
-    var errorDescription: String? { "Trousseau refusé (\(status))" }
+    var errorDescription: String? { String(localized: "Trousseau refusé (\(status))") }
 }
 
 extension Favorite {

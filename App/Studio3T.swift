@@ -16,7 +16,7 @@ enum Studio3TImportError: LocalizedError {
     case empty
 
     var errorDescription: String? {
-        "Ce fichier ne contient aucune connexion Studio 3T."
+        String(localized: "Ce fichier ne contient aucune connexion Studio 3T.")
     }
 }
 

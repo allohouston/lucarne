@@ -48,96 +48,96 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem()
         main.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "À propos de \(About.name)", action: #selector(showAbout(_:)), keyEquivalent: "")
-        appMenu.addItem(withTitle: "Licences tierces…", action: #selector(showLicenses(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: String(localized: "À propos de \(About.name)"), action: #selector(showAbout(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: String(localized: "Licences tierces…"), action: #selector(showLicenses(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Réglages…", action: #selector(showSettings(_:)), keyEquivalent: ",")
+        appMenu.addItem(withTitle: String(localized: "Réglages…"), action: #selector(showSettings(_:)), keyEquivalent: ",")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Masquer \(About.name)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: String(localized: "Masquer \(About.name)"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(
-            withTitle: "Masquer les autres", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h"
+            withTitle: String(localized: "Masquer les autres"), action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h"
         )
         hideOthers.keyEquivalentModifierMask = [.command, .option]
-        appMenu.addItem(withTitle: "Tout afficher", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: String(localized: "Tout afficher"), action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quitter \(About.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: String(localized: "Quitter \(About.name)"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
 
-        let connectionItem = NSMenuItem(title: "Connexion", action: nil, keyEquivalent: "")
+        let connectionItem = NSMenuItem(title: String(localized: "Connexion"), action: nil, keyEquivalent: "")
         main.addItem(connectionItem)
-        let connectionMenu = NSMenu(title: "Connexion")
-        connectionMenu.addItem(withTitle: "Connexion…", action: #selector(MainWindowController.showConnectionSheet(_:)), keyEquivalent: "")
-        connectionMenu.addItem(withTitle: "Déconnecter", action: #selector(MainWindowController.closeSession(_:)), keyEquivalent: "")
+        let connectionMenu = NSMenu(title: String(localized: "Connexion"))
+        connectionMenu.addItem(withTitle: String(localized: "Connexion…"), action: #selector(MainWindowController.showConnectionSheet(_:)), keyEquivalent: "")
+        connectionMenu.addItem(withTitle: String(localized: "Déconnecter"), action: #selector(MainWindowController.closeSession(_:)), keyEquivalent: "")
         connectionItem.submenu = connectionMenu
 
-        let queryItem = NSMenuItem(title: "Requête", action: nil, keyEquivalent: "")
+        let queryItem = NSMenuItem(title: String(localized: "Requête"), action: nil, keyEquivalent: "")
         main.addItem(queryItem)
-        let queryMenu = NSMenu(title: "Requête")
-        let execute = queryMenu.addItem(withTitle: "Exécuter", action: #selector(MainWindowController.executeQuery(_:)), keyEquivalent: "\r")
+        let queryMenu = NSMenu(title: String(localized: "Requête"))
+        let execute = queryMenu.addItem(withTitle: String(localized: "Exécuter"), action: #selector(MainWindowController.executeQuery(_:)), keyEquivalent: "\r")
         execute.keyEquivalentModifierMask = .command
-        queryMenu.addItem(withTitle: "Recharger", action: #selector(MainWindowController.reloadPage(_:)), keyEquivalent: "r")
-        queryMenu.addItem(withTitle: "Agréger", action: #selector(MainWindowController.runAggregate(_:)), keyEquivalent: "")
+        queryMenu.addItem(withTitle: String(localized: "Recharger"), action: #selector(MainWindowController.reloadPage(_:)), keyEquivalent: "r")
+        queryMenu.addItem(withTitle: String(localized: "Agréger"), action: #selector(MainWindowController.runAggregate(_:)), keyEquivalent: "")
         let pipelineEditor = queryMenu.addItem(
-            withTitle: "Éditeur d’agrégation…", action: #selector(MainWindowController.showAggregationEditor(_:)), keyEquivalent: "a"
+            withTitle: String(localized: "Éditeur d’agrégation…"), action: #selector(MainWindowController.showAggregationEditor(_:)), keyEquivalent: "a"
         )
         pipelineEditor.keyEquivalentModifierMask = [.command, .option]
-        queryMenu.addItem(withTitle: "Compter", action: #selector(MainWindowController.countCollection(_:)), keyEquivalent: "")
-        let export = queryMenu.addItem(withTitle: "Exporter…", action: #selector(MainWindowController.exportDocuments(_:)), keyEquivalent: "e")
+        queryMenu.addItem(withTitle: String(localized: "Compter"), action: #selector(MainWindowController.countCollection(_:)), keyEquivalent: "")
+        let export = queryMenu.addItem(withTitle: String(localized: "Exporter…"), action: #selector(MainWindowController.exportDocuments(_:)), keyEquivalent: "e")
         export.keyEquivalentModifierMask = [.command, .shift]
-        let saveAs = queryMenu.addItem(withTitle: "Enregistrer sous…", action: #selector(MainWindowController.saveQueryAs(_:)), keyEquivalent: "s")
+        let saveAs = queryMenu.addItem(withTitle: String(localized: "Enregistrer sous…"), action: #selector(MainWindowController.saveQueryAs(_:)), keyEquivalent: "s")
         saveAs.keyEquivalentModifierMask = [.command, .shift]
         queryItem.submenu = queryMenu
 
-        let documentItem = NSMenuItem(title: "Document", action: nil, keyEquivalent: "")
+        let documentItem = NSMenuItem(title: String(localized: "Document"), action: nil, keyEquivalent: "")
         main.addItem(documentItem)
-        let documentMenu = NSMenu(title: "Document")
-        documentMenu.addItem(withTitle: "Insérer", action: #selector(MainWindowController.insertDocument(_:)), keyEquivalent: "d")
-        documentMenu.addItem(withTitle: "Document JSON", action: #selector(MainWindowController.editDocument(_:)), keyEquivalent: "j")
-        documentMenu.addItem(withTitle: "Enregistrer la ligne", action: #selector(MainWindowController.saveRow(_:)), keyEquivalent: "s")
-        documentMenu.addItem(withTitle: "Supprimer", action: #selector(MainWindowController.deleteRow(_:)), keyEquivalent: "")
-        documentMenu.addItem(withTitle: "Mettre à jour en masse…", action: #selector(MainWindowController.bulkUpdate(_:)), keyEquivalent: "")
-        documentMenu.addItem(withTitle: "Supprimer en masse…", action: #selector(MainWindowController.bulkDelete(_:)), keyEquivalent: "")
-        documentMenu.addItem(withTitle: "Copier la ligne", action: #selector(MainWindowController.copyRow(_:)), keyEquivalent: "")
-        documentMenu.addItem(withTitle: "Copier", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        let copyValue = documentMenu.addItem(withTitle: "Copier la valeur", action: #selector(ResultsTable.copyValue(_:)), keyEquivalent: "c")
+        let documentMenu = NSMenu(title: String(localized: "Document"))
+        documentMenu.addItem(withTitle: String(localized: "Insérer"), action: #selector(MainWindowController.insertDocument(_:)), keyEquivalent: "d")
+        documentMenu.addItem(withTitle: String(localized: "Document JSON"), action: #selector(MainWindowController.editDocument(_:)), keyEquivalent: "j")
+        documentMenu.addItem(withTitle: String(localized: "Enregistrer la ligne"), action: #selector(MainWindowController.saveRow(_:)), keyEquivalent: "s")
+        documentMenu.addItem(withTitle: String(localized: "Supprimer"), action: #selector(MainWindowController.deleteRow(_:)), keyEquivalent: "")
+        documentMenu.addItem(withTitle: String(localized: "Mettre à jour en masse…"), action: #selector(MainWindowController.bulkUpdate(_:)), keyEquivalent: "")
+        documentMenu.addItem(withTitle: String(localized: "Supprimer en masse…"), action: #selector(MainWindowController.bulkDelete(_:)), keyEquivalent: "")
+        documentMenu.addItem(withTitle: String(localized: "Copier la ligne"), action: #selector(MainWindowController.copyRow(_:)), keyEquivalent: "")
+        documentMenu.addItem(withTitle: String(localized: "Copier"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        let copyValue = documentMenu.addItem(withTitle: String(localized: "Copier la valeur"), action: #selector(ResultsTable.copyValue(_:)), keyEquivalent: "c")
         copyValue.keyEquivalentModifierMask = [.command, .shift]
         let copyDocuments = documentMenu.addItem(
-            withTitle: "Copier les documents (types conservés)", action: #selector(MainWindowController.copyDocuments(_:)), keyEquivalent: "c"
+            withTitle: String(localized: "Copier les documents (types conservés)"), action: #selector(MainWindowController.copyDocuments(_:)), keyEquivalent: "c"
         )
         copyDocuments.keyEquivalentModifierMask = [.command, .option]
         let pasteDocuments = documentMenu.addItem(
-            withTitle: "Coller des documents…", action: #selector(MainWindowController.pasteDocuments(_:)), keyEquivalent: "v"
+            withTitle: String(localized: "Coller des documents…"), action: #selector(MainWindowController.pasteDocuments(_:)), keyEquivalent: "v"
         )
         pasteDocuments.keyEquivalentModifierMask = [.command, .option]
         documentMenu.addItem(.separator())
-        documentMenu.addItem(withTitle: "Vue table", action: #selector(MainWindowController.showTableView(_:)), keyEquivalent: "1")
-        documentMenu.addItem(withTitle: "Vue arbre", action: #selector(MainWindowController.showTreeView(_:)), keyEquivalent: "2")
+        documentMenu.addItem(withTitle: String(localized: "Vue table"), action: #selector(MainWindowController.showTableView(_:)), keyEquivalent: "1")
+        documentMenu.addItem(withTitle: String(localized: "Vue arbre"), action: #selector(MainWindowController.showTreeView(_:)), keyEquivalent: "2")
         documentMenu.addItem(.separator())
-        documentMenu.addItem(withTitle: "Historique des écritures…", action: #selector(MainWindowController.showWriteHistory(_:)), keyEquivalent: "")
+        documentMenu.addItem(withTitle: String(localized: "Historique des écritures…"), action: #selector(MainWindowController.showWriteHistory(_:)), keyEquivalent: "")
         documentItem.submenu = documentMenu
 
-        let analysisItem = NSMenuItem(title: "Analyse", action: nil, keyEquivalent: "")
+        let analysisItem = NSMenuItem(title: String(localized: "Analyse"), action: nil, keyEquivalent: "")
         main.addItem(analysisItem)
-        let analysisMenu = NSMenu(title: "Analyse")
-        analysisMenu.addItem(withTitle: "Explain", action: #selector(MainWindowController.explainFind(_:)), keyEquivalent: "")
-        analysisMenu.addItem(withTitle: "Index", action: #selector(MainWindowController.showIndexes(_:)), keyEquivalent: "")
+        let analysisMenu = NSMenu(title: String(localized: "Analyse"))
+        analysisMenu.addItem(withTitle: String(localized: "Explain"), action: #selector(MainWindowController.explainFind(_:)), keyEquivalent: "")
+        analysisMenu.addItem(withTitle: String(localized: "Index"), action: #selector(MainWindowController.showIndexes(_:)), keyEquivalent: "")
         analysisItem.submenu = analysisMenu
 
-        let tabItem = NSMenuItem(title: "Onglet", action: nil, keyEquivalent: "")
+        let tabItem = NSMenuItem(title: String(localized: "Onglet"), action: nil, keyEquivalent: "")
         main.addItem(tabItem)
-        let tabMenu = NSMenu(title: "Onglet")
-        tabMenu.addItem(withTitle: "Nouvel onglet", action: #selector(MainWindowController.newResultTab(_:)), keyEquivalent: "t")
-        tabMenu.addItem(withTitle: "Fermer l'onglet", action: #selector(MainWindowController.closeCurrentTab(_:)), keyEquivalent: "w")
+        let tabMenu = NSMenu(title: String(localized: "Onglet"))
+        tabMenu.addItem(withTitle: String(localized: "Nouvel onglet"), action: #selector(MainWindowController.newResultTab(_:)), keyEquivalent: "t")
+        tabMenu.addItem(withTitle: String(localized: "Fermer l'onglet"), action: #selector(MainWindowController.closeCurrentTab(_:)), keyEquivalent: "w")
         tabItem.submenu = tabMenu
 
-        let pageItem = NSMenuItem(title: "Pagination", action: nil, keyEquivalent: "")
+        let pageItem = NSMenuItem(title: String(localized: "Pagination"), action: nil, keyEquivalent: "")
         main.addItem(pageItem)
-        let pageMenu = NSMenu(title: "Pagination")
-        pageMenu.addItem(withTitle: "Première page", action: #selector(MainWindowController.showFirstPage(_:)), keyEquivalent: "")
-        pageMenu.addItem(withTitle: "Page précédente", action: #selector(MainWindowController.showPreviousPage(_:)), keyEquivalent: "")
-        pageMenu.addItem(withTitle: "Page suivante", action: #selector(MainWindowController.showNextPage(_:)), keyEquivalent: "")
-        pageMenu.addItem(withTitle: "Dernière page", action: #selector(MainWindowController.showLastPage(_:)), keyEquivalent: "")
-        pageMenu.addItem(withTitle: "Aller à la page…", action: #selector(MainWindowController.jumpToPage(_:)), keyEquivalent: "")
+        let pageMenu = NSMenu(title: String(localized: "Pagination"))
+        pageMenu.addItem(withTitle: String(localized: "Première page"), action: #selector(MainWindowController.showFirstPage(_:)), keyEquivalent: "")
+        pageMenu.addItem(withTitle: String(localized: "Page précédente"), action: #selector(MainWindowController.showPreviousPage(_:)), keyEquivalent: "")
+        pageMenu.addItem(withTitle: String(localized: "Page suivante"), action: #selector(MainWindowController.showNextPage(_:)), keyEquivalent: "")
+        pageMenu.addItem(withTitle: String(localized: "Dernière page"), action: #selector(MainWindowController.showLastPage(_:)), keyEquivalent: "")
+        pageMenu.addItem(withTitle: String(localized: "Aller à la page…"), action: #selector(MainWindowController.jumpToPage(_:)), keyEquivalent: "")
         pageItem.submenu = pageMenu
 
         NSApp.mainMenu = main

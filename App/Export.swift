@@ -51,21 +51,21 @@ final class ExportController: NSObject {
     private func askOptions() {
         guard let parent else { return }
         let alert = NSAlert()
-        alert.messageText = "Exporter \(request.database).\(request.collection)"
-        alert.informativeText = "Les documents sont lus en flux et écrits au fur et à mesure dans le fichier choisi."
-        alert.addButton(withTitle: "Choisir le fichier…")
-        alert.addButton(withTitle: "Annuler")
+        alert.messageText = String(localized: "Exporter \(request.database).\(request.collection)")
+        alert.informativeText = String(localized: "Les documents sont lus en flux et écrits au fur et à mesure dans le fichier choisi.")
+        alert.addButton(withTitle: String(localized: "Choisir le fichier…"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
 
         let filtered = !request.filter.isEmpty
-        scopePopup.addItems(withTitles: ["Filtre courant : \(request.filterText)", "Toute la collection"])
+        scopePopup.addItems(withTitles: [String(localized: "Filtre courant : \(request.filterText)"), String(localized: "Toute la collection")])
         scopePopup.selectItem(at: filtered ? 0 : 1)
         scopePopup.item(at: 0)?.isEnabled = filtered
         scopePopup.autoenablesItems = false
-        scopePopup.setAccessibilityLabel("Documents à exporter")
-        formatPopup.addItems(withTitles: ["JSON (Extended JSON relaxed)", "JSON (Extended JSON canonique)", "CSV"])
+        scopePopup.setAccessibilityLabel(String(localized: "Documents à exporter"))
+        formatPopup.addItems(withTitles: [String(localized: "JSON (Extended JSON relaxed)"), String(localized: "JSON (Extended JSON canonique)"), "CSV"])
         formatPopup.target = self
         formatPopup.action = #selector(formatChanged(_:))
-        formatPopup.setAccessibilityLabel("Format du fichier")
+        formatPopup.setAccessibilityLabel(String(localized: "Format du fichier"))
 
         let fields = Self.fieldPaths(request.shown)
         let list = NSStackView()
@@ -80,7 +80,7 @@ final class ExportController: NSObject {
             return box
         }
         if fields.isEmpty {
-            list.addArrangedSubview(NSTextField(labelWithString: "Aucun champ : affichez d’abord des documents."))
+            list.addArrangedSubview(NSTextField(labelWithString: String(localized: "Aucun champ : affichez d’abord des documents.")))
         }
         let flipped = FlippedView()
         flipped.addSubview(list)
@@ -98,7 +98,7 @@ final class ExportController: NSObject {
 
         let width: CGFloat = 400
         let accessory = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 230))
-        let fieldsLabel = NSTextField(labelWithString: "Colonnes CSV (sous-documents aplatis en a.b) :")
+        let fieldsLabel = NSTextField(labelWithString: String(localized: "Colonnes CSV (sous-documents aplatis en a.b) :"))
         fieldsLabel.font = .systemFont(ofSize: 12)
         scopePopup.frame = NSRect(x: 0, y: 204, width: width, height: 26)
         formatPopup.frame = NSRect(x: 0, y: 172, width: width, height: 26)
@@ -149,7 +149,7 @@ final class ExportController: NSObject {
         guard let parent else { return }
         let csv = formatPopup.indexOfSelectedItem == 2
         if csv, csvFields.isEmpty {
-            onFinish?("export : aucune colonne choisie", false)
+            onFinish?(String(localized: "export : aucune colonne choisie"), false)
             return
         }
         let panel = NSSavePanel()
@@ -172,7 +172,7 @@ final class ExportController: NSObject {
     /// The total, for the progress bar; the export goes on without it if the count fails.
     private func count(then url: URL) {
         showProgress()
-        progressLabel.stringValue = "comptage…"
+        progressLabel.stringValue = String(localized: "comptage…")
         let params: [String: Any] = [
             "connection": request.connection, "database": request.database, "collection": request.collection, "filter": filter,
         ]
@@ -187,7 +187,8 @@ final class ExportController: NSObject {
     private func run(to url: URL, total: Int?) {
         guard FileManager.default.createFile(atPath: url.path, contents: nil),
               let handle = try? FileHandle(forWritingTo: url) else {
-            finish("export : impossible d’écrire \(url.lastPathComponent)", ok: false)
+            let name = url.lastPathComponent
+            finish(String(localized: "export : impossible d’écrire \(name)"), ok: false)
             return
         }
         let requestId = UUID().uuidString
@@ -212,7 +213,7 @@ final class ExportController: NSObject {
             progressBar.isIndeterminate = false
             progressBar.maxValue = Double(max(total, 1))
         }
-        progressLabel.stringValue = "0 document"
+        progressLabel.stringValue = String(localized: "0 document")
         let started = Date()
         rpc.export(
             params: params,
@@ -221,8 +222,11 @@ final class ExportController: NSObject {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.progressBar.doubleValue = Double(written)
-                    self.progressLabel.stringValue = total.map { "\(written.formatted()) / \($0.formatted()) documents" }
-                        ?? countText(written, one: "document", many: "documents")
+                    self.progressLabel.stringValue = total.map {
+                        let done = written.formatted()
+                        let all = $0.formatted()
+                        return String(localized: "\(done) / \(all) documents")
+                    } ?? countText(written, one: String(localized: "document"), many: String(localized: "documents"))
                 }
             },
             completion: { [weak self] result in
@@ -233,15 +237,18 @@ final class ExportController: NSObject {
                     case .success(let value):
                         let exported = intValue((value as? [String: Any])?["exported"]) ?? 0
                         let seconds = Date().timeIntervalSince(started)
+                        let counted = countText(exported, one: String(localized: "document exporté"), many: String(localized: "documents exportés"))
+                        let name = url.lastPathComponent
+                        let duration = String(format: "%.1f", seconds)
                         self.finish(
-                            "\(countText(exported, one: "document exporté", many: "documents exportés")) dans "
-                                + "\(url.lastPathComponent) · \(String(format: "%.1f", seconds)) s",
+                            String(localized: "\(counted) dans \(name) · \(duration) s"),
                             ok: true
                         )
                     case .failure(let error):
                         // A partial file would pass for a complete export.
                         try? FileManager.default.removeItem(at: url)
-                        self.finish(self.cancelled ? "export annulé" : "export interrompu : \(error.localizedDescription)", ok: self.cancelled)
+                        let reason = error.localizedDescription
+                        self.finish(self.cancelled ? String(localized: "export annulé") : String(localized: "export interrompu : \(reason)"), ok: self.cancelled)
                     }
                 }
             }
@@ -251,15 +258,15 @@ final class ExportController: NSObject {
     private func showProgress() {
         guard let parent else { return }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 110), styleMask: [.titled], backing: .buffered, defer: false)
-        let title = NSTextField(labelWithString: "Export de \(request.database).\(request.collection)")
+        let title = NSTextField(labelWithString: String(localized: "Export de \(request.database).\(request.collection)"))
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         progressBar.isIndeterminate = true
         progressBar.style = .bar
         progressBar.startAnimation(nil)
-        progressBar.setAccessibilityLabel("Progression de l’export")
+        progressBar.setAccessibilityLabel(String(localized: "Progression de l’export"))
         progressLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         progressLabel.textColor = .secondaryLabelColor
-        let cancel = NSButton(title: "Annuler", target: self, action: #selector(cancel(_:)))
+        let cancel = NSButton(title: String(localized: "Annuler"), target: self, action: #selector(cancel(_:)))
         cancel.bezelStyle = .rounded
         cancel.keyEquivalent = "\u{1b}"
         let bottom = NSStackView(views: [progressLabel, NSView(), cancel])
@@ -285,9 +292,9 @@ final class ExportController: NSObject {
 
     @objc private func cancel(_ sender: Any?) {
         cancelled = true
-        progressLabel.stringValue = "annulation…"
+        progressLabel.stringValue = String(localized: "annulation…")
         guard let requestId else {
-            finish("export annulé", ok: true)
+            finish(String(localized: "export annulé"), ok: true)
             return
         }
         rpc.request(method: "queries.cancel", params: ["requestId": requestId]) { _ in }

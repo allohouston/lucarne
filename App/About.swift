@@ -2,7 +2,7 @@ import AppKit
 
 enum About {
     static var name: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "MongoExplorer"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Lucarne"
     }
 
     static var version: String {
@@ -13,10 +13,9 @@ enum About {
 
     /// The standard About panel, with the version and where the third-party licenses are.
     static func show() {
+        let libraries = ThirdPartyLicenses.all.count
         let credits = NSAttributedString(
-            string: "Client MongoDB natif pour macOS.\n"
-                + "Il s’appuie sur \(ThirdPartyLicenses.all.count) bibliothèques open source : "
-                + "menu \(name) › Licences tierces…",
+            string: String(localized: "Client MongoDB natif pour macOS.\nIl s’appuie sur \(libraries) bibliothèques open source : menu \(name) › Licences tierces…"),
             attributes: [
                 .font: NSFont.systemFont(ofSize: 11),
                 .foregroundColor: NSColor.secondaryLabelColor,
@@ -41,19 +40,19 @@ final class LicensesController: NSWindowController, NSTableViewDataSource, NSTab
             backing: .buffered,
             defer: false
         )
-        window.title = "Licences tierces"
+        window.title = String(localized: "Licences tierces")
         window.minSize = NSSize(width: 560, height: 320)
         window.isReleasedWhenClosed = false
         super.init(window: window)
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("package"))
-        column.title = "Bibliothèque"
+        column.title = String(localized: "Bibliothèque")
         table.addTableColumn(column)
         table.headerView = nil
         table.dataSource = self
         table.delegate = self
         table.rowHeight = 34
-        table.setAccessibilityLabel("Bibliothèques open source")
+        table.setAccessibilityLabel(String(localized: "Bibliothèques open source"))
         let listScroll = NSScrollView()
         listScroll.documentView = table
         listScroll.hasVerticalScroller = true

@@ -1,7 +1,7 @@
 import AppKit
 
 struct ResultTab {
-    var title: String = "Résultat"
+    var title: String = String(localized: "Résultat")
     var connectionId: String?
     var database: String?
     var collection: String?
@@ -175,7 +175,7 @@ final class JsonSheetController: NSObject, NSTextViewDelegate {
         panel.title = title
         panel.contentView?.addSubview(scroll)
 
-        let cancel = NSButton(title: "Annuler", target: self, action: #selector(cancel(_:)))
+        let cancel = NSButton(title: String(localized: "Annuler"), target: self, action: #selector(cancel(_:)))
         cancel.keyEquivalent = "\u{1b}"
         cancel.frame = NSRect(x: size.width - 100, y: 12, width: 88, height: 28)
         cancel.autoresizingMask = [.minXMargin]
@@ -384,7 +384,7 @@ func compactJSON(_ value: Any) -> String {
 
 final class QueryBuilderView: NSView {
     var onChange: ((String) -> Void)?
-    private let placeholder = NSTextField(labelWithString: "Déposer un champ")
+    private let placeholder = NSTextField(labelWithString: String(localized: "Déposer un champ"))
     private let chips = NSStackView()
     private var matches: [(key: String, value: Any)] = []
 
@@ -492,7 +492,7 @@ final class QueryBuilderView: NSView {
             remove.identifier = NSUserInterfaceItemIdentifier(match.key)
             remove.isBordered = false
             remove.font = .systemFont(ofSize: 12, weight: .medium)
-            remove.setAccessibilityLabel("Retirer le filtre \(match.key)")
+            remove.setAccessibilityLabel(String(localized: "Retirer le filtre \(match.key)"))
             let chip = NSStackView(views: [label, remove])
             chip.orientation = .horizontal
             chip.spacing = 2
@@ -541,14 +541,14 @@ func parseJSONObject(_ text: String) -> [String: Any]? {
 
 func jsonObjectError(_ text: String) -> String? {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    if trimmed.isEmpty { return "JSON vide." }
-    guard let data = trimmed.data(using: .utf8) else { return "JSON illisible." }
+    if trimmed.isEmpty { return String(localized: "JSON vide.") }
+    guard let data = trimmed.data(using: .utf8) else { return String(localized: "JSON illisible.") }
     do {
         let value = try JSONSerialization.jsonObject(with: data)
         if value is [String: Any] { return nil }
-        return "Le JSON doit être un objet {…}."
+        return String(localized: "Le JSON doit être un objet {…}.")
     } catch {
-        return "JSON invalide."
+        return String(localized: "JSON invalide.")
     }
 }
 

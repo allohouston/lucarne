@@ -29,8 +29,8 @@ enum SSHFolderAccess {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        panel.message = "MongoExplorer a besoin de lire ~/.ssh pour utiliser tes clés et ta config SSH. Choisis le dossier .ssh."
-        panel.prompt = "Autoriser"
+        panel.message = String(localized: "\(About.name) a besoin de lire ~/.ssh pour utiliser tes clés et ta config SSH. Choisis le dossier .ssh.")
+        panel.prompt = String(localized: "Autoriser")
         let finish = { (response: NSApplication.ModalResponse) in
             guard response == .OK, let url = panel.url, let bookmark = SSHIdentityAccess.bookmark(for: url) else {
                 declined = true
@@ -67,9 +67,9 @@ enum SSHFolderAccess {
 
     private static func warn(_ url: URL, on window: NSWindow?, done: @escaping () -> Void) {
         let alert = NSAlert()
-        alert.messageText = "Ce dossier ne ressemble pas à ~/.ssh"
-        alert.informativeText = "« \(url.lastPathComponent) » ne contient ni config ni clé. L’accès est enregistré quand même, "
-            + "mais ta config et tes clés ne seront lues que si elles sont dedans."
+        let folderName = url.lastPathComponent
+        alert.messageText = String(localized: "Ce dossier ne ressemble pas à ~/.ssh")
+        alert.informativeText = String(localized: "« \(folderName) » ne contient ni config ni clé. L’accès est enregistré quand même, mais ta config et tes clés ne seront lues que si elles sont dedans.")
         if let window {
             alert.beginSheetModal(for: window) { _ in done() }
         } else {

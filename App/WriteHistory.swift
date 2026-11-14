@@ -14,8 +14,8 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
     private let jsonScroll = NSTextView.scrollableTextView()
     private var jsonView: NSTextView { jsonScroll.documentView as? NSTextView ?? NSTextView() }
     private let status = NSTextField(labelWithString: "")
-    private let restoreDocumentButton = NSButton(title: "Restaurer le document", target: nil, action: nil)
-    private let restoreBatchButton = NSButton(title: "Restaurer le lot", target: nil, action: nil)
+    private let restoreDocumentButton = NSButton(title: String(localized: "Restaurer le document"), target: nil, action: nil)
+    private let restoreBatchButton = NSButton(title: String(localized: "Restaurer le lot"), target: nil, action: nil)
     private var operations: [[String: Any]] = []
     private var documents: [[String: Any]] = []
     private var productionGate: BulkProductionGate?
@@ -33,25 +33,25 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
             backing: .buffered,
             defer: false
         )
-        window.title = "Historique des écritures · \(favorite.name)"
+        window.title = String(localized: "Historique des écritures · \(favorite.name)")
         window.minSize = NSSize(width: 720, height: 480)
         window.isReleasedWhenClosed = false
         super.init(window: window)
 
-        scopePopup.addItems(withTitles: collection.map { ["Cette collection (\($0.database).\($0.collection))"] } ?? [])
-        scopePopup.addItem(withTitle: "Toutes les collections")
+        scopePopup.addItems(withTitles: collection.map { [String(localized: "Cette collection (\($0.database).\($0.collection))")] } ?? [])
+        scopePopup.addItem(withTitle: String(localized: "Toutes les collections"))
         scopePopup.target = self
         scopePopup.action = #selector(scopeChanged(_:))
-        let refresh = NSButton(title: "Actualiser", target: self, action: #selector(refresh(_:)))
+        let refresh = NSButton(title: String(localized: "Actualiser"), target: self, action: #selector(refresh(_:)))
         refresh.bezelStyle = .rounded
-        let top = NSStackView(views: [NSTextField(labelWithString: "Afficher :"), scopePopup, refresh])
+        let top = NSStackView(views: [NSTextField(labelWithString: String(localized: "Afficher :")), scopePopup, refresh])
         top.orientation = .horizontal
 
         let operationsScroll = scroll(operationsTable, columns: [
-            ("date", "Date", 200), ("kind", "Opération", 160), ("collection", "Collection", 180),
-            ("filter", "Filtre", 220), ("count", "Documents", 80), ("status", "Statut", 100),
+            ("date", String(localized: "Date"), 200), ("kind", String(localized: "Opération"), 160), ("collection", String(localized: "Collection"), 180),
+            ("filter", String(localized: "Filtre"), 220), ("count", String(localized: "Documents"), 80), ("status", String(localized: "Statut"), 100),
         ])
-        let documentsScroll = scroll(documentsTable, columns: [("_id", "_id", 160), ("document", "Document", 260)])
+        let documentsScroll = scroll(documentsTable, columns: [("_id", "_id", 160), ("document", String(localized: "Document"), 260)])
         jsonView.isEditable = false
         jsonView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         jsonScroll.borderType = .bezelBorder
@@ -93,7 +93,7 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
             operationsScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
             detail.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
         ])
-        if favorite.readOnly { show("connexion en lecture seule : restauration impossible", ok: true) }
+        if favorite.readOnly { show(String(localized: "connexion en lecture seule : restauration impossible"), ok: true) }
         updateButtons()
         reload(select: nil)
     }
@@ -259,23 +259,23 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
 
     private static func kindText(_ kind: String?) -> String {
         switch kind {
-        case "update": return "Mise à jour"
-        case "replace": return "Remplacement"
-        case "delete": return "Suppression"
-        case "updateMany": return "Mise à jour en masse"
-        case "deleteMany": return "Suppression en masse"
-        case "restore": return "Restauration"
-        case "paste": return "Collage (remplacement)"
+        case "update": return String(localized: "Mise à jour")
+        case "replace": return String(localized: "Remplacement")
+        case "delete": return String(localized: "Suppression")
+        case "updateMany": return String(localized: "Mise à jour en masse")
+        case "deleteMany": return String(localized: "Suppression en masse")
+        case "restore": return String(localized: "Restauration")
+        case "paste": return String(localized: "Collage (remplacement)")
         default: return kind ?? ""
         }
     }
 
     private static func statusText(_ status: String?) -> String {
         switch status {
-        case "applied": return "Appliquée"
-        case "pending": return "En attente"
-        case "failed": return "Échouée"
-        default: return "Inconnu"
+        case "applied": return String(localized: "Appliquée")
+        case "pending": return String(localized: "En attente")
+        case "failed": return String(localized: "Échouée")
+        default: return String(localized: "Inconnu")
         }
     }
 
@@ -303,28 +303,32 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         let database = operation["database"] as? String ?? ""
         let status = operation["status"] as? String
         let alert = NSAlert()
-        alert.messageText = documentId == nil ? "Restaurer le lot" : "Restaurer le document"
+        alert.messageText = documentId == nil ? String(localized: "Restaurer le lot") : String(localized: "Restaurer le document")
+        let kindLabel = Self.kindText(operation["kind"] as? String)
+        let dateLabel = dateText(operation["date"]) ?? ""
+        let statusLabel = Self.statusText(status)
         var lines = [
             "\(database).\(operation["collection"] as? String ?? "")",
-            "\(Self.kindText(operation["kind"] as? String)) du \(dateText(operation["date"]) ?? "") · \(Self.statusText(status))",
-            "\(countText(count, one: "document concerné", many: "documents concernés")).",
-            "Chaque document est remplacé par sa version enregistrée dans le journal, ou recréé s’il n’existe plus.",
-            "L’état actuel est d’abord enregistré dans le journal.",
+            String(localized: "\(kindLabel) du \(dateLabel) · \(statusLabel)"),
+            "\(countText(count, one: String(localized: "document concerné"), many: String(localized: "documents concernés"))).",
+            String(localized: "Chaque document est remplacé par sa version enregistrée dans le journal, ou recréé s’il n’existe plus."),
+            String(localized: "L’état actuel est d’abord enregistré dans le journal."),
         ]
         if status != "applied" {
-            lines.insert("Cette écriture n’est pas marquée comme appliquée : elle a pu avoir lieu en partie, ou pas du tout.", at: 2)
+            lines.insert(String(localized: "Cette écriture n’est pas marquée comme appliquée : elle a pu avoir lieu en partie, ou pas du tout."), at: 2)
         }
         if favorite.production {
-            lines.append("Production : saisissez le nom exact de la base de données pour confirmer.")
+            lines.append(String(localized: "Production : saisissez le nom exact de la base de données pour confirmer."))
         }
         alert.informativeText = lines.joined(separator: "\n")
-        alert.addButton(withTitle: "Restaurer \(countText(count, one: "document", many: "documents"))")
-        alert.addButton(withTitle: "Annuler")
+        let restoreCount = countText(count, one: String(localized: "document"), many: String(localized: "documents"))
+        alert.addButton(withTitle: String(localized: "Restaurer \(restoreCount)"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
 
         var field: NSTextField?
         if favorite.production {
             let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 52))
-            let label = NSTextField(labelWithString: "Base de données (\(database)) :")
+            let label = NSTextField(labelWithString: String(localized: "Base de données (\(database)) :"))
             label.font = .systemFont(ofSize: 12, weight: .regular)
             label.frame = NSRect(x: 0, y: 28, width: 440, height: 16)
             let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 440, height: 24))
@@ -348,7 +352,7 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
     private func restore(operation: Int, ids: [Any]?) {
         var params: [String: Any] = ["connection": favorite.id, "operation": operation]
         if let ids { params["ids"] = ids }
-        show("restauration…", ok: true)
+        show(String(localized: "restauration…"), ok: true)
         restoreBatchButton.isEnabled = false
         restoreDocumentButton.isEnabled = false
         rpc.request(method: "journal.restore", params: params) { [weak self] result in
@@ -360,8 +364,8 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
                     let restored = intValue(object?["restored"]) ?? 0
                     let upserted = intValue(object?["upserted"]) ?? 0
                     self.show(
-                        "\(countText(restored, one: "document restauré", many: "documents restaurés")) "
-                            + "(\(countText(upserted, one: "recréé", many: "recréés")))",
+                        "\(countText(restored, one: String(localized: "document restauré"), many: String(localized: "documents restaurés"))) "
+                            + "(\(countText(upserted, one: String(localized: "recréé"), many: String(localized: "recréés"))))",
                         ok: true
                     )
                     self.reload(select: operation)

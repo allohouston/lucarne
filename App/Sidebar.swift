@@ -77,10 +77,10 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         scroll.documentView = outline
         pin(scroll, to: self)
 
-        let emptyLabel = NSTextField(labelWithString: "Aucune connexion ouverte")
+        let emptyLabel = NSTextField(labelWithString: String(localized: "Aucune connexion ouverte"))
         emptyLabel.font = .systemFont(ofSize: 13, weight: .regular)
         emptyLabel.textColor = .secondaryLabelColor
-        let emptyButton = NSButton(title: "Ouvrir une connexion…", target: self, action: #selector(openConnectionClicked))
+        let emptyButton = NSButton(title: String(localized: "Ouvrir une connexion…"), target: self, action: #selector(openConnectionClicked))
         emptyButton.bezelStyle = .rounded
         emptyButton.font = .systemFont(ofSize: 12, weight: .regular)
         emptyState.setViews([emptyLabel, emptyButton], in: .center)
@@ -173,7 +173,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         switch node.kind {
         case .connection:
             cell.label.font = .systemFont(ofSize: 13, weight: .semibold)
-            cell.label.stringValue = node.production ? "\(node.name) · PROD" : node.name
+            cell.label.stringValue = node.production ? String(localized: "\(node.name) · PROD") : node.name
             cell.icon.image = symbol("server.rack", pointSize: 13)
             if let tint = favoriteColor(node.color) {
                 cell.label.textColor = tint
@@ -208,11 +208,11 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
     private func sideAccessibilityLabel(_ node: SideNode) -> String {
         switch node.kind {
         case .connection:
-            return "Connexion \(node.name)"
+            return String(localized: "Connexion \(node.name)")
         case .database:
-            return "Base de données, \(node.name)"
+            return String(localized: "Base de données, \(node.name)")
         case .collection:
-            return "Collection, \(node.name)"
+            return String(localized: "Collection, \(node.name)")
         }
     }
 

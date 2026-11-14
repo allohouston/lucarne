@@ -7,9 +7,9 @@ final class WelcomeView: NSView {
     var onImport: () -> Void = {}
 
     private let subtitle = NSTextField(wrappingLabelWithString: "")
-    private let openButton = NSButton(title: "Ouvrir une connexion…", target: nil, action: nil)
-    private let createButton = NSButton(title: "Nouvelle connexion…", target: nil, action: nil)
-    private let importButton = NSButton(title: "Importer depuis Studio 3T…", target: nil, action: nil)
+    private let openButton = NSButton(title: String(localized: "Ouvrir une connexion…"), target: nil, action: nil)
+    private let createButton = NSButton(title: String(localized: "Nouvelle connexion…"), target: nil, action: nil)
+    private let importButton = NSButton(title: String(localized: "Importer depuis Studio 3T…"), target: nil, action: nil)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -19,7 +19,7 @@ final class WelcomeView: NSView {
         icon.widthAnchor.constraint(equalToConstant: 88).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 88).isActive = true
         icon.setAccessibilityElement(false)
-        let title = NSTextField(labelWithString: "Bienvenue dans \(About.name)")
+        let title = NSTextField(labelWithString: String(localized: "Bienvenue dans \(About.name)"))
         title.font = .systemFont(ofSize: 22, weight: .semibold)
         subtitle.font = .systemFont(ofSize: 13)
         subtitle.textColor = .secondaryLabelColor
@@ -61,8 +61,8 @@ final class WelcomeView: NSView {
     /// The first button is the likeliest next step: open a saved favorite, else create one.
     func update(hasFavorites: Bool) {
         subtitle.stringValue = hasFavorites
-            ? "Ouvrez une connexion enregistrée, ou créez-en une nouvelle."
-            : "Créez une première connexion (MongoDB local proposé par défaut), ou importez vos connexions Studio 3T."
+            ? String(localized: "Ouvrez une connexion enregistrée, ou créez-en une nouvelle.")
+            : String(localized: "Créez une première connexion (MongoDB local proposé par défaut), ou importez vos connexions Studio 3T.")
         openButton.isHidden = !hasFavorites
         openButton.keyEquivalent = hasFavorites ? "\r" : ""
         createButton.keyEquivalent = hasFavorites ? "" : "\r"
