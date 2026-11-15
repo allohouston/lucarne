@@ -29,6 +29,7 @@
 		AA000000000000000000003B /* About.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000003A /* About.swift */; };
 		AA000000000000000000003D /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000003C /* WelcomeView.swift */; };
 		AA000000000000000000003F /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000003E /* Localizable.xcstrings */; };
+		AA0000000000000000000044 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000043 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -54,6 +55,7 @@
 		AA000000000000000000003A /* About.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = About.swift; sourceTree = "<group>"; };
 		AA000000000000000000003C /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
 		AA000000000000000000003E /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		AA0000000000000000000043 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -84,6 +86,7 @@
 				AA000000000000000000002A /* SSHFolderAccess.swift */,
 				AA000000000000000000002C /* WriteHistory.swift */,
 				AA000000000000000000003E /* Localizable.xcstrings */,
+				AA0000000000000000000043 /* Assets.xcassets */,
 				AA000000000000000000003C /* WelcomeView.swift */,
 				AA000000000000000000003A /* About.swift */,
 				AA0000000000000000000038 /* Settings.swift */,
@@ -168,6 +171,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA000000000000000000003F /* Localizable.xcstrings in Resources */,
+				AA0000000000000000000044 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -210,6 +214,7 @@
 				CODE_SIGN_ENTITLEMENTS = Lucarne.entitlements;
 				CODE_SIGN_IDENTITY = "MongoExplorer Local";
 				CODE_SIGN_STYLE = Manual;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_APP_SANDBOX = YES;
@@ -237,6 +242,7 @@
 				CODE_SIGN_ENTITLEMENTS = Lucarne.entitlements;
 				CODE_SIGN_IDENTITY = "MongoExplorer Local";
 				CODE_SIGN_STYLE = Manual;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_APP_SANDBOX = YES;
