@@ -234,7 +234,7 @@ final class ConnectionStore {
         try persist()
     }
 
-    func importConnections(_ items: [Studio3TConnection]) throws -> Int {
+    func importConnections(_ items: [ImportedConnection]) throws -> Int {
         var byPath: [String: String] = [:]
         for folder in file.folders {
             byPath[folderPath(folder.id)] = folder.id

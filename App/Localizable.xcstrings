@@ -243,29 +243,29 @@
     },
     "%@ (ligne %lld, colonne %lld)" : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ (ligne %lld, colonne %lld)"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ (line %lld, column %lld)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (ligne %lld, colonne %lld)"
           }
         }
       }
     },
     "%@ (position %lld)" : {
       "localizations" : {
-        "fr" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ (position %lld)"
           }
         },
-        "en" : {
+        "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ (position %lld)"
@@ -275,13 +275,13 @@
     },
     "%@ / %@ documents" : {
       "localizations" : {
-        "fr" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ / %@ documents"
           }
         },
-        "en" : {
+        "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ / %@ documents"
@@ -291,13 +291,13 @@
     },
     "%@ %@" : {
       "localizations" : {
-        "fr" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ %@"
           }
         },
-        "en" : {
+        "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ %@"
@@ -339,80 +339,80 @@
     },
     "%@ dans %@ · %@ s" : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ dans %@ · %@ s"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ in %@ · %@ s"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ dans %@ · %@ s"
           }
         }
       }
     },
     "%@ du %@ · %@" : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ du %@ · %@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ of %@ · %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ du %@ · %@"
           }
         }
       }
     },
     "%@ invalide : %@" : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ invalide : %@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Invalid %@: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ invalide : %@"
           }
         }
       }
     },
     "%@ invalide : %@ (position %lld)" : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ invalide : %@ (position %lld)"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Invalid %@: %@ (position %lld)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ invalide : %@ (position %lld)"
           }
         }
       }
     },
     "%@ le plafond du journal (%lld)" : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ le plafond du journal (%lld)"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ the journal limit (%lld)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ le plafond du journal (%lld)"
           }
         }
       }
@@ -449,34 +449,50 @@
         }
       }
     },
-    "%lld connexion importée." : {
+    "%lld connexion importée (%@)." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld connection imported."
+            "value" : "%lld connection imported (%@)."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld connexion importée."
+            "value" : "%lld connexion importée (%@)."
           }
         }
       }
     },
-    "%lld connexions importées." : {
+    "%lld connexions importées (%@)." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld connections imported."
+            "value" : "%lld connections imported (%@)."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld connexions importées."
+            "value" : "%lld connexions importées (%@)."
+          }
+        }
+      }
+    },
+    "%lld mots de passe étaient chiffrés dans l’export et n’ont pas été importés : saisis-les dans chaque connexion." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld passwords were encrypted in the export and were not imported: enter them in each connection."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld mots de passe étaient chiffrés dans l’export et n’ont pas été importés : saisis-les dans chaque connexion."
           }
         }
       }
@@ -499,16 +515,16 @@
     },
     "%lld utilisaient un mot de passe SSH, qui n’est plus pris en charge : choisis une clé SSH pour chacune (%@)." : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld utilisaient un mot de passe SSH, qui n’est plus pris en charge : choisis une clé SSH pour chacune (%@)."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld used an SSH password, which is no longer supported: choose an SSH key for each (%@)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld utilisaient un mot de passe SSH, qui n’est plus pris en charge : choisis une clé SSH pour chacune (%@)."
           }
         }
       }
@@ -1105,6 +1121,22 @@
         }
       }
     },
+    "Aucune connexion utilisable dans ce fichier (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No usable connection in this file (%@)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune connexion utilisable dans ce fichier (%@)."
+          }
+        }
+      }
+    },
     "aucune ligne" : {
       "localizations" : {
         "en" : {
@@ -1409,22 +1441,6 @@
         }
       }
     },
-    "Ce fichier ne contient aucune connexion Studio 3T." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This file contains no Studio 3T connections."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce fichier ne contient aucune connexion Studio 3T."
-          }
-        }
-      }
-    },
     "Certificat CA" : {
       "localizations" : {
         "en" : {
@@ -1459,16 +1475,16 @@
     },
     "Cette collection (%@.%@)" : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cette collection (%@.%@)"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This collection (%@.%@)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette collection (%@.%@)"
           }
         }
       }
@@ -1649,18 +1665,18 @@
         }
       }
     },
-    "Choisir un export URI Studio 3T" : {
+    "Choisir un fichier de connexions à importer" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a Studio 3T URI Export"
+            "value" : "Choose a file of connections to import"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choisir un export URI Studio 3T"
+            "value" : "Choisir un fichier de connexions à importer"
           }
         }
       }
@@ -1795,16 +1811,16 @@
     },
     "Client MongoDB natif pour macOS.\nIl s’appuie sur %lld bibliothèques open source : menu %@ › Licences tierces…" : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Client MongoDB natif pour macOS.\nIl s’appuie sur %lld bibliothèques open source : menu %@ › Licences tierces…"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Native MongoDB client for macOS.\nIt relies on %lld open-source libraries: %@ menu › Third-Party Licenses…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Client MongoDB natif pour macOS.\nIl s’appuie sur %lld bibliothèques open source : menu %@ › Licences tierces…"
           }
         }
       }
@@ -1891,16 +1907,16 @@
     },
     "Coller %@ dans %@ ?" : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coller %@ dans %@ ?"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Paste %@ into %@?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coller %@ dans %@ ?"
           }
         }
       }
@@ -2305,18 +2321,18 @@
         }
       }
     },
-    "Créez une première connexion (MongoDB local proposé par défaut), ou importez vos connexions Studio 3T." : {
+    "Créez une première connexion (MongoDB local proposé par défaut), ou importez vos connexions existantes." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create a first connection (local MongoDB suggested by default), or import your Studio 3T connections."
+            "value" : "Create a first connection (local MongoDB suggested by default), or import your existing connections."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Créez une première connexion (MongoDB local proposé par défaut), ou importez vos connexions Studio 3T."
+            "value" : "Créez une première connexion (MongoDB local proposé par défaut), ou importez vos connexions existantes."
           }
         }
       }
@@ -2787,32 +2803,32 @@
     },
     "Documents %lld à %lld" : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Documents %lld à %lld"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Documents %lld to %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Documents %lld à %lld"
           }
         }
       }
     },
     "Documents %lld à %lld sur %@" : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Documents %lld à %lld sur %@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Documents %lld to %lld of %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Documents %lld à %lld sur %@"
           }
         }
       }
@@ -3555,16 +3571,16 @@
     },
     "Export de %@.%@" : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Export de %@.%@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Export of %@.%@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export de %@.%@"
           }
         }
       }
@@ -3585,18 +3601,50 @@
         }
       }
     },
-    "Exporter %@.%@" : {
+    "export MongoDB Compass" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MongoDB Compass export"
+          }
+        },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Exporter %@.%@"
+            "value" : "export MongoDB Compass"
+          }
+        }
+      }
+    },
+    "export Studio 3T" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Studio 3T export"
           }
         },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "export Studio 3T"
+          }
+        }
+      }
+    },
+    "Exporter %@.%@" : {
+      "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Export %@.%@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporter %@.%@"
           }
         }
       }
@@ -3777,6 +3825,22 @@
         }
       }
     },
+    "Format non reconnu : le fichier ne contient ni URI MongoDB, ni export de connexions." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unrecognized format: the file contains neither MongoDB URIs nor a connection export."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Format non reconnu : le fichier ne contient ni URI MongoDB, ni export de connexions."
+          }
+        }
+      }
+    },
     "Historique des écritures · %@" : {
       "localizations" : {
         "en" : {
@@ -3937,34 +4001,34 @@
         }
       }
     },
-    "Importer 3T" : {
+    "Importer des connexions…" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Import 3T"
+            "value" : "Import Connections…"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importer 3T"
+            "value" : "Importer des connexions…"
           }
         }
       }
     },
-    "Importer depuis Studio 3T…" : {
+    "Importer…" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Import from Studio 3T…"
+            "value" : "Import…"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importer depuis Studio 3T…"
+            "value" : "Importer…"
           }
         }
       }
@@ -4019,16 +4083,16 @@
     },
     "Index · %@.%@" : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Index · %@.%@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Indexes · %@.%@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Index · %@.%@"
           }
         }
       }
@@ -4573,6 +4637,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Limite"
+          }
+        }
+      }
+    },
+    "liste d’URI" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URI list"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "liste d’URI"
           }
         }
       }
@@ -5393,6 +5473,22 @@
         }
       }
     },
+    "Port SSH différent de 22 (%@) : déclare-le avec Port dans ~/.ssh/config." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH port other than 22 (%@): declare it with Port in ~/.ssh/config."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port SSH différent de 22 (%@) : déclare-le avec Port dans ~/.ssh/config."
+          }
+        }
+      }
+    },
     "Pour tester sans risque, masquez-le d’abord : un index masqué n’est plus utilisé mais reste maintenu." : {
       "localizations" : {
         "en" : {
@@ -5411,16 +5507,16 @@
     },
     "Première connexion à %@:%lld.\n\nEmpreinte de la clé d’hôte (SHA256) :\n%@\n\nCompare-la à celle de ton serveur avant d’accepter. Elle sera enregistrée dans known_hosts.json." : {
       "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Première connexion à %@:%lld.\n\nEmpreinte de la clé d’hôte (SHA256) :\n%@\n\nCompare-la à celle de ton serveur avant d’accepter. Elle sera enregistrée dans known_hosts.json."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "First connection to %@:%lld.\n\nHost key fingerprint (SHA256):\n%@\n\nCompare it with your server's before accepting. It will be saved in known_hosts.json."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Première connexion à %@:%lld.\n\nEmpreinte de la clé d’hôte (SHA256) :\n%@\n\nCompare-la à celle de ton serveur avant d’accepter. Elle sera enregistrée dans known_hosts.json."
           }
         }
       }

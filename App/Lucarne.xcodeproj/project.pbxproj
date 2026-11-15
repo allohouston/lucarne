@@ -14,7 +14,7 @@
 		AA000000000000000000001C /* ResultsTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001B /* ResultsTable.swift */; };
 		AA000000000000000000001E /* ConnectionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001D /* ConnectionStore.swift */; };
 		AA0000000000000000000020 /* ConnectionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001F /* ConnectionSheet.swift */; };
-		AA0000000000000000000022 /* Studio3T.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000021 /* Studio3T.swift */; };
+		AA0000000000000000000022 /* ConnectionImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000021 /* ConnectionImport.swift */; };
 		AA0000000000000000000024 /* Workbench.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000023 /* Workbench.swift */; };
 		AA0000000000000000000029 /* KnownHosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000028 /* KnownHosts.swift */; };
 		AA000000000000000000002B /* SSHFolderAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000002A /* SSHFolderAccess.swift */; };
@@ -39,7 +39,7 @@
 		AA000000000000000000001B /* ResultsTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultsTable.swift; sourceTree = "<group>"; };
 		AA000000000000000000001D /* ConnectionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionStore.swift; sourceTree = "<group>"; };
 		AA000000000000000000001F /* ConnectionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSheet.swift; sourceTree = "<group>"; };
-		AA0000000000000000000021 /* Studio3T.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Studio3T.swift; sourceTree = "<group>"; };
+		AA0000000000000000000021 /* ConnectionImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionImport.swift; sourceTree = "<group>"; };
 		AA0000000000000000000028 /* KnownHosts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnownHosts.swift; sourceTree = "<group>"; };
 		AA000000000000000000002A /* SSHFolderAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHFolderAccess.swift; sourceTree = "<group>"; };
 		AA000000000000000000002C /* WriteHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WriteHistory.swift; sourceTree = "<group>"; };
@@ -78,7 +78,7 @@
 				AA000000000000000000001B /* ResultsTable.swift */,
 				AA000000000000000000001D /* ConnectionStore.swift */,
 				AA000000000000000000001F /* ConnectionSheet.swift */,
-				AA0000000000000000000021 /* Studio3T.swift */,
+				AA0000000000000000000021 /* ConnectionImport.swift */,
 				AA0000000000000000000023 /* Workbench.swift */,
 				AA0000000000000000000028 /* KnownHosts.swift */,
 				AA000000000000000000002A /* SSHFolderAccess.swift */,
@@ -185,7 +185,7 @@
 				AA000000000000000000001C /* ResultsTable.swift in Sources */,
 				AA000000000000000000001E /* ConnectionStore.swift in Sources */,
 				AA0000000000000000000020 /* ConnectionSheet.swift in Sources */,
-				AA0000000000000000000022 /* Studio3T.swift in Sources */,
+				AA0000000000000000000022 /* ConnectionImport.swift in Sources */,
 				AA0000000000000000000024 /* Workbench.swift in Sources */,
 				AA0000000000000000000029 /* KnownHosts.swift in Sources */,
 				AA000000000000000000002B /* SSHFolderAccess.swift in Sources */,

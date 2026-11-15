@@ -41,7 +41,7 @@ Lucarne est un client MongoDB natif pour Mac, pensé pour les développeurs qui 
 - Tunnels SSH par clé ed25519, avec vérification de la clé d'hôte et lecture de ~/.ssh/config.
 - mongodb+srv, TLS avec certificat CA, URI collée.
 - Test de connexion pas à pas : DNS, TCP, SSH, authentification, ping.
-- Import des connexions Studio 3T.
+- Import de vos connexions existantes : export Studio 3T ou MongoDB Compass, liste d’URI.
 
 **Et aussi**
 - Export JSON (Extended JSON relaxed ou canonique) et CSV, en flux, sans tout charger en mémoire.
@@ -73,7 +73,7 @@ Lucarne is a native MongoDB client for the Mac, made for developers who work on 
 - SSH tunnels with ed25519 keys, host key verification, and ~/.ssh/config.
 - mongodb+srv, TLS with a CA certificate, pasted URIs.
 - Step-by-step connection test: DNS, TCP, SSH, authentication, ping.
-- Import your Studio 3T connections.
+- Import your existing connections: Studio 3T or MongoDB Compass exports, URI lists.
 
 **And more**
 - Export to JSON (relaxed or canonical Extended JSON) and CSV, streamed, without loading everything in memory.

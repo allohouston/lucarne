@@ -1,6 +1,6 @@
 import AppKit
 
-/// Shown in place of the results while no connection is open: open a favorite, create one, or import Studio 3T.
+/// Shown in place of the results while no connection is open: open a favorite, create one, or import some.
 final class WelcomeView: NSView {
     var onOpen: () -> Void = {}
     var onCreate: () -> Void = {}
@@ -9,7 +9,7 @@ final class WelcomeView: NSView {
     private let subtitle = NSTextField(wrappingLabelWithString: "")
     private let openButton = NSButton(title: String(localized: "Ouvrir une connexion…"), target: nil, action: nil)
     private let createButton = NSButton(title: String(localized: "Nouvelle connexion…"), target: nil, action: nil)
-    private let importButton = NSButton(title: String(localized: "Importer depuis Studio 3T…"), target: nil, action: nil)
+    private let importButton = NSButton(title: String(localized: "Importer des connexions…"), target: nil, action: nil)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -26,7 +26,7 @@ final class WelcomeView: NSView {
         subtitle.alignment = .center
         subtitle.widthAnchor.constraint(lessThanOrEqualToConstant: 380).isActive = true
         for (button, action) in [
-            (openButton, #selector(open(_:))), (createButton, #selector(create(_:))), (importButton, #selector(importStudio(_:))),
+            (openButton, #selector(open(_:))), (createButton, #selector(create(_:))), (importButton, #selector(importConnections(_:))),
         ] {
             button.target = self
             button.action = action
@@ -62,7 +62,7 @@ final class WelcomeView: NSView {
     func update(hasFavorites: Bool) {
         subtitle.stringValue = hasFavorites
             ? String(localized: "Ouvrez une connexion enregistrée, ou créez-en une nouvelle.")
-            : String(localized: "Créez une première connexion (MongoDB local proposé par défaut), ou importez vos connexions Studio 3T.")
+            : String(localized: "Créez une première connexion (MongoDB local proposé par défaut), ou importez vos connexions existantes.")
         openButton.isHidden = !hasFavorites
         openButton.keyEquivalent = hasFavorites ? "\r" : ""
         createButton.keyEquivalent = hasFavorites ? "" : "\r"
@@ -70,5 +70,5 @@ final class WelcomeView: NSView {
 
     @objc private func open(_ sender: Any?) { onOpen() }
     @objc private func create(_ sender: Any?) { onCreate() }
-    @objc private func importStudio(_ sender: Any?) { onImport() }
+    @objc private func importConnections(_ sender: Any?) { onImport() }
 }

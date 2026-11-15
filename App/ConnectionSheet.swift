@@ -218,10 +218,10 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         if store.favorites.isEmpty { nameField.stringValue = String(localized: "Local") }
     }
 
-    /// Opens straight on the choice of a Studio 3T export.
+    /// Opens straight on the choice of a file of connections to import.
     func presentImport(on parent: NSWindow) {
         present(on: parent)
-        DispatchQueue.main.async { self.importStudio(nil) }
+        DispatchQueue.main.async { self.importConnections(nil) }
     }
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
@@ -402,7 +402,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         let folderButton = button(String(localized: "Nouveau dossier"), #selector(newFolder(_:)))
         let newButton = button(String(localized: "Nouveau"), #selector(newFavorite(_:)))
         let deleteButton = button(String(localized: "Supprimer"), #selector(deleteSelection(_:)))
-        let importButton = button(String(localized: "Importer 3T"), #selector(importStudio(_:)))
+        let importButton = button(String(localized: "Importer…"), #selector(importConnections(_:)))
         let saveButton = button(String(localized: "Enregistrer"), #selector(saveFavorite(_:)))
         let testConnectionButton = button(String(localized: "Tester"), #selector(testConnection(_:)))
         let connect = button(String(localized: "Connecter"), #selector(connectFavorite(_:)))
@@ -952,34 +952,43 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         }
     }
 
-    @objc private func importStudio(_ sender: Any?) {
+    @objc private func importConnections(_ sender: Any?) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.message = String(localized: "Choisir un export URI Studio 3T")
+        panel.message = String(localized: "Choisir un fichier de connexions à importer")
         panel.prompt = String(localized: "Importer")
         guard let window else { return }
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let self, let url = panel.url else { return }
             do {
                 let text = try String(contentsOf: url, encoding: .utf8)
-                let items = Studio3TImport.parse(text)
-                if items.isEmpty { throw Studio3TImportError.empty }
+                let result = try ConnectionImport.parse(text)
+                let items = result.connections
                 let count = try self.store.importConnections(items)
                 if let folder = self.store.folders.first {
                     self.reloadTree(select: folder.id, folder: true)
                 } else {
                     self.reloadTree(select: nil, folder: false)
                 }
+                let format = result.format.label
                 var message = count > 1
-                    ? String(localized: "\(count) connexions importées.")
-                    : String(localized: "\(count) connexion importée.")
+                    ? String(localized: "\(count) connexions importées (\(format)).")
+                    : String(localized: "\(count) connexion importée (\(format)).")
                 let needKey = items.filter(\.sshPasswordOnly).map(\.name)
                 if !needKey.isEmpty {
                     let shown = needKey.prefix(10).joined(separator: ", ") + (needKey.count > 10 ? "…" : "")
                     let needKeyCount = needKey.count
                     message += "\n\n" + String(localized: "\(needKeyCount) utilisaient un mot de passe SSH, qui n’est plus pris en charge : choisis une clé SSH pour chacune (\(shown)).")
+                }
+                if result.encryptedSecrets > 0 {
+                    let encrypted = result.encryptedSecrets
+                    message += "\n\n" + String(localized: "\(encrypted) mots de passe étaient chiffrés dans l’export et n’ont pas été importés : saisis-les dans chaque connexion.")
+                }
+                if !result.sshPorts.isEmpty {
+                    let ports = result.sshPorts.joined(separator: ", ")
+                    message += "\n\n" + String(localized: "Port SSH différent de 22 (\(ports)) : déclare-le avec Port dans ~/.ssh/config.")
                 }
                 self.alert(message: message)
             } catch {
