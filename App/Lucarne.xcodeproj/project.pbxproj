@@ -29,7 +29,6 @@
 		AA000000000000000000003B /* About.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000003A /* About.swift */; };
 		AA000000000000000000003D /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000003C /* WelcomeView.swift */; };
 		AA000000000000000000003F /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000003E /* Localizable.xcstrings */; };
-		AA0000000000000000000042 /* Migration.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000041 /* Migration.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -55,7 +54,6 @@
 		AA000000000000000000003A /* About.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = About.swift; sourceTree = "<group>"; };
 		AA000000000000000000003C /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
 		AA000000000000000000003E /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
-		AA0000000000000000000041 /* Migration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Migration.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -85,7 +83,6 @@
 				AA0000000000000000000028 /* KnownHosts.swift */,
 				AA000000000000000000002A /* SSHFolderAccess.swift */,
 				AA000000000000000000002C /* WriteHistory.swift */,
-				AA0000000000000000000041 /* Migration.swift */,
 				AA000000000000000000003E /* Localizable.xcstrings */,
 				AA000000000000000000003C /* WelcomeView.swift */,
 				AA000000000000000000003A /* About.swift */,
@@ -193,7 +190,6 @@
 				AA0000000000000000000029 /* KnownHosts.swift in Sources */,
 				AA000000000000000000002B /* SSHFolderAccess.swift in Sources */,
 				AA000000000000000000002D /* WriteHistory.swift in Sources */,
-				AA0000000000000000000042 /* Migration.swift in Sources */,
 				AA000000000000000000003D /* WelcomeView.swift in Sources */,
 				AA000000000000000000003B /* About.swift in Sources */,
 				AA0000000000000000000039 /* Settings.swift in Sources */,

@@ -2,14 +2,11 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: MainWindowController!
-    /// Created after the migration, which may bring the journal, the known hosts and the settings it reads.
-    private var engine: AppEngine!
+    private let engine = AppEngine()
     private var settings: SettingsController?
     private var licenses: LicensesController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        Migration.run()
-        engine = AppEngine()
         installMenus()
         window = MainWindowController()
         window.showWindow(nil)

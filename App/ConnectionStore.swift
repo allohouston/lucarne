@@ -295,16 +295,7 @@ final class ConnectionStore {
     func secret(_ id: String, kind: SecretKind) -> String? {
         let key = account(id, kind)
         if let cached = memory[key] { return cached }
-        let text: String
-        if let current = readItem(itemQuery(account: key)) {
-            text = current
-        } else if let previous = readItem(itemQuery(account: key, service: Self.previousService)) {
-            // Saved by MongoExplorer: copied under the new service, so it is read from there next time.
-            text = previous
-            try? setSecret(id, kind: kind, value: previous)
-        } else {
-            return nil
-        }
+        guard let text = readItem(itemQuery(account: key)) else { return nil }
         memory[key] = text
         if markPresent(id, kind) { try? persist() }
         return text
@@ -344,14 +335,10 @@ final class ConnectionStore {
         "\(id).\(kind.rawValue)"
     }
 
-    private static let service = "local.lucarne"
-    /// Where the app kept its secrets when it was called MongoExplorer: read once, then saved under `service`.
-    private static let previousService = "local.mongoexplorer"
-
-    private func itemQuery(account: String, service: String = ConnectionStore.service) -> [String: Any] {
+    private func itemQuery(account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
+            kSecAttrService as String: "local.lucarne",
             kSecAttrAccount as String: account,
         ]
     }
