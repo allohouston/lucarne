@@ -9,7 +9,7 @@ macOS app for browsing and editing MongoDB. The window is AppKit. Queries run in
 
 ## Run
 
-Open `App/MongoExplorer.xcodeproj` and run the MongoExplorer scheme.
+Open `App/Lucarne.xcodeproj` and run the Lucarne scheme.
 
 ## License
 

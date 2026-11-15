@@ -81,22 +81,6 @@
         }
       }
     },
-    "%@ pour %@. Connexion refusée. Ancienne empreinte : %@. Nouvelle empreinte : %@. Si le changement est légitime, supprime l’entrée « %@ » dans known_hosts.json (dossier Application Support/MongoExplorer), puis reconnecte-toi." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ for %@. Connection refused. Previous fingerprint: %@. New fingerprint: %@. If the change is legitimate, delete the “%@” entry in known_hosts.json (Application Support/MongoExplorer folder), then reconnect."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ pour %@. Connexion refusée. Ancienne empreinte : %@. Nouvelle empreinte : %@. Si le changement est légitime, supprime l’entrée « %@ » dans known_hosts.json (dossier Application Support/MongoExplorer), puis reconnecte-toi."
-          }
-        }
-      }
-    },
     "%@ requis" : {
       "localizations" : {
         "en" : {
@@ -1725,6 +1709,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "vérification de la clé d’hôte SSH indisponible"
+          }
+        }
+      }
+    },
+    "%@ pour %@. Connexion refusée. Ancienne empreinte : %@. Nouvelle empreinte : %@. Si le changement est légitime, supprime l’entrée « %@ » dans known_hosts.json (dossier Application Support/Lucarne), puis reconnecte-toi." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ for %@. Connection refused. Previous fingerprint: %@. New fingerprint: %@. If the change is legitimate, delete the “%@” entry in known_hosts.json (Application Support/Lucarne folder), then reconnect."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ pour %@. Connexion refusée. Ancienne empreinte : %@. Nouvelle empreinte : %@. Si le changement est légitime, supprime l’entrée « %@ » dans known_hosts.json (dossier Application Support/Lucarne), puis reconnecte-toi."
           }
         }
       }

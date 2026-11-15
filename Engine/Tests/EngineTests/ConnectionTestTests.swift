@@ -69,7 +69,7 @@ final class ConnectionTestTests: XCTestCase {
 
     func testAuthenticationFailure() async throws {
         let uri = try testURI()
-        let steps = try await test(["uri": uri, "user": "mongoexplorer_nobody", "password": "wrong"])
+        let steps = try await test(["uri": uri, "user": "lucarne_nobody", "password": "wrong"])
         XCTAssertEqual(statuses(steps), ["ok", "ok", "skipped", "failed", "pending"])
         XCTAssertEqual(steps[3]["message"] as? String, "Authentification MongoDB refusée.")
     }

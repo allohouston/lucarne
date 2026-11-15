@@ -295,14 +295,16 @@ final class ConnectionStore {
     func secret(_ id: String, kind: SecretKind) -> String? {
         let key = account(id, kind)
         if let cached = memory[key] { return cached }
-        let query = itemQuery(account: key)
-        var copy = query
-        copy[kSecReturnData as String] = true
-        copy[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(copy as CFDictionary, &item)
-        guard status == errSecSuccess, let data = item as? Data else { return nil }
-        guard let text = String(data: data, encoding: .utf8) else { return nil }
+        let text: String
+        if let current = readItem(itemQuery(account: key)) {
+            text = current
+        } else if let previous = readItem(itemQuery(account: key, service: Self.previousService)) {
+            // Saved by MongoExplorer: copied under the new service, so it is read from there next time.
+            text = previous
+            try? setSecret(id, kind: kind, value: previous)
+        } else {
+            return nil
+        }
         memory[key] = text
         if markPresent(id, kind) { try? persist() }
         return text
@@ -342,12 +344,25 @@ final class ConnectionStore {
         "\(id).\(kind.rawValue)"
     }
 
-    private func itemQuery(account: String) -> [String: Any] {
+    private static let service = "local.lucarne"
+    /// Where the app kept its secrets when it was called MongoExplorer: read once, then saved under `service`.
+    private static let previousService = "local.mongoexplorer"
+
+    private func itemQuery(account: String, service: String = ConnectionStore.service) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "local.mongoexplorer",
+            kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
+    }
+
+    private func readItem(_ query: [String: Any]) -> String? {
+        var copy = query
+        copy[kSecReturnData as String] = true
+        copy[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(copy as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     private func persist() throws {
@@ -371,7 +386,7 @@ final class ConnectionStore {
             appropriateFor: nil,
             create: true
         )) ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        return base.appendingPathComponent("MongoExplorer", isDirectory: true)
+        return base.appendingPathComponent("Lucarne", isDirectory: true)
     }
 }
 

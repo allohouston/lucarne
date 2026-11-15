@@ -51,7 +51,7 @@ final class CancelTests: XCTestCase {
 
         for (method, params) in [("documents.find", slowFind), ("aggregate.run", slowAggregate)] {
             let requestId = "test-\(method)"
-            let tag = "mongoexplorer:" + requestId
+            let tag = "lucarne:" + requestId
             async let outcome = outcome(of: call(engine, method, params.merging(["requestId": requestId]) { $1 }))
             try await waitUntil { try await !self.operations(tagged: tag, on: direct).isEmpty }
             try await Task.sleep(nanoseconds: 300_000_000)

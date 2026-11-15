@@ -2,11 +2,14 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: MainWindowController!
-    private let engine = AppEngine()
+    /// Created after the migration, which may bring the journal, the known hosts and the settings it reads.
+    private var engine: AppEngine!
     private var settings: SettingsController?
     private var licenses: LicensesController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Migration.run()
+        engine = AppEngine()
         installMenus()
         window = MainWindowController()
         window.showWindow(nil)
@@ -145,7 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-enum MongoExplorerMain {
+enum LucarneMain {
     private static let delegate = AppDelegate()
 
     static func main() {

@@ -242,7 +242,7 @@ final class TemporaryMongod {
         let probe = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton).bind(host: "127.0.0.1", port: 0).get()
         let port = try XCTUnwrap(probe.localAddress?.port)
         try await probe.close()
-        let directory = URL(fileURLWithPath: "/tmp/mongoexplorer-reconnect-\(UUID().uuidString.prefix(8))")
+        let directory = URL(fileURLWithPath: "/tmp/lucarne-reconnect-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: binary)

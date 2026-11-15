@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RESOLVED = ROOT / "App/MongoExplorer.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+RESOLVED = ROOT / "App/Lucarne.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 OUTPUT = ROOT / "App/ThirdPartyLicenses.swift"
 LICENSE_NAMES = ["LICENSE", "LICENSE.txt", "LICENSE.md", "COPYING"]
 NOTICE_NAMES = ["NOTICE", "NOTICE.txt", "NOTICE.md"]

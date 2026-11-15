@@ -14,7 +14,7 @@ Environment variables:
   TEAM_ID         Apple Developer team ID (required, e.g. ABCDE12345).
   NOTARY_PROFILE  Keychain profile created with `xcrun notarytool store-credentials`
                   (required unless --appstore is used).
-  SCHEME          Xcode scheme to archive (default: MongoExplorer).
+  SCHEME          Xcode scheme to archive (default: Lucarne).
   APP_NAME        Name of the .app and .dmg, without extension
                   (default: read from the archive).
 
@@ -69,7 +69,7 @@ Set it to your Apple Developer team ID (Apple Developer account > Membership), e
   TEAM_ID=ABCDE12345 NOTARY_PROFILE=<profile> scripts/release.sh"
 fi
 
-SCHEME="${SCHEME:-MongoExplorer}"
+SCHEME="${SCHEME:-Lucarne}"
 APP_NAME="${APP_NAME:-}"
 
 command -v xcodebuild >/dev/null 2>&1 || die "xcodebuild not found. Install Xcode and run: xcode-select --switch /Applications/Xcode.app"
@@ -93,7 +93,7 @@ fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-PROJECT="App/MongoExplorer.xcodeproj"
+PROJECT="App/Lucarne.xcodeproj"
 OUT="$ROOT/build/release"
 ARCHIVE="$OUT/$SCHEME.xcarchive"
 EXPORT_DIR="$OUT/export"

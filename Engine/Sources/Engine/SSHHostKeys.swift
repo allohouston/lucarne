@@ -51,7 +51,7 @@ public struct SSHHostKeyVerifier: Sendable {
             localized: """
             \(title) pour \(id). Connexion refusée. Ancienne empreinte : \(old). Nouvelle empreinte : \(new). \
             Si le changement est légitime, supprime l’entrée « \(id) » dans known_hosts.json \
-            (dossier Application Support/MongoExplorer), puis reconnecte-toi.
+            (dossier Application Support/Lucarne), puis reconnecte-toi.
             """,
             bundle: .module
         )

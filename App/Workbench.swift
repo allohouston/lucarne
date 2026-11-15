@@ -77,7 +77,7 @@ final class QueryLog {
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        let directory = base.appendingPathComponent("MongoExplorer", isDirectory: true)
+        let directory = base.appendingPathComponent("Lucarne", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         url = directory.appendingPathComponent("queries.json")
         if let data = try? Data(contentsOf: url),
@@ -345,7 +345,7 @@ private func jsonWord(_ text: NSString, _ index: Int) -> Int? {
     return nil
 }
 
-let fieldDragType = NSPasteboard.PasteboardType("local.mongoexplorer.field")
+let fieldDragType = NSPasteboard.PasteboardType("local.lucarne.field")
 
 func fieldPasteboardItem(key: String, value: Any) -> NSPasteboardItem? {
     guard JSONSerialization.isValidJSONObject(["key": key, "value": value]),

@@ -279,7 +279,7 @@ final class JournalTests: XCTestCase {
         guard let uri = ProcessInfo.processInfo.environment["MONGO_TEST_URI"] else {
             throw XCTSkip("MONGO_TEST_URI not set")
         }
-        let name = "mongoexplorer_test_\(UUID().uuidString.prefix(8))"
+        let name = "lucarne_test_\(UUID().uuidString.prefix(8))"
         let cluster = try await MongoCluster(connectingTo: ConnectionSettings(uri))
         let collection = cluster[name]["c"]
         do {
@@ -348,7 +348,7 @@ final class JournalTests: XCTestCase {
         guard let uri = ProcessInfo.processInfo.environment["MONGO_TEST_URI"] else {
             throw XCTSkip("MONGO_TEST_URI not set")
         }
-        let name = "mongoexplorer_test_\(UUID().uuidString.prefix(8))"
+        let name = "lucarne_test_\(UUID().uuidString.prefix(8))"
         let cluster = try await MongoCluster(connectingTo: ConnectionSettings(uri))
         let engine = SwiftEngine(journalURL: journalURL)
         do {

@@ -29,6 +29,7 @@
 		AA000000000000000000003B /* About.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000003A /* About.swift */; };
 		AA000000000000000000003D /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000003C /* WelcomeView.swift */; };
 		AA000000000000000000003F /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000003E /* Localizable.xcstrings */; };
+		AA0000000000000000000042 /* Migration.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000041 /* Migration.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -54,6 +55,7 @@
 		AA000000000000000000003A /* About.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = About.swift; sourceTree = "<group>"; };
 		AA000000000000000000003C /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
 		AA000000000000000000003E /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		AA0000000000000000000041 /* Migration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Migration.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -83,6 +85,7 @@
 				AA0000000000000000000028 /* KnownHosts.swift */,
 				AA000000000000000000002A /* SSHFolderAccess.swift */,
 				AA000000000000000000002C /* WriteHistory.swift */,
+				AA0000000000000000000041 /* Migration.swift */,
 				AA000000000000000000003E /* Localizable.xcstrings */,
 				AA000000000000000000003C /* WelcomeView.swift */,
 				AA000000000000000000003A /* About.swift */,
@@ -107,9 +110,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		AA0000000000000000000002 /* MongoExplorer */ = {
+		AA0000000000000000000002 /* Lucarne */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = AA0000000000000000000017 /* Build configuration list for PBXNativeTarget "MongoExplorer" */;
+			buildConfigurationList = AA0000000000000000000017 /* Build configuration list for PBXNativeTarget "Lucarne" */;
 			buildPhases = (
 				AA0000000000000000000009 /* Sources */,
 				AA000000000000000000000A /* Frameworks */,
@@ -119,11 +122,11 @@
 			);
 			dependencies = (
 			);
-			name = MongoExplorer;
+			name = Lucarne;
 			packageProductDependencies = (
 				AA0000000000000000000026 /* Engine */,
 			);
-			productName = MongoExplorer;
+			productName = Lucarne;
 			productReference = AA0000000000000000000008 /* Lucarne.app */;
 			productType = "com.apple.product-type.application";
 		};
@@ -141,7 +144,7 @@
 					};
 				};
 			};
-			buildConfigurationList = AA0000000000000000000018 /* Build configuration list for PBXProject "MongoExplorer" */;
+			buildConfigurationList = AA0000000000000000000018 /* Build configuration list for PBXProject "Lucarne" */;
 			developmentRegion = fr;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -157,7 +160,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				AA0000000000000000000002 /* MongoExplorer */,
+				AA0000000000000000000002 /* Lucarne */,
 			);
 		};
 /* End PBXProject section */
@@ -190,6 +193,7 @@
 				AA0000000000000000000029 /* KnownHosts.swift in Sources */,
 				AA000000000000000000002B /* SSHFolderAccess.swift in Sources */,
 				AA000000000000000000002D /* WriteHistory.swift in Sources */,
+				AA0000000000000000000042 /* Migration.swift in Sources */,
 				AA000000000000000000003D /* WelcomeView.swift in Sources */,
 				AA000000000000000000003B /* About.swift in Sources */,
 				AA0000000000000000000039 /* Settings.swift in Sources */,
@@ -207,7 +211,7 @@
 		AA0000000000000000000013 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = MongoExplorer.entitlements;
+				CODE_SIGN_ENTITLEMENTS = Lucarne.entitlements;
 				CODE_SIGN_IDENTITY = "MongoExplorer Local";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
@@ -222,10 +226,8 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = local.mongoexplorer;
-				INFOPLIST_KEY_CFBundleDisplayName = Lucarne;
-				PRODUCT_MODULE_NAME = MongoExplorer;
-				PRODUCT_NAME = Lucarne;
+				PRODUCT_BUNDLE_IDENTIFIER = local.lucarne;
+				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -236,7 +238,7 @@
 		AA0000000000000000000014 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = MongoExplorer.entitlements;
+				CODE_SIGN_ENTITLEMENTS = Lucarne.entitlements;
 				CODE_SIGN_IDENTITY = "MongoExplorer Local";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
@@ -250,10 +252,8 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = local.mongoexplorer;
-				INFOPLIST_KEY_CFBundleDisplayName = Lucarne;
-				PRODUCT_MODULE_NAME = MongoExplorer;
-				PRODUCT_NAME = Lucarne;
+				PRODUCT_BUNDLE_IDENTIFIER = local.lucarne;
+				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -301,7 +301,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		AA0000000000000000000017 /* Build configuration list for PBXNativeTarget "MongoExplorer" */ = {
+		AA0000000000000000000017 /* Build configuration list for PBXNativeTarget "Lucarne" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AA0000000000000000000013 /* Debug */,
@@ -310,7 +310,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		AA0000000000000000000018 /* Build configuration list for PBXProject "MongoExplorer" */ = {
+		AA0000000000000000000018 /* Build configuration list for PBXProject "Lucarne" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AA0000000000000000000015 /* Debug */,

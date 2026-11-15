@@ -521,7 +521,7 @@ public final class SwiftEngine {
         _ work: @escaping (RunningQuery) async throws -> Any
     ) {
         let requestId = params["requestId"] as? String
-        let query = RunningQuery(tag: requestId.map { "mongoexplorer:" + $0 }, completion: completion)
+        let query = RunningQuery(tag: requestId.map { "lucarne:" + $0 }, completion: completion)
         let task = Task {
             let result: Result<Any, Error>
             do {
@@ -1047,7 +1047,7 @@ public final class SwiftEngine {
     /// the pool calls this again each time the tunnel drops. Pending queries fail when the tunnel closes
     /// instead of waiting for MongoKitten's 30 s query timeout.
     private static func tunnelConnection(port: Int) async throws -> MongoConnection {
-        let context = MongoClientContext(logger: Logger(label: "mongoexplorer.tunnel"))
+        let context = MongoClientContext(logger: Logger(label: "lucarne.tunnel"))
         let channel = try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
             .channelInitializer { MongoConnection.addHandlers(to: $0, context: context) }
             .connect(host: "127.0.0.1", port: port)

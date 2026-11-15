@@ -107,7 +107,7 @@ final class ConnectionTests: XCTestCase {
         XCTAssertEqual(databases, databases?.sorted())
         XCTAssertFalse(databases?.isEmpty ?? true)
 
-        let name = "mongoexplorer_test_\(UUID().uuidString.prefix(8))"
+        let name = "lucarne_test_\(UUID().uuidString.prefix(8))"
         let cluster = try await MongoCluster(connectingTo: ConnectionSettings(uri))
         do {
             try await cluster[name]["zeta"].insert(["a": 1])
@@ -196,7 +196,7 @@ final class ConnectionTests: XCTestCase {
         let uri = try testURI()
         let engine = SwiftEngine(journalURL: nil)
         _ = try await call(engine, "connections.connect", ["connection": "a", "uri": uri])
-        let name = "mongoexplorer_test_\(UUID().uuidString.prefix(8))"
+        let name = "lucarne_test_\(UUID().uuidString.prefix(8))"
         let cluster = try await MongoCluster(connectingTo: ConnectionSettings(uri))
         do {
             let inserted = try await call(
@@ -275,7 +275,7 @@ final class ConnectionTests: XCTestCase {
         let uri = try testURI()
         let engine = SwiftEngine(journalURL: nil)
         _ = try await call(engine, "connections.connect", ["connection": "a", "uri": uri])
-        let name = "mongoexplorer_test_\(UUID().uuidString.prefix(8))"
+        let name = "lucarne_test_\(UUID().uuidString.prefix(8))"
         let cluster = try await MongoCluster(connectingTo: ConnectionSettings(uri))
         func find(_ extra: [String: Any]) async throws -> [[String: Any]] {
             var params: [String: Any] = ["connection": "a", "database": name, "collection": "c"]
