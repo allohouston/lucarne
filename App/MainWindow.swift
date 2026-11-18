@@ -312,6 +312,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             guard let self, let window = self.window else { return }
             self.connectionSheet?.presentNew(on: window)
         }
+        welcome.onConnect = { [weak self] id in
+            guard let self, let favorite = self.store.favorites.first(where: { $0.id == id }) else { return }
+            let password = favorite.user.isEmpty ? "" : self.store.secret(id, kind: .password) ?? ""
+            self.connect(favorite, secrets: ConnectSecrets(password: password, passphrase: ""))
+        }
         welcome.onImport = { [weak self] in
             guard let self, let window = self.window else { return }
             self.connectionSheet?.presentImport(on: window)
@@ -557,7 +562,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             proceed(favorite, secrets)
             return
         }
-        if SSHFolderAccess.grantedPath == nil, !SSHFolderAccess.declined {
+        if !SSHFolderAccess.coversSSHDirectory, !SSHFolderAccess.declined {
             SSHFolderAccess.request(on: parent) { [weak self] _ in
                 self?.prepareSSH(favorite, secrets, on: parent, action: action, cancelled: cancelled, proceed: proceed)
             }
@@ -751,7 +756,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         )
         closeSessionButton.isEnabled = activeId != nil
         welcome.isHidden = !sessions.isEmpty
-        welcome.update(hasFavorites: !store.favorites.isEmpty)
+        welcome.update(hasFavorites: !store.favorites.isEmpty, recent: store.recentFavorites())
         applyChrome()
     }
 

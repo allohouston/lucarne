@@ -49,6 +49,102 @@
         }
       }
     },
+    "%@ via %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ via %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ via %@"
+          }
+        }
+      }
+    },
+    "Choisis le dossier .ssh lui-même, pas un de ses sous-dossiers." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the .ssh folder itself, not one of its subfolders."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisis le dossier .ssh lui-même, pas un de ses sous-dossiers."
+          }
+        }
+      }
+    },
+    "Connexions récentes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent Connections"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexions récentes"
+          }
+        }
+      }
+    },
+    "PROD" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PROD"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PROD"
+          }
+        }
+      }
+    },
+    "Se connecter à %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect to %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter à %@"
+          }
+        }
+      }
+    },
+    "clé SSH illisible : %@ n’a pas accès à %@. Autorise le dossier ~/.ssh dans la fenêtre de connexion, ou choisis la clé." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable SSH key: %1$@ cannot access %2$@. Allow the ~/.ssh folder in the connection window, or choose the key."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clé SSH illisible : %1$@ n’a pas accès à %2$@. Autorise le dossier ~/.ssh dans la fenêtre de connexion, ou choisis la clé."
+          }
+        }
+      }
+    },
     "« %@ » ne contient ni config ni clé. L’accès est enregistré quand même, mais ta config et tes clés ne seront lues que si elles sont dedans." : {
       "localizations" : {
         "en" : {
@@ -1709,22 +1805,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Clé SSH"
-          }
-        }
-      }
-    },
-    "clé SSH illisible" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSH key unreadable"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "clé SSH illisible"
           }
         }
       }

@@ -96,7 +96,10 @@ final class AppEngine {
         let expanded = paths.filter { !$0.isEmpty }.map { SSHPaths.expand($0) }
         guard let path = expanded.first(where: { FileManager.default.fileExists(atPath: $0) }) else { return nil }
         guard let key = FileManager.default.contents(atPath: path) else {
-            throw RpcFailure(message: String(localized: "clé SSH illisible"))
+            // Under the sandbox, the usual cause: the key is outside the folder the user granted.
+            throw RpcFailure(message: String(
+                localized: "clé SSH illisible : \(About.name) n’a pas accès à \(path). Autorise le dossier ~/.ssh dans la fenêtre de connexion, ou choisis la clé."
+            ))
         }
         return key
     }

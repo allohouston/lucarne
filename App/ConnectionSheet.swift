@@ -656,7 +656,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         testButton?.isEnabled = enabled
         let sshOn = enabled && sshBox.state == .on
         for row in sshRows { row.isHidden = !sshOn }
-        sshFolderRow?.isHidden = !sshOn || SSHFolderAccess.grantedPath != nil
+        sshFolderRow?.isHidden = !sshOn || SSHFolderAccess.coversSSHDirectory
         for control in [sshHostField, sshUserField, sshMongoHostField, sshPortField, sshKeyChooseButton] {
             control.isEnabled = sshOn
         }
