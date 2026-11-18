@@ -345,7 +345,7 @@ private func jsonWord(_ text: NSString, _ index: Int) -> Int? {
     return nil
 }
 
-let fieldDragType = NSPasteboard.PasteboardType("local.lucarne.field")
+let fieldDragType = NSPasteboard.PasteboardType("app.lucarne.field")
 
 func fieldPasteboardItem(key: String, value: Any) -> NSPasteboardItem? {
     guard JSONSerialization.isValidJSONObject(["key": key, "value": value]),

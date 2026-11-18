@@ -338,7 +338,7 @@ final class ConnectionStore {
     private func itemQuery(account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "local.lucarne",
+            kSecAttrService as String: "app.lucarne",
             kSecAttrAccount as String: account,
         ]
     }
