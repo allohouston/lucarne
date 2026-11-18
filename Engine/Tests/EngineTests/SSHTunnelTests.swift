@@ -1,8 +1,11 @@
+import Citadel
+import Crypto
 import MongoClient
 import NIOCore
 import NIOEmbedded
 import NIOPosix
 import NIOSSH
+import Security
 import XCTest
 @testable import Engine
 
@@ -67,16 +70,47 @@ final class SSHTunnelTests: XCTestCase {
 
     // MARK: - Keys
 
-    func testDetectRSA() {
-        XCTAssertTrue(SSHPrivateKey.isRSA(Data(Self.rsaPEM.utf8)))
-        XCTAssertTrue(SSHPrivateKey.isRSA(Data(Self.rsaOpenSSH.utf8)))
-        XCTAssertFalse(SSHPrivateKey.isRSA(Data(Self.ed25519.utf8)))
-        XCTAssertFalse(SSHPrivateKey.isRSA(Data(Self.ed25519Encrypted.utf8)))
-        XCTAssertFalse(SSHPrivateKey.isRSA(Data([0xFF, 0xFE])))
-        XCTAssertTrue(SSHPrivateKey.isRSA(Data(Self.rsaPKCS8.utf8)))
-        XCTAssertFalse(SSHPrivateKey.isRSA(Data(Self.ed25519PKCS8.utf8)))
-        XCTAssertTrue(SSHPrivateKey.isRSA(Data(Self.crlf(Self.rsaOpenSSH).utf8)))
-        XCTAssertFalse(SSHPrivateKey.isRSA(Data(Self.crlf(Self.ed25519).utf8)))
+    /// The same RSA key in every format a user may hold, encrypted ones with the passphrase "secret".
+    private static var rsaKeys: [(name: String, text: String, passphrase: String?)] {
+        [
+            ("OpenSSH", rsaOpenSSH, nil), ("OpenSSH encrypted", rsaOpenSSHEncrypted, "secret"),
+            ("PEM", rsaPEM, nil), ("PEM encrypted", rsaPEMEncrypted, "secret"),
+            ("PKCS#8", rsaPKCS8, nil), ("PKCS#8 encrypted", rsaPKCS8Encrypted, "secret"),
+        ]
+    }
+
+    private static func rsaKey(_ text: String, passphrase: String?) throws -> SSHRSAKey {
+        if text.contains("OPENSSH") { return try SSHRSAKey.openSSH(Insecure.RSA.PrivateKey(sshRsa: text, decryptionKey: passphrase.map { Data($0.utf8) })) }
+        return try XCTUnwrap(SSHRSAKey.pem(text, passphrase: passphrase))
+    }
+
+    /// Every format gives the key of `ssh-keygen -y`, and NIOSSH sends it as an rsa-sha2-256 key whose blob says ssh-rsa.
+    func testRSAKeyFormats() throws {
+        let blob = try XCTUnwrap(Data(base64Encoded: String(Self.rsaPublic.split(separator: " ")[1])))
+        for (name, text, passphrase) in Self.rsaKeys {
+            let key = try Self.rsaKey(text, passphrase: passphrase)
+            XCTAssertEqual(Data(SSHRSAKey.sshString(Array("ssh-rsa".utf8)) + key.publicKeyBody), blob, name)
+            let publicKey = NIOSSHPrivateKey(custom: SSHRSAPrivateKey(key: key)).publicKey
+            XCTAssertEqual(String(openSSHPublicKey: publicKey), "rsa-sha2-256 " + blob.base64EncodedString(), name)
+        }
+    }
+
+    /// The signature checks with Security.framework, independent from BoringSSL, as an RSA PKCS#1 v1.5 SHA-256 signature.
+    func testRSASignature() throws {
+        let der = try XCTUnwrap(Data(
+            base64Encoded: Self.rsaPEM.split(separator: "\n").filter { !$0.hasPrefix("-----") }.joined()
+        ))
+        let attributes: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPrivate]
+        let privateKey = try XCTUnwrap(SecKeyCreateWithData(der as CFData, attributes as CFDictionary, nil))
+        let publicKey = try XCTUnwrap(SecKeyCopyPublicKey(privateKey))
+        let message = Data("session id and user auth request".utf8)
+        for (name, text, passphrase) in Self.rsaKeys {
+            let signature = try Data(Self.rsaKey(text, passphrase: passphrase).signature(for: message))
+            XCTAssertTrue(
+                SecKeyVerifySignature(publicKey, .rsaSignatureMessagePKCS1v15SHA256, message as CFData, signature as CFData, nil), name
+            )
+        }
+        XCTAssertEqual(SSHRSASignature.signaturePrefix, "rsa-sha2-256")
     }
 
     func testCRLFKey() throws {
@@ -85,12 +119,17 @@ final class SSHTunnelTests: XCTestCase {
     }
 
     func testKeyAuthentication() throws {
-        for rsa in [Self.rsaPEM, Self.rsaOpenSSH] {
-            XCTAssertThrowsError(try SSHPrivateKey.authentication(user: "u", key: Data(rsa.utf8), passphrase: nil)) {
-                XCTAssertEqual($0.localizedDescription, SSHPrivateKey.rsaUnsupported)
+        for (name, text, passphrase) in Self.rsaKeys {
+            _ = try SSHPrivateKey.authentication(user: "u", key: Data(text.utf8), passphrase: passphrase)
+            _ = try SSHPrivateKey.authentication(user: "u", key: Data(Self.crlf(text).utf8), passphrase: passphrase)
+            guard passphrase != nil else { continue }
+            XCTAssertThrowsError(try SSHPrivateKey.authentication(user: "u", key: Data(text.utf8), passphrase: nil), name) {
+                XCTAssertEqual($0.localizedDescription, "passphrase requise", name)
+            }
+            XCTAssertThrowsError(try SSHPrivateKey.authentication(user: "u", key: Data(text.utf8), passphrase: "wrong"), name) {
+                XCTAssertEqual($0.localizedDescription, "passphrase incorrecte", name)
             }
         }
-        XCTAssertTrue(SSHPrivateKey.rsaUnsupported.contains("ssh-keygen -t ed25519"))
         let encrypted = Data(Self.ed25519Encrypted.utf8)
         XCTAssertThrowsError(try SSHPrivateKey.authentication(user: "u", key: encrypted, passphrase: nil)) {
             XCTAssertEqual($0.localizedDescription, "passphrase requise")
@@ -100,8 +139,14 @@ final class SSHTunnelTests: XCTestCase {
         }
         _ = try SSHPrivateKey.authentication(user: "u", key: encrypted, passphrase: "test")
         _ = try SSHPrivateKey.authentication(user: "u", key: Data(Self.ed25519.utf8), passphrase: nil)
-        XCTAssertThrowsError(try SSHPrivateKey.authentication(user: "u", key: Data("nope".utf8), passphrase: nil)) {
-            XCTAssertTrue($0.localizedDescription.hasPrefix("clé SSH illisible"))
+        let unreadable = "clé SSH illisible : seules les clés RSA et ed25519 sont prises en charge"
+        for key in [Data("nope".utf8), Data([0xFF, 0xFE]), Data(Self.ed25519PKCS8.utf8)] {
+            XCTAssertThrowsError(try SSHPrivateKey.authentication(user: "u", key: key, passphrase: nil)) {
+                XCTAssertEqual($0.localizedDescription, unreadable)
+            }
+        }
+        XCTAssertThrowsError(try SSHPrivateKey.authentication(user: "u", key: Data(Self.rsaTruncated.utf8), passphrase: nil)) {
+            XCTAssertEqual($0.localizedDescription, "clé SSH illisible")
         }
     }
 
@@ -321,7 +366,12 @@ final class SSHTunnelTests: XCTestCase {
             SSHTunnel.passwordRefused
         )
         await assertFailure(
-            engine, with(tunnel.merging(["privateKey": Data(Self.rsaPEM.utf8)]) { $1 }), SSHPrivateKey.rsaUnsupported
+            engine, with(tunnel.merging(["privateKey": Data(Self.rsaTruncated.utf8)]) { $1 }), "clé SSH illisible"
+        )
+        await assertFailure(
+            engine,
+            with(tunnel.merging(["privateKey": Data(Self.rsaPEMEncrypted.utf8), "passphrase": "wrong"]) { $1 }),
+            "passphrase incorrecte"
         )
         await assertFailure(
             engine,
@@ -413,7 +463,7 @@ final class SSHTunnelTests: XCTestCase {
 
     // MARK: - Live sshd (SSH_TEST_HOST)
 
-    /// SSH_TEST_HOST, SSH_TEST_USER, SSH_TEST_KEY (path of an ed25519 key), SSH_TEST_PASSPHRASE (optional),
+    /// SSH_TEST_HOST, SSH_TEST_USER, SSH_TEST_KEY (path of an RSA or ed25519 key), SSH_TEST_PASSPHRASE (optional),
     /// SSH_TEST_MONGO_URI (Mongo as seen from the SSH server, e.g. mongodb://localhost:27017).
     func testTunnelLive() async throws {
         let environment = ProcessInfo.processInfo.environment
@@ -565,18 +615,127 @@ final class SSHTunnelTests: XCTestCase {
         text.replacingOccurrences(of: "\n", with: "\r\n")
     }
 
-    // Throwaway keys generated for these tests only.
+    // Throwaway keys generated for these tests only: one 1024-bit RSA key, converted with ssh-keygen -m and openssl pkcs8.
+    private static let rsaPublic = """
+        ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQCdo81P+VnTTI8W2gTfGMN+eMgWa7SRe6z3SszEGJrs4tD64SMvBANgMFjPdT3ZwK6HkJ3jHrEjnJTzVU8I7OQfki36geX7EjKRpKMn7edvyI8JNpzrP+3YZ1IziRoGtk8WjyesR8Ss3q5j7CWuYJxEe8mvWre2caHvWJ6K+4nHCQ==
+        """
+
+    private static let rsaOpenSSH = """
+        -----BEGIN OPENSSH PRIVATE KEY-----
+        b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAlwAAAAdzc2gtcn
+        NhAAAAAwEAAQAAAIEAnaPNT/lZ00yPFtoE3xjDfnjIFmu0kXus90rMxBia7OLQ+uEjLwQD
+        YDBYz3U92cCuh5Cd4x6xI5yU81VPCOzkH5It+oHl+xIykaSjJ+3nb8iPCTac6z/t2GdSM4
+        kaBrZPFo8nrEfErN6uY+wlrmCcRHvJr1q3tnGh71ieivuJxwkAAAH42niUlNp4lJQAAAAH
+        c3NoLXJzYQAAAIEAnaPNT/lZ00yPFtoE3xjDfnjIFmu0kXus90rMxBia7OLQ+uEjLwQDYD
+        BYz3U92cCuh5Cd4x6xI5yU81VPCOzkH5It+oHl+xIykaSjJ+3nb8iPCTac6z/t2GdSM4ka
+        BrZPFo8nrEfErN6uY+wlrmCcRHvJr1q3tnGh71ieivuJxwkAAAADAQABAAAAgAzRcfNr0i
+        sFUalJBxZg/Bx/k72G+oLN7K2bDnVvjsFuXBHaVrMO/3tF0yLjZKkdKtPpJX1/VGYR6Ga0
+        7B1MrevmlEbNkqu6sACJA+O/LwdyuoPxmgqNro6X1FyQPJCc/aa99lKSGUniw+IXbMveMN
+        7IU+VfW4BYT2EAWtQ38BTVAAAAQQCTaucd1nvCU/9Hi1mU08cxxhK/sGsRX1ew7ShULLYT
+        AjOxYnW4lwi+DCuDeYdTWdQZLxfvxSBn6ChjS7EOXFAsAAAAQQDQzSEtymkhiKdtmpnWuV
+        Mvufba/oA4TXqE2JqT47cpe0wbEf6I/a4VzfoyF4o5s11N5NpRawA18BIZJL7/nV7HAAAA
+        QQDBRhKldoqe9lWU1U8PT/81cPlfOPPDHhJZRxbvfUWIArzggXPi0DgwUNTKfW7/VpPScW
+        il6be7QG3btPQPURuvAAAAAAEC
+        -----END OPENSSH PRIVATE KEY-----
+        """
+
+    private static let rsaOpenSSHEncrypted = """
+        -----BEGIN OPENSSH PRIVATE KEY-----
+        b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABD4zeyN32
+        kfVJjFsEGm1WgHAAAAGAAAAAEAAACXAAAAB3NzaC1yc2EAAAADAQABAAAAgQCdo81P+VnT
+        TI8W2gTfGMN+eMgWa7SRe6z3SszEGJrs4tD64SMvBANgMFjPdT3ZwK6HkJ3jHrEjnJTzVU
+        8I7OQfki36geX7EjKRpKMn7edvyI8JNpzrP+3YZ1IziRoGtk8WjyesR8Ss3q5j7CWuYJxE
+        e8mvWre2caHvWJ6K+4nHCQAAAgBkJ/sCl/eykObs2zSED7SV/yF7AR6XHp3NlLNoLBNzTQ
+        JCNkOZTBR5TGw9sk/on7Ok4gfzykzPdo4WjU1v1j+ZfB39hPJDihqPQ/ADBKmSgLNkibVp
+        bxC/nSPgo7RA5KzTzLTVrDF703G3ord23Z/5vmqeYExKBHrGvm5G/llAjOnBnyOnNcwqye
+        vsQnuMcSh9UpyMnTbAY6xi+qrz9JcycM8FwEfMqExcj3xGjnnQXjTbcGgrfKfH3P3GrAy1
+        cERwBZLWcO2D6iMPmz3r74tLpdCfDGnvbDuNt43T7AxgAnW+luc7s+XyC/KD/mMyc6O0LZ
+        KKuocEbUKMJIFYgkSITLPIE9Km6cGTV5rAPbTfzyIjbsD2MhqBSGnHZ+m1TZMnv1b3D1wY
+        FII6iaADBzmTfM9+JZJjZ3K1D3Re4bQygexaEKo9+5RUsUI6QBDrhIwILenigaRRgAqKQL
+        j/cD8gnUTyywZX/ibDGa3fyP6dWJqFkdN43G66OWmTbctg9NyeSdT+ZQLQxQjV5pK2ppcY
+        iPQw8W6v3zPzjPmNKi7Ky6EQx8Jdz8vDY2NineBvOlqt41YlBRmUB10smKI4hfmG7UHnKG
+        AdzG//skcDTvE9LlaPu17RpkzNbSDqa8JiksfviwWYaMobIGz/YGW0AgQPOMSfBYvKazIs
+        wpuIbFcmRA==
+        -----END OPENSSH PRIVATE KEY-----
+        """
+
+    private static let rsaPEM = """
+        -----BEGIN RSA PRIVATE KEY-----
+        MIICXQIBAAKBgQCdo81P+VnTTI8W2gTfGMN+eMgWa7SRe6z3SszEGJrs4tD64SMv
+        BANgMFjPdT3ZwK6HkJ3jHrEjnJTzVU8I7OQfki36geX7EjKRpKMn7edvyI8JNpzr
+        P+3YZ1IziRoGtk8WjyesR8Ss3q5j7CWuYJxEe8mvWre2caHvWJ6K+4nHCQIDAQAB
+        AoGADNFx82vSKwVRqUkHFmD8HH+TvYb6gs3srZsOdW+OwW5cEdpWsw7/e0XTIuNk
+        qR0q0+klfX9UZhHoZrTsHUyt6+aURs2Sq7qwAIkD478vB3K6g/GaCo2ujpfUXJA8
+        kJz9pr32UpIZSeLD4hdsy94w3shT5V9bgFhPYQBa1DfwFNUCQQDQzSEtymkhiKdt
+        mpnWuVMvufba/oA4TXqE2JqT47cpe0wbEf6I/a4VzfoyF4o5s11N5NpRawA18BIZ
+        JL7/nV7HAkEAwUYSpXaKnvZVlNVPD0//NXD5Xzjzwx4SWUcW731FiAK84IFz4tA4
+        MFDUyn1u/1aT0nFopem3u0Bt27T0D1EbrwJBALK8JX6xGbVe6RNll/K6yX69TZbA
+        7LlFeW9mi0u1TgDwToGNsblKjk6T92wRwn0KEQCwukGfuppxWsyzK9xbtdkCQBbL
+        3xMpIjyRrZJ6fnK96sow4xj6LLZM67kgC3KAAh2CxSht3G9aQ+ZfAlpH5Tm0yoa9
+        3awEHym09cA+XbMYy/0CQQCTaucd1nvCU/9Hi1mU08cxxhK/sGsRX1ew7ShULLYT
+        AjOxYnW4lwi+DCuDeYdTWdQZLxfvxSBn6ChjS7EOXFAs
+        -----END RSA PRIVATE KEY-----
+        """
+
+    private static let rsaPEMEncrypted = """
+        -----BEGIN RSA PRIVATE KEY-----
+        Proc-Type: 4,ENCRYPTED
+        DEK-Info: AES-128-CBC,F55846E677E220F0386EF8A4978E8655
+        
+        SkryPG01cj+2ZIp61anGeB4cu5fdQES8KATowfSTXMEWAFyA2VU6HuIUqwEpj22B
+        JsCNAHwoHYdyIdVpRIk6A5i75YMv0M/u1H62GvLNDSxwhss9hyf01cE51JNLkF2D
+        Lr7flNc09s98nR9EaO8+tKVuUgsrMsco1uRLLBSJqai7UHqmD/Hh2fhc/NpjC0lQ
+        fBD//tBYVjjEBN3pzFw9sCXgJavdCog5aEO5qUpaTDFQoZ4baBbetQ0xBF4wnZG6
+        jG9Z5aFJGTrr2MogAKIK3SYtapR1WwgB/wgilz2zhTdVOKBBksdQFCBypGsmMpzL
+        kvPo3BXzuOGHxtqVrLeot4alsU4gGV5RdG+SSRDj6QR01UbP8Ipdu9337bhk/hVf
+        QwYl+at0f0vggOwx69CQ0PjysmsxsAK/Syy6id3j7uTk6Am6JFDaVEl7+01q5u+p
+        JdxJ0EsBYqtlQ4UeTQn4PupZ+hA16cPgXTYUSv4A+xMtKe+s6Xft7Fpza57LWoGl
+        20zIfjfUBLHrS9OSdgkdkY6X40pt10FFY61Gpcz9UNLgeC71h5JbfvJSerp9ALjz
+        90+mXX4L1e2hcDSObILqrcy/0hIHPyZG47MHdCuu7jhWMrqLeMkmu8u78IQwRsDw
+        Awc2aw0uyTyeJ9692j2VDL8lWCn2ZCIbQqcP+909sSdxWG19Ja+qyw4fuNNcByz9
+        cJabalADAI1kbsWXNvTFqQxE6evKkYECYCMw8XwRjef3jMgDpbLHH0dguVedXdHm
+        Tvb95XLiP2YI+DFed8QrYubCvmzSYvYNXgfen/1zOaPLvAP9QtHGpt6viBV0y8NT
+        -----END RSA PRIVATE KEY-----
+        """
+
     private static let rsaPKCS8 = """
         -----BEGIN PRIVATE KEY-----
-        MIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEAuomlcSoJHE9ypSTw
-        NfX0GyMGj89vCYf1tWxnv4QAcMG+FnR9pzuPsi/jQZw4h77/b9wZexwahNYuddFZ
-        jLBo0QIDAQABAkAPWxNufGphlTy30ZGgr42XyktY/VeDrliQxcrInkI3Befwfhb3
-        H171E7aLcsjcMqvp9pHgJzyw+vWU2XeulQ5dAiEA49ZE+wMeSyxH6LH+ZHPn7TX9
-        OTkh32k2N6/QAym3SysCIQDRmH28YRjZ1MkzZmnCeVA1jBSxiAKjHGaRkZ3arbit
-        8wIgDe/ojlZVfxG5YGGrBygT8u3PjLWS/eCowWVO2zKtFLsCIQCfFm/ZnJmQPcK6
-        EPIVep83BaxvVB0sUVJJC44Vfea/oQIhAL1V/X1cP9B4Ag599fDFBPGVxZSRonfk
-        3TlUJefiCa17
+        MIICdwIBADANBgkqhkiG9w0BAQEFAASCAmEwggJdAgEAAoGBAJ2jzU/5WdNMjxba
+        BN8Yw354yBZrtJF7rPdKzMQYmuzi0PrhIy8EA2AwWM91PdnAroeQneMesSOclPNV
+        Twjs5B+SLfqB5fsSMpGkoyft52/Ijwk2nOs/7dhnUjOJGga2TxaPJ6xHxKzermPs
+        Ja5gnER7ya9at7Zxoe9Ynor7iccJAgMBAAECgYAM0XHza9IrBVGpSQcWYPwcf5O9
+        hvqCzeytmw51b47BblwR2lazDv97RdMi42SpHSrT6SV9f1RmEehmtOwdTK3r5pRG
+        zZKrurAAiQPjvy8HcrqD8ZoKja6Ol9RckDyQnP2mvfZSkhlJ4sPiF2zL3jDeyFPl
+        X1uAWE9hAFrUN/AU1QJBANDNIS3KaSGIp22amda5Uy+59tr+gDhNeoTYmpPjtyl7
+        TBsR/oj9rhXN+jIXijmzXU3k2lFrADXwEhkkvv+dXscCQQDBRhKldoqe9lWU1U8P
+        T/81cPlfOPPDHhJZRxbvfUWIArzggXPi0DgwUNTKfW7/VpPScWil6be7QG3btPQP
+        URuvAkEAsrwlfrEZtV7pE2WX8rrJfr1NlsDsuUV5b2aLS7VOAPBOgY2xuUqOTpP3
+        bBHCfQoRALC6QZ+6mnFazLMr3Fu12QJAFsvfEykiPJGtknp+cr3qyjDjGPostkzr
+        uSALcoACHYLFKG3cb1pD5l8CWkflObTKhr3drAQfKbT1wD5dsxjL/QJBAJNq5x3W
+        e8JT/0eLWZTTxzHGEr+waxFfV7DtKFQsthMCM7FidbiXCL4MK4N5h1NZ1BkvF+/F
+        IGfoKGNLsQ5cUCw=
         -----END PRIVATE KEY-----
+        """
+
+    private static let rsaPKCS8Encrypted = """
+        -----BEGIN ENCRYPTED PRIVATE KEY-----
+        MIICzzBJBgkqhkiG9w0BBQ0wPDAbBgkqhkiG9w0BBQwwDgQIogrhXwS93PcCAggA
+        MB0GCWCGSAFlAwQBKgQQ15BXSDAUAvHJBjil2z5p0QSCAoCdZ3dqUGET3Rat3v9r
+        ddYr0WQgQBB5p5YdcRoUldNzmcEKq5pnXJyHLvUdtMzn/GPLxPUedIFFzu1nEcOy
+        TdeLqTkWSoLvrTQuE7xXgcAoC/uyPCnMadsXezYV3mDCSB26fGI4Osjj9yO3xIHt
+        MOt+mIKuizjkDPCxV2WCYV3QxldmhHcMTu+ojW7hdt74GGmt00ieSUoXIJXHc6fJ
+        ralFrxpJn2oDPWOgnOv2ahhRVCMSw+xTBRfg1CthGTeo5xwzKNPtt/ACtomQu9/Z
+        n4m3Sb+48dZV+06l6gP9cyIyvGUEWRlEpKcXKJc6NvqXSW7kbON3Y8c/zJRkMc5/
+        JbqWXeCv+gag+n3h8PK73SLy4bbPbQzfUc95HCTrkTaJi0iMa6hmwuOq+o5k7EGy
+        6opl6fMdNMOz5vL8Y5oQcuneVouIUiB70G2+mE/AQ29GNTo9bbcqeHGjXMC3ZczC
+        JORqnEJdtPlGYI5/DuXZj0Qh3sxS+wcsB5jbYNQvCSaEYB5UBThz9ixwbfItZnbN
+        GFI5/Rlz0hZlGjCEEsLvz3f6HWnqjJQdasUgJPlHM0PBHCY7fC8egqPNAEyH34oG
+        Uo1lUxJY60VbmYek3NqtWnHKs3cktFAxZlNqHaolf3Og6BxBEZlGo6CoyJ1Rp23S
+        TkOgDmK1L8/4v68geMnvFqOOCaK4FbUqZPF4eIKHIL8NR0fBr5k1PdPY+Bjv/zwf
+        CXwyNIgEGugoytMrYZmQQM/TLE1PokVKLtyepdklAtzv9q4rSsRED3qdixKAZvd3
+        5Qpgwd7BhgAvZj5iJI5PGeD0DQAYQT0AbTJKu+I2S7R7PsQn/mtjNPrdi5LayVqQ
+        6eJY
+        -----END ENCRYPTED PRIVATE KEY-----
         """
 
     /// The RFC 8410 example key.
@@ -586,29 +745,10 @@ final class SSHTunnelTests: XCTestCase {
         -----END PRIVATE KEY-----
         """
 
-    private static let rsaPEM = """
+    private static let rsaTruncated = """
         -----BEGIN RSA PRIVATE KEY-----
         MIICXQIBAAKBgQC7
         -----END RSA PRIVATE KEY-----
-        """
-
-    private static let rsaOpenSSH = """
-        -----BEGIN OPENSSH PRIVATE KEY-----
-        b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAlwAAAAdzc2gtcn
-        NhAAAAAwEAAQAAAIEAxc7W6O5dz3CYBVfo9pq2zPGm9huTkzuk+GR8Oue3Kz7ZgiAOQerd
-        DnXDPFmHGLijimeRwjoSY4Gk/7dIYkLvcovgBEhaQJHvzUoXYM5hqRLUSep7KTe59dJId4
-        X0jRdlcvq21VzGzPfxvIDSvZdAHCcC7MXYCzI5i/a1dr1/2D0AAAH4iGGPWYhhj1kAAAAH
-        c3NoLXJzYQAAAIEAxc7W6O5dz3CYBVfo9pq2zPGm9huTkzuk+GR8Oue3Kz7ZgiAOQerdDn
-        XDPFmHGLijimeRwjoSY4Gk/7dIYkLvcovgBEhaQJHvzUoXYM5hqRLUSep7KTe59dJId4X0
-        jRdlcvq21VzGzPfxvIDSvZdAHCcC7MXYCzI5i/a1dr1/2D0AAAADAQABAAAAgBcnMcKL/B
-        EG1dRySMNsso7kji1qZuip55JneJ8QdkEqlx0DEYgnrH4/zH1o4UZEfmf53XbFg1eAWkbQ
-        NjnCKfKirbeLc7tX4+YcfbOyYnM0AeTf8fdax29hX30sEYe2gt5WiIgF4zrpmg+h821nr+
-        Pur7IOPGfP9Uv2jeLuTBPhAAAAQFk3MAqob9udEz3uSlIx/rE7+gOkeZDtMk8uenZ6q6iP
-        KOSetEhaD3xAudvDXbVicsG2gc2LSsqM5U7SjqAaTz0AAABBAOvh6bxOHW9uwtgXedBtjy
-        qNcyc/LAxPPRnjGLrS2tCjGrqxR75Pez33jtk2GwLnljzvKjq89BMDLAonA3E2S+kAAABB
-        ANatoqJdRcEuk9OeyEDLKr7CFleuJWRS6/QR/Nwx46qOhbkrAwrrBzYfpdQYZs48tAQNqV
-        DsGa3xVGpgJYi5eTUAAAAAAQID
-        -----END OPENSSH PRIVATE KEY-----
         """
 
     private static let ed25519 = """

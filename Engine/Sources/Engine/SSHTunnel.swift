@@ -89,51 +89,45 @@ public enum SSHConfig {
 }
 
 public enum SSHPrivateKey {
-    /// Citadel 0.12.1 reads neither PEM RSA keys nor signs with rsa-sha2, which OpenSSH 8.8+ requires.
-    public static let rsaUnsupported = String(
-        localized: "Les clés RSA ne sont pas encore prises en charge. Crée une clé ed25519 (ssh-keygen -t ed25519) et ajoute sa clé publique sur le serveur.",
-        bundle: .module
-    )
-
-    /// DER of the rsaEncryption OID, 1.2.840.113549.1.1.1.
-    private static let rsaEncryption = Data([0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01])
-
-    public static func isRSA(_ key: Data) -> Bool {
-        guard let text = text(key) else { return false }
-        if text.contains("-----BEGIN RSA PRIVATE KEY-----") { return true }
-        if let der = pkcs8(text), der.prefix(32).range(of: rsaEncryption) != nil { return true }
-        return (try? SSHKeyDetection.detectPrivateKeyType(from: text)) == .rsa
-    }
-
     /// Citadel's parser only strips `\n`: a key saved with CRLF would not decode.
     private static func text(_ key: Data) -> String? {
         String(data: key, encoding: .utf8)?.replacingOccurrences(of: "\r\n", with: "\n")
     }
 
-    /// The body of an unencrypted PKCS#8 key (`openssl genpkey`), whose algorithm OID comes first.
-    private static func pkcs8(_ text: String) -> Data? {
-        let begin = "-----BEGIN PRIVATE KEY-----", end = "-----END PRIVATE KEY-----"
-        guard let start = text.range(of: begin), let stop = text.range(of: end, range: start.upperBound..<text.endIndex) else {
-            return nil
-        }
-        return Data(base64Encoded: String(text[start.upperBound..<stop.lowerBound]), options: .ignoreUnknownCharacters)
+    private static func unreadable() -> SwiftEngineError {
+        .failure(String(localized: "clé SSH illisible : seules les clés RSA et ed25519 sont prises en charge", bundle: .module))
     }
 
-    static func authentication(user: String, key: Data, passphrase: String?) throws -> SSHAuthenticationMethod {
-        if isRSA(key) { throw SwiftEngineError.failure(rsaUnsupported) }
-        guard let text = text(key),
-              let type = try? SSHKeyDetection.detectPrivateKeyType(from: text) else {
-            throw SwiftEngineError.failure(String(localized: "clé SSH illisible : seules les clés OpenSSH ed25519 sont prises en charge (ssh-keygen -t ed25519)", bundle: .module))
+    /// Reads the key once and returns a factory: Citadel consumes an authentication method, so each connection needs its own.
+    static func authentication(user: String, key: Data, passphrase: String?) throws -> @Sendable () -> SSHAuthenticationMethod {
+        guard let text = text(key) else { throw unreadable() }
+        // PEM and PKCS#8 keys, which Citadel does not read.
+        if !text.contains("-----BEGIN OPENSSH PRIVATE KEY-----"), text.contains("PRIVATE KEY-----") {
+            guard let rsa = try SSHRSAKey.pem(text, passphrase: passphrase) else { throw unreadable() }
+            return { rsa.authentication(user: user) }
         }
-        guard type == .ed25519 else {
+        guard let type = try? SSHKeyDetection.detectPrivateKeyType(from: text) else { throw unreadable() }
+        switch type {
+        case .ed25519:
+            let privateKey = try decrypting(passphrase) {
+                try Curve25519.Signing.PrivateKey(sshEd25519: text, decryptionKey: $0)
+            }
+            return { .ed25519(username: user, privateKey: privateKey) }
+        case .rsa:
+            let rsa = try SSHRSAKey.openSSH(decrypting(passphrase) { try Insecure.RSA.PrivateKey(sshRsa: text, decryptionKey: $0) })
+            return { rsa.authentication(user: user) }
+        default:
             let typeName = String(describing: type)
             throw SwiftEngineError.failure(
-                String(localized: "clé SSH \(typeName) non prise en charge : crée une clé ed25519 (ssh-keygen -t ed25519)", bundle: .module)
+                String(localized: "clé SSH \(typeName) non prise en charge : utilise une clé RSA ou ed25519", bundle: .module)
             )
         }
+    }
+
+    /// Decodes an OpenSSH key, turning Citadel's errors into messages.
+    private static func decrypting<Key>(_ passphrase: String?, _ decode: (Data?) throws -> Key) throws -> Key {
         do {
-            let privateKey = try Curve25519.Signing.PrivateKey(sshEd25519: text, decryptionKey: passphrase.map { Data($0.utf8) })
-            return .ed25519(username: user, privateKey: privateKey)
+            return try decode(passphrase.map { Data($0.utf8) })
         } catch {
             // A wrong passphrase decrypts to garbage and fails the check bytes; no passphrase fails before.
             let reason = String(describing: error)
@@ -250,7 +244,7 @@ final class SSHTunnel {
         var settings = SSHClientSettings(
             host: host.hostname,
             port: host.port,
-            authenticationMethod: { authentication },
+            authenticationMethod: authentication,
             // Replaced by `with(_:)` before any connection: this one trusts nothing.
             hostKeyValidator: .trustedKeys([])
         )

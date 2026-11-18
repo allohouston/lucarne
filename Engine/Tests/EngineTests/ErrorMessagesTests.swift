@@ -15,10 +15,8 @@ final class ErrorMessagesTests: XCTestCase {
             ErrorMessages.shortMessage(for: SwiftEngineError.failure("passphrase requise")),
             "passphrase requise"
         )
-        XCTAssertEqual(
-            ErrorMessages.shortMessage(for: SwiftEngineError.failure(SSHPrivateKey.rsaUnsupported)),
-            SSHPrivateKey.rsaUnsupported
-        )
+        let unreadable = "clé SSH illisible : seules les clés RSA et ed25519 sont prises en charge"
+        XCTAssertEqual(ErrorMessages.shortMessage(for: SwiftEngineError.failure(unreadable)), unreadable)
         XCTAssertEqual(
             ErrorMessages.shortMessage(for: SwiftEngineError.failure("le tunnel ne gère pas TLS")),
             "le tunnel ne gère pas TLS"

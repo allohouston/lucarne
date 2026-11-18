@@ -100,15 +100,4 @@ final class AppEngine {
         }
         return key
     }
-
-    /// The key the tunnel would use, the favorite's or one from `~/.ssh/config`, is an RSA key the Swift engine refuses.
-    static func hasRSAKey(_ ssh: SSHTunnel?) -> Bool {
-        guard let ssh else { return false }
-        var tunnel: [String: Any] = ["host": ssh.host]
-        let access = SSHIdentityAccess(ssh)
-        defer { access?.stop() }
-        if let file = access?.url.path ?? ssh.identityFile, !file.isEmpty { tunnel["identityFile"] = file }
-        guard let files = (try? withSSHFiles(["ssh": tunnel]))?["ssh"] as? [String: Any] else { return false }
-        return [files["privateKey"], files["jumpPrivateKey"]].contains { ($0 as? Data).map(SSHPrivateKey.isRSA) == true }
-    }
 }

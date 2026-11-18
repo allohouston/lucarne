@@ -353,18 +353,18 @@
         }
       }
     },
-    "clé SSH %@ non prise en charge : crée une clé ed25519 (ssh-keygen -t ed25519)" : {
+    "clé SSH %@ non prise en charge : utilise une clé RSA ou ed25519" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SSH key %@ not supported: create an ed25519 key (ssh-keygen -t ed25519)"
+            "value" : "SSH key %@ not supported: use an RSA or ed25519 key"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "clé SSH %@ non prise en charge : crée une clé ed25519 (ssh-keygen -t ed25519)"
+            "value" : "clé SSH %@ non prise en charge : utilise une clé RSA ou ed25519"
           }
         }
       }
@@ -385,18 +385,18 @@
         }
       }
     },
-    "clé SSH illisible : seules les clés OpenSSH ed25519 sont prises en charge (ssh-keygen -t ed25519)" : {
+    "clé SSH illisible : seules les clés RSA et ed25519 sont prises en charge" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "unreadable SSH key: only OpenSSH ed25519 keys are supported (ssh-keygen -t ed25519)"
+            "value" : "unreadable SSH key: only RSA and ed25519 keys are supported"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "clé SSH illisible : seules les clés OpenSSH ed25519 sont prises en charge (ssh-keygen -t ed25519)"
+            "value" : "clé SSH illisible : seules les clés RSA et ed25519 sont prises en charge"
           }
         }
       }
@@ -1197,22 +1197,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "lecture seule"
-          }
-        }
-      }
-    },
-    "Les clés RSA ne sont pas encore prises en charge. Crée une clé ed25519 (ssh-keygen -t ed25519) et ajoute sa clé publique sur le serveur." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RSA keys are not supported yet. Create an ed25519 key (ssh-keygen -t ed25519) and add its public key on the server."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les clés RSA ne sont pas encore prises en charge. Crée une clé ed25519 (ssh-keygen -t ed25519) et ajoute sa clé publique sur le serveur."
           }
         }
       }
