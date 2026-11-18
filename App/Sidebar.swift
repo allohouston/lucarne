@@ -38,13 +38,25 @@ final class SideNode: NSObject {
     }
 }
 
-final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate {
+/// What the context menu of the sidebar asks the window to do.
+enum SideAction {
+    case refreshDatabases, editConnection, reconnect, disconnect
+    case createCollection, dropDatabase
+    case open, openInTab, showIndexes, renameCollection, dropCollection
+}
+
+final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
     var onSelectConnection: (String) -> Void = { _ in }
     var onOpenConnection: () -> Void = {}
     var onNeedDatabases: (String) -> Void = { _ in }
     var onOpenDatabase: (String, String, @escaping ([String]?) -> Void) -> Void = { _, _, done in done([]) }
     var onSelectCollection: (String, String, String) -> Void = { _, _, _ in }
     var onOpenCollection: (String, String, String) -> Void = { _, _, _ in }
+    var onAction: (SideAction, SideNode) -> Void = { _, _ in }
+    /// Whether a connection is read-only: its menus then leave out the writes.
+    var isReadOnly: (String) -> Bool = { _ in true }
+    /// Asks the size figures of these collections, given back through `setStats`.
+    var onNeedStats: (String, String, [String]) -> Void = { _, _, _ in }
 
     private let outline = NSOutlineView()
     private let emptyState = NSStackView()
@@ -57,6 +69,13 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
     private var suppressSelection = false
     private var pendingClick: Timer?
     private var openedCollectionAt: Date?
+    /// Size figures by collection key, kept across reloads; asked again when the database is refreshed.
+    private var stats: [String: [String: Double]] = [:]
+    private var statsAsked: Set<String> = []
+    private let search = NSSearchField()
+    /// Lowercased filter; empty shows everything. The expansion from before the filter comes back when it is cleared.
+    private var filter = ""
+    private var expandedBeforeFilter: Set<String>?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -71,11 +90,31 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         outline.rowHeight = 24
         outline.target = self
         outline.doubleAction = #selector(collectionDoubleClicked)
+        let menu = NSMenu()
+        menu.delegate = self
+        outline.menu = menu
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         scroll.documentView = outline
-        pin(scroll, to: self)
+        search.placeholderString = String(localized: "Filtrer les collections")
+        search.controlSize = .regular
+        search.sendsSearchStringImmediately = true
+        search.target = self
+        search.action = #selector(filterChanged(_:))
+        search.translatesAutoresizingMaskIntoConstraints = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(search)
+        addSubview(scroll)
+        NSLayoutConstraint.activate([
+            search.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            search.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            search.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            scroll.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 6),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
 
         let emptyLabel = NSTextField(labelWithString: String(localized: "Aucune connexion ouverte"))
         emptyLabel.font = .systemFont(ofSize: 13, weight: .regular)
@@ -141,12 +180,65 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
         if item == nil { return roots.count }
-        return (item as? SideNode)?.children?.count ?? 0
+        return (item as? SideNode).map(visibleChildren)?.count ?? 0
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
         if item == nil { return roots[index] }
-        return (item as! SideNode).children![index]
+        return visibleChildren(of: item as! SideNode)[index]
+    }
+
+    // MARK: - Filter
+
+    /// Under the filter, a database stays when its name matches (with all its collections) or when one of its
+    /// loaded collections does (with only those).
+    private func visibleChildren(of node: SideNode) -> [SideNode] {
+        let children = node.children ?? []
+        guard !filter.isEmpty else { return children }
+        switch node.kind {
+        case .connection:
+            return children.filter { matches($0) || ($0.children ?? []).contains(where: matches) }
+        case .database:
+            return matches(node) ? children : children.filter(matches)
+        case .collection:
+            return []
+        }
+    }
+
+    private func matches(_ node: SideNode) -> Bool {
+        node.name.lowercased().contains(filter)
+    }
+
+    @objc private func filterChanged(_ sender: NSSearchField) {
+        let next = sender.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
+        guard next != filter else { return }
+        if filter.isEmpty {
+            captureExpanded()
+            expandedBeforeFilter = expanded
+        }
+        filter = next
+        suppressSelection = true
+        outline.reloadData()
+        if filter.isEmpty {
+            expanded = expandedBeforeFilter ?? expanded
+            expandedBeforeFilter = nil
+            restore(roots)
+        } else {
+            // Show every match: open the connections and the loaded databases that keep something.
+            for root in roots {
+                outline.expandItem(root)
+                for database in visibleChildren(of: root) where database.children != nil && !visibleChildren(of: database).isEmpty {
+                    outline.expandItem(database)
+                }
+            }
+        }
+        select(selectedKey)
+        suppressSelection = false
+    }
+
+    /// Puts the cursor in the filter (⌥⌘F).
+    @objc func focusFilter(_ sender: Any?) {
+        window?.makeFirstResponder(search)
     }
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
@@ -175,33 +267,30 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
             cell.label.font = .systemFont(ofSize: 13, weight: .semibold)
             cell.label.stringValue = node.production ? String(localized: "\(node.name) · PROD") : node.name
             cell.icon.image = symbol("server.rack", pointSize: 13)
-            if let tint = favoriteColor(node.color) {
-                cell.label.textColor = tint
-                cell.icon.contentTintColor = tint
-                cell.dot.isHidden = false
-                cell.dot.layer?.backgroundColor = tint.cgColor
-                cell.dot.layer?.borderWidth = 0
-            } else {
-                cell.label.textColor = .labelColor
-                cell.icon.contentTintColor = .secondaryLabelColor
-                cell.dot.isHidden = true
-            }
+            let tint = connectionAccent(id: node.id, color: node.color)
+            cell.label.textColor = tint
+            cell.icon.contentTintColor = tint
+            cell.dot.isHidden = true
+            cell.count.stringValue = ""
         case .database:
             cell.label.font = .systemFont(ofSize: 13, weight: .regular)
             cell.label.textColor = .labelColor
             cell.icon.image = symbol("cylinder.split.1x2", pointSize: 12)
             cell.icon.contentTintColor = .secondaryLabelColor
             cell.dot.isHidden = true
+            cell.count.stringValue = node.children.map { "\($0.count)" } ?? ""
         case .collection:
             cell.label.font = .systemFont(ofSize: 12, weight: .regular)
-            cell.label.textColor = .secondaryLabelColor
+            cell.label.textColor = .labelColor
             cell.icon.image = symbol("tablecells", pointSize: 12)
-            cell.icon.contentTintColor = .tertiaryLabelColor
+            cell.icon.contentTintColor = .secondaryLabelColor
             cell.dot.isHidden = true
+            cell.count.stringValue = countBadge(for: node)
         }
         cell.setAccessibilityElement(true)
         cell.setAccessibilityRole(.row)
         cell.setAccessibilityLabel(sideAccessibilityLabel(node))
+        cell.toolTip = toolTip(for: node)
         return cell
     }
 
@@ -233,6 +322,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
                 if self.expanded.contains(node.key) {
                     self.outline.expandItem(node)
                 }
+                self.askStats(of: node)
             }
         default:
             break
@@ -281,6 +371,154 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         }
     }
 
+    // MARK: - Collection figures
+
+    private func askStats(of database: SideNode) {
+        guard let children = database.children, !statsAsked.contains(database.key) else { return }
+        statsAsked.insert(database.key)
+        onNeedStats(database.connectionId, database.name, children.map(\.name))
+    }
+
+    func setStats(connection: String, database: String, stats figures: [String: [String: Double]]) {
+        for (name, values) in figures {
+            stats[SideNode(kind: .collection, id: name, name: name, connectionId: connection, database: database).key] = values
+        }
+        // View-based rows take their tooltip from the cell: update the ones on screen.
+        for row in 0..<outline.numberOfRows {
+            guard let node = outline.item(atRow: row) as? SideNode, node.kind == .collection,
+                  let cell = outline.view(atColumn: 0, row: row, makeIfNecessary: false) else { continue }
+            cell.toolTip = toolTip(for: node)
+            (cell as? TreeCell)?.count.stringValue = countBadge(for: node)
+        }
+    }
+
+    /// The document count beside a collection, short (12 k, 3,4 M) once its figures are in.
+    private func countBadge(for node: SideNode) -> String {
+        guard let count = stats[node.key]?["count"] else { return "" }
+        return Int(count).formatted(.number.notation(.compactName))
+    }
+
+    private func toolTip(for node: SideNode) -> String? {
+        guard node.kind == .collection else { return nil }
+        guard let figures = stats[node.key] else { return node.name }
+        return Self.statsText(name: node.name, figures)
+    }
+
+    /// Reads the collections of a database again, and their figures.
+    func reloadDatabase(connection: String, database: String) {
+        guard let node = roots.first(where: { $0.id == connection })?.children?.first(where: { $0.name == database }) else { return }
+        statsAsked.remove(node.key)
+        node.children = nil
+        outline.reloadItem(node, reloadChildren: true)
+        if outline.isItemExpanded(node) || expanded.contains(node.key) {
+            outline.collapseItem(node)
+            outline.expandItem(node)
+        }
+    }
+
+    static func statsText(name: String, _ figures: [String: Double]) -> String {
+        let bytes = { (value: Double?) in ByteCountFormatter.string(fromByteCount: Int64(value ?? 0), countStyle: .file) }
+        let count = Int(figures["count"] ?? 0)
+        var lines = [name, countText(count, one: String(localized: "document"), many: String(localized: "documents"))]
+        let average = count > 0 ? (figures["size"] ?? 0) / Double(count) : 0
+        lines.append(String(localized: "Données : \(bytes(figures["size"])) (moyenne \(bytes(average)) par document)"))
+        lines.append(String(localized: "Stockage : \(bytes(figures["storageSize"]))"))
+        let indexes = Int(figures["nindexes"] ?? 0)
+        lines.append(String(localized: "Index : \(indexes) · \(bytes(figures["totalIndexSize"]))"))
+        return lines.joined(separator: "\n")
+    }
+
+    // MARK: - Context menu
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let row = outline.clickedRow
+        guard row >= 0, let node = outline.item(atRow: row) as? SideNode else { return }
+        let writable = !isReadOnly(node.connectionId)
+        let connectionName = roots.first { $0.id == node.connectionId }?.name ?? ""
+        func add(_ title: String, _ action: SideAction, enabled: Bool = true) {
+            let item = NSMenuItem(title: title, action: enabled ? #selector(menuAction(_:)) : nil, keyEquivalent: "")
+            item.target = self
+            item.representedObject = MenuTarget(action: action, node: node)
+            item.isEnabled = enabled
+            menu.addItem(item)
+        }
+        func copy(_ title: String, _ text: String) {
+            let item = NSMenuItem(title: title, action: #selector(copyClicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = text
+            menu.addItem(item)
+        }
+        switch node.kind {
+        case .connection:
+            add(String(localized: "Rafraîchir les bases"), .refreshDatabases)
+            add(String(localized: "Modifier la connexion…"), .editConnection)
+            menu.addItem(.separator())
+            add(String(localized: "Reconnecter"), .reconnect)
+            add(String(localized: "Déconnecter"), .disconnect)
+        case .database:
+            let refresh = NSMenuItem(title: String(localized: "Rafraîchir les collections"), action: #selector(refreshClicked(_:)), keyEquivalent: "")
+            refresh.target = self
+            refresh.representedObject = node
+            menu.addItem(refresh)
+            add(String(localized: "Nouvelle collection…"), .createCollection, enabled: writable)
+            copy(String(localized: "Copier le nom"), node.name)
+            menu.addItem(.separator())
+            add(String(localized: "Supprimer la base…"), .dropDatabase, enabled: writable)
+            menu.addItem(.separator())
+            add(String(localized: "Déconnecter « \(connectionName) »"), .disconnect)
+        case .collection:
+            add(String(localized: "Ouvrir"), .open)
+            add(String(localized: "Ouvrir dans un nouvel onglet"), .openInTab)
+            add(String(localized: "Index…"), .showIndexes)
+            menu.addItem(.separator())
+            copy(String(localized: "Copier le nom"), node.name)
+            copy(String(localized: "Copier « db.getCollection(…) »"), "db.getSiblingDB(\(Self.quoted(node.database ?? ""))).getCollection(\(Self.quoted(node.name)))")
+            menu.addItem(.separator())
+            add(String(localized: "Renommer…"), .renameCollection, enabled: writable)
+            add(String(localized: "Supprimer la collection…"), .dropCollection, enabled: writable)
+            menu.addItem(.separator())
+            add(String(localized: "Déconnecter « \(connectionName) »"), .disconnect)
+        }
+        if !writable, node.kind != .connection {
+            let note = NSMenuItem(title: String(localized: "Connexion en lecture seule"), action: nil, keyEquivalent: "")
+            note.isEnabled = false
+            menu.addItem(.separator())
+            menu.addItem(note)
+        }
+    }
+
+    private static func quoted(_ text: String) -> String {
+        let data = try? JSONSerialization.data(withJSONObject: [text], options: [.withoutEscapingSlashes])
+        let array = data.flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
+        return String(array.dropFirst().dropLast())
+    }
+
+    private final class MenuTarget {
+        let action: SideAction
+        let node: SideNode
+        init(action: SideAction, node: SideNode) {
+            self.action = action
+            self.node = node
+        }
+    }
+
+    @objc private func menuAction(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? MenuTarget else { return }
+        onAction(target.action, target.node)
+    }
+
+    @objc private func refreshClicked(_ sender: NSMenuItem) {
+        guard let node = sender.representedObject as? SideNode else { return }
+        reloadDatabase(connection: node.connectionId, database: node.name)
+    }
+
+    @objc private func copyClicked(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
     private func captureExpanded() {
         for row in 0..<outline.numberOfRows {
             guard let node = outline.item(atRow: row) as? SideNode, outline.isItemExpanded(node) else { continue }
@@ -323,9 +561,16 @@ private final class TreeCell: NSTableCellView {
     let icon = NSImageView()
     let dot = NSView()
     let label = NSTextField(labelWithString: "")
+    let count = NSTextField(labelWithString: "")
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        count.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+        count.textColor = .tertiaryLabelColor
+        count.alignment = .right
+        count.setContentHuggingPriority(.required, for: .horizontal)
+        count.setContentCompressionResistancePriority(.required, for: .horizontal)
+        count.setAccessibilityElement(false)
         icon.translatesAutoresizingMaskIntoConstraints = false
         icon.imageScaling = .scaleProportionallyDown
         dot.wantsLayer = true
@@ -334,7 +579,7 @@ private final class TreeCell: NSTableCellView {
         label.lineBreakMode = .byTruncatingTail
         label.translatesAutoresizingMaskIntoConstraints = false
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let row = NSStackView(views: [icon, dot, label])
+        let row = NSStackView(views: [icon, dot, label, count])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 6
@@ -351,7 +596,7 @@ private final class TreeCell: NSTableCellView {
             dot.widthAnchor.constraint(equalToConstant: 8),
             dot.heightAnchor.constraint(equalToConstant: 8),
             row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             row.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }

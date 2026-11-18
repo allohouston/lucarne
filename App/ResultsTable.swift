@@ -33,12 +33,15 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     var onSelection: ((Int) -> Void)?
     var onCommit: ((DocumentUpdate) -> Void)?
     var onEditError: ((String) -> Void)?
+    /// « Filtrer sur cette valeur » : the field's path and its value, Extended JSON.
+    var onFilterValue: ((String, Any) -> Void)?
     var rootTitle = String(localized: "Documents")
     private let table = DragTable()
     private let crumbBar = NSStackView()
     private var crumbHeight: NSLayoutConstraint!
     private let cellMenu = NSMenu()
     private let headerMenu = NSMenu()
+    private let treeMenu = NSMenu()
     private var boolTarget: (row: Int, column: Int)?
     private var documents: [[String: Any]] = []
     private var lines: [Line] = []
@@ -74,7 +77,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         table.doubleAction = #selector(openClicked)
         table.usesAlternatingRowBackgroundColors = true
         table.columnAutoresizingStyle = .noColumnAutoresizing
-        table.rowHeight = 22
+        table.rowHeight = 24
         table.style = .fullWidth
         table.verticalMotionCanBeginDrag = true
         table.gridStyleMask = .solidVerticalGridLineMask
@@ -141,6 +144,8 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             guard let self, self.showsTree else { return }
             self.onSelection?(count)
         }
+        treeMenu.delegate = self
+        outline.menu = treeMenu
         treeScroll.hasVerticalScroller = true
         treeScroll.hasHorizontalScroller = true
         treeScroll.documentView = outline
@@ -441,6 +446,15 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        if menu === treeMenu {
+            let row = outline.clickedRow
+            guard row >= 0 else { return }
+            if !outline.selectedRowIndexes.contains(row) {
+                outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            }
+            addDocumentItems(to: menu, cell: (outline.item(atRow: row) as? TreeNode)?.value, path: nil)
+            return
+        }
         var row = -1
         var view = -1
         if menu === headerMenu {
@@ -449,8 +463,20 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         } else {
             row = table.clickedRow
             view = table.clickedColumn
+            guard lines.indices.contains(row) else { return }
+            // Right-click acts on the clicked row, as in the Finder.
+            if !table.selectedRowIndexes.contains(row) {
+                table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            }
+            let column = modelColumn(view).map { columns[$0] }
+            addDocumentItems(
+                to: menu,
+                cell: column.flatMap { value(lines[row], $0) },
+                path: column.flatMap { trail.isEmpty && !$0.isIndex ? $0.path.joined(separator: ".") : nil }
+            )
         }
         guard let index = modelColumn(view) else { return }
+        if menu === cellMenu { menu.addItem(.separator()) }
         let column = columns[index]
         if canExpand(column) {
             let item = NSMenuItem(title: String(localized: "Déplier « \(column.id) » en colonnes"), action: #selector(expandClicked(_:)), keyEquivalent: "")
@@ -471,6 +497,51 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             item.representedObject = [row, index]
             menu.addItem(item)
         }
+    }
+
+    /// The actions on the clicked document. The window's actions (open, duplicate, copy, delete) take the selection.
+    private func addDocumentItems(to menu: NSMenu, cell: Any?, path: String?) {
+        func windowItem(_ title: String, _ action: Selector) {
+            menu.addItem(NSMenuItem(title: title, action: action, keyEquivalent: ""))
+        }
+        func localItem(_ title: String, _ action: Selector, _ object: Any?) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = object
+            menu.addItem(item)
+        }
+        let atTop = !isSteppedInto
+        if atTop {
+            windowItem(String(localized: "Modifier le document (JSON)…"), #selector(MainWindowController.editDocument(_:)))
+            windowItem(String(localized: "Dupliquer le document…"), #selector(MainWindowController.duplicateDocument(_:)))
+            menu.addItem(.separator())
+            windowItem(String(localized: "Copier le document"), #selector(MainWindowController.copyDocuments(_:)))
+        }
+        if let cell, !(cell is NSNull) || path != nil {
+            localItem(String(localized: "Copier la valeur"), #selector(copyCellValue(_:)), cell)
+        }
+        if let path { localItem(String(localized: "Copier le chemin « \(path) »"), #selector(copyCellValue(_:)), path) }
+        if atTop, let id = selectedDocument()?["_id"] {
+            localItem(String(localized: "Copier l’_id"), #selector(copyCellValue(_:)), id)
+        }
+        if let path, let cell {
+            menu.addItem(.separator())
+            localItem(String(localized: "Filtrer sur cette valeur"), #selector(filterOnValue(_:)), [path, cell] as [Any])
+        }
+        if atTop {
+            menu.addItem(.separator())
+            windowItem(String(localized: "Supprimer le document…"), #selector(MainWindowController.deleteRow(_:)))
+        }
+    }
+
+    @objc private func copyCellValue(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject, let text = (value as? String) ?? copyText(value) else { return }
+        writeToPasteboard(text)
+    }
+
+    @objc private func filterOnValue(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? [Any], pair.count == 2, let path = pair[0] as? String else { return }
+        onFilterValue?(path, pair[1])
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -559,7 +630,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         for (index, column) in columns.enumerated() {
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(String(index)))
             let header = TypeHeaderCell(textCell: column.id)
-            header.font = .systemFont(ofSize: 11, weight: .medium)
+            header.font = .systemFont(ofSize: 11.5, weight: .semibold)
             header.symbolName = symbol(for: column)
             tableColumn.headerCell = header
             let dated = lines.contains { dateText(value($0, column)) != nil }
@@ -894,18 +965,36 @@ private final class DragTable: NSTableView {
         super.mouseDown(with: event)
     }
 
+    /// Column rules only as far as the last document, not down the empty space below it.
     override func drawGrid(inClipRect clipRect: NSRect) {
+        guard numberOfColumns > 1, numberOfRows > 0 else { return }
+        let bottom = min(clipRect.maxY, rect(ofRow: numberOfRows - 1).maxY)
+        guard bottom > clipRect.minY else { return }
         NSColor.separatorColor.withAlphaComponent(0.18).setStroke()
         let path = NSBezierPath()
         path.lineWidth = 1
-        guard numberOfColumns > 1 else { return }
         for index in 0..<(numberOfColumns - 1) {
             let rect = rect(ofColumn: index)
             let x = floor(rect.maxX) - 0.5
             path.move(to: NSPoint(x: x, y: clipRect.minY))
-            path.line(to: NSPoint(x: x, y: clipRect.maxY))
+            path.line(to: NSPoint(x: x, y: bottom))
         }
         path.stroke()
+    }
+
+    /// Stripes on the documents only; below them the table stays plain.
+    override func drawBackground(inClipRect clipRect: NSRect) {
+        NSColor.controlBackgroundColor.setFill()
+        clipRect.fill()
+        guard usesAlternatingRowBackgroundColors, numberOfRows > 0 else { return }
+        let colors = NSColor.alternatingContentBackgroundColors
+        let visible = rows(in: clipRect)
+        let end = min(NSMaxRange(visible), numberOfRows)
+        guard visible.location < end else { return }
+        for row in visible.location..<end {
+            colors[row % colors.count].setFill()
+            rect(ofRow: row).intersection(clipRect).fill()
+        }
     }
 }
 

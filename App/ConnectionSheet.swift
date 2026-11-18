@@ -138,13 +138,26 @@ private final class ConnectionTestPanel: NSObject {
     }
 }
 
+/// Sends Return / Enter to `onReturn` instead of beeping, so the selected connection opens from the keyboard.
+final class ConnectionOutlineView: NSOutlineView {
+    var onReturn: (() -> Void)?
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 36 || event.keyCode == 76, let onReturn {
+            onReturn()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+}
+
 final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSTextFieldDelegate {
     var onConnect: ((Favorite, ConnectSecrets) -> Void)?
     /// Runs the test: calls the first closure with each step, and the second once it ends (with an error if it could not run).
     var onTest: ((Favorite, ConnectSecrets, @escaping ([String: Any]) -> Void, @escaping (Error?) -> Void) -> Void)?
 
     private let store: ConnectionStore
-    private let outline = NSOutlineView()
+    private let outline = ConnectionOutlineView()
     private let nameField = NSTextField()
     private let folderPopup = NSPopUpButton()
     private let colorPopup = NSPopUpButton()
@@ -202,8 +215,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
 
     var onDismiss: (() -> Void)?
 
-    func present(on parent: NSWindow) {
-        reloadTree(select: store.lastFavorite()?.id, folder: false)
+    /// Opens on `favorite`, else on the last one used.
+    func present(on parent: NSWindow, select favorite: String? = nil) {
+        reloadTree(select: favorite ?? store.lastFavorite()?.id, folder: false)
         parent.beginSheet(window!) { [weak self] _ in
             self?.onDismiss?()
         }
@@ -274,6 +288,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         outline.dataSource = self
         outline.delegate = self
         outline.style = .sourceList
+        outline.target = self
+        outline.doubleAction = #selector(connectFromList(_:))
+        outline.onReturn = { [weak self] in self?.connectFromList(nil) }
         outline.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
@@ -877,6 +894,18 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         } catch {
             alert(error)
         }
+    }
+
+    /// Return or double-click on a connection in the list connects it; on a folder it opens or closes it.
+    @objc private func connectFromList(_ sender: Any?) {
+        let row = sender == nil ? outline.selectedRow : outline.clickedRow
+        guard row >= 0, let item = outline.item(atRow: row) else { return }
+        if outline.isExpandable(item) {
+            if outline.isItemExpanded(item) { outline.collapseItem(item) } else { outline.expandItem(item) }
+            return
+        }
+        guard !folderMode else { return }
+        connectFavorite(sender)
     }
 
     @objc private func connectFavorite(_ sender: Any?) {

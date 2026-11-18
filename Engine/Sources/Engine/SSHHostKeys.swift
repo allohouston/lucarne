@@ -11,6 +11,79 @@ public protocol SSHHostKeyStore: AnyObject, Sendable {
     func fingerprint(for id: String) throws -> String?
     /// Records `fingerprint` unless `id` already has one, which is never replaced, and returns the one now stored.
     func save(_ fingerprint: String, for id: String) throws -> String
+    /// Whether the user's own `~/.ssh/known_hosts` already accepts this key, so that it is not asked again.
+    func systemTrusts(host: String, port: Int, fingerprint: String) -> Bool
+}
+
+public extension SSHHostKeyStore {
+    func systemTrusts(host: String, port: Int, fingerprint: String) -> Bool { false }
+}
+
+/// Reads an OpenSSH `known_hosts` file: plain names, `[host]:port`, wildcards, `!` negations,
+/// hashed names (`|1|salt|hash`), and `@revoked` lines, which refuse the key. `@cert-authority` lines are skipped.
+public enum OpenSSHKnownHosts {
+    public static func trusts(_ contents: String, host: String, port: Int, fingerprint: String) -> Bool {
+        let name = port == 22 ? host.lowercased() : "[\(host.lowercased())]:\(port)"
+        var trusted = false
+        for rawLine in contents.split(whereSeparator: \.isNewline) {
+            var fields = rawLine.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+            guard let first = fields.first, !first.hasPrefix("#") else { continue }
+            var marker: String?
+            if first.hasPrefix("@") {
+                marker = first
+                fields.removeFirst()
+            }
+            guard fields.count >= 3, matches(fields[0], name: name) else { continue }
+            guard let presented = try? SSHHostKeyVerifier.fingerprint(openSSHPublicKey: fields[1] + " " + fields[2]),
+                  presented == fingerprint else { continue }
+            switch marker {
+            case nil: trusted = true
+            case "@revoked": return false
+            default: continue
+            }
+        }
+        return trusted
+    }
+
+    static func matches(_ field: String, name: String) -> Bool {
+        if field.hasPrefix("|1|") { return hashedMatches(field, name: name) }
+        var matched = false
+        for pattern in field.lowercased().split(separator: ",") {
+            if pattern.hasPrefix("!") {
+                if wildcard(String(pattern.dropFirst()), name) { return false }
+            } else if wildcard(String(pattern), name) {
+                matched = true
+            }
+        }
+        return matched
+    }
+
+    private static func hashedMatches(_ field: String, name: String) -> Bool {
+        let parts = field.split(separator: "|", omittingEmptySubsequences: true)
+        guard parts.count == 3, let salt = Data(base64Encoded: String(parts[1])),
+              let expected = Data(base64Encoded: String(parts[2])) else { return false }
+        let mac = HMAC<Insecure.SHA1>.authenticationCode(for: Data(name.utf8), using: SymmetricKey(data: salt))
+        return Data(mac) == expected
+    }
+
+    /// `*` and `?` as in OpenSSH patterns.
+    private static func wildcard(_ pattern: String, _ text: String) -> Bool {
+        let p = Array(pattern), t = Array(text)
+        var pi = 0, ti = 0, star = -1, mark = 0
+        while ti < t.count {
+            if pi < p.count, p[pi] == "?" || p[pi] == t[ti] {
+                pi += 1; ti += 1
+            } else if pi < p.count, p[pi] == "*" {
+                star = pi; mark = ti; pi += 1
+            } else if star >= 0 {
+                pi = star + 1; mark += 1; ti = mark
+            } else {
+                return false
+            }
+        }
+        while pi < p.count, p[pi] == "*" { pi += 1 }
+        return pi == p.count
+    }
 }
 
 public enum SSHHostKeyDecision: Equatable {

@@ -49,10 +49,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var suppressChrome = false
     private let filterField = queryField(String(localized: "Filtre"))
     private let queryBuilder = QueryBuilderView()
-    private let firstPageButton = pagerButton("«")
-    private let previousPageButton = pagerButton("‹")
-    private let nextPageButton = pagerButton("›")
-    private let lastPageButton = pagerButton("»")
+    private let firstPageButton = symbolButton("arrow.left.to.line", tip: String(localized: "Première page"))
+    private let previousPageButton = symbolButton("arrow.left", tip: String(localized: "Page précédente"))
+    private let nextPageButton = symbolButton("arrow.right", tip: String(localized: "Page suivante"))
+    private let lastPageButton = symbolButton("arrow.right.to.line", tip: String(localized: "Dernière page"))
     private let pageField = queryField(String(localized: "Page"))
     private let rangeLabel = NSTextField(labelWithString: "")
     private let viewModeControl = NSSegmentedControl(labels: [String(localized: "Table"), String(localized: "Arbre")], trackingMode: .selectOne, target: nil, action: nil)
@@ -66,7 +66,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let limitField = queryField(String(localized: "Limite"))
     private let pipelineField = queryField(String(localized: "Pipeline []"))
     private let historyPopup = NSPopUpButton()
-    private let tabBar = CollectionTabBar()
+    private let tabBar = TabStrip()
+    private let locationBar = LocationBar()
     private let queryLog = QueryLog()
     private var historyMenuQueries: [SavedQuery] = []
     private let jsonSheet = JsonSheetController()
@@ -95,6 +96,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
         super.init(window: window)
         window.delegate = self
+        let toolbar = NSToolbar(identifier: "MainToolbar")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
 
         colorBar.wantsLayer = true
         colorBar.translatesAutoresizingMaskIntoConstraints = false
@@ -106,14 +113,20 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
         closeSessionButton.target = self
         closeSessionButton.action = #selector(closeSession(_:))
-        closeSessionButton.bezelStyle = .rounded
+        closeSessionButton.bezelStyle = .toolbar
+        closeSessionButton.image = NSImage(systemSymbolName: "eject", accessibilityDescription: nil)
+        closeSessionButton.imagePosition = .imageLeading
+        closeSessionButton.toolTip = String(localized: "Fermer la connexion active")
         closeSessionButton.font = .systemFont(ofSize: 12, weight: .regular)
         closeSessionButton.isEnabled = false
         closeSessionButton.translatesAutoresizingMaskIntoConstraints = false
 
         connectionButton.target = self
         connectionButton.action = #selector(showConnectionSheet(_:))
-        connectionButton.bezelStyle = .rounded
+        connectionButton.bezelStyle = .toolbar
+        connectionButton.image = NSImage(systemSymbolName: "bolt.horizontal.circle", accessibilityDescription: nil)
+        connectionButton.imagePosition = .imageLeading
+        connectionButton.toolTip = String(localized: "Ouvrir le gestionnaire de connexions")
         connectionButton.font = .systemFont(ofSize: 12, weight: .regular)
         connectionButton.translatesAutoresizingMaskIntoConstraints = false
 
@@ -131,15 +144,21 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
         reloadButton.target = self
         reloadButton.action = #selector(reloadPage(_:))
-        reloadButton.bezelStyle = .rounded
-        reloadButton.font = .systemFont(ofSize: 12, weight: .regular)
+        reloadButton.bezelStyle = .accessoryBarAction
+        reloadButton.showsBorderOnlyWhileMouseInside = true
+        reloadButton.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: String(localized: "Recharger"))
+        reloadButton.imagePosition = .imageOnly
+        reloadButton.symbolConfiguration = .init(pointSize: 12, weight: .medium)
+        reloadButton.toolTip = String(localized: "Recharger (⌘R)")
+        reloadButton.setContentHuggingPriority(.required, for: .horizontal)
         reloadButton.isEnabled = false
         reloadButton.translatesAutoresizingMaskIntoConstraints = false
 
         reconnectButton.target = self
         reconnectButton.action = #selector(reconnectSession(_:))
         reconnectButton.bezelStyle = .rounded
-        reconnectButton.font = .systemFont(ofSize: 12, weight: .regular)
+        reconnectButton.controlSize = .small
+        reconnectButton.font = .systemFont(ofSize: 11, weight: .regular)
         reconnectButton.toolTip = String(localized: "Rouvrir la connexion sans renvoyer l’écriture")
         reconnectButton.isHidden = true
         reconnectButton.translatesAutoresizingMaskIntoConstraints = false
@@ -147,7 +166,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         cancelButton.target = self
         cancelButton.action = #selector(cancelRunningQuery(_:))
         cancelButton.bezelStyle = .rounded
-        cancelButton.font = .systemFont(ofSize: 12, weight: .regular)
+        cancelButton.controlSize = .small
+        cancelButton.font = .systemFont(ofSize: 11, weight: .regular)
         cancelButton.toolTip = String(localized: "Annuler la requête en cours (Échap)")
         cancelButton.isHidden = true
         cancelButton.translatesAutoresizingMaskIntoConstraints = false
@@ -185,7 +205,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         countButton.target = self
         countButton.action = #selector(countCollection(_:))
         countButton.bezelStyle = .rounded
-        countButton.font = .systemFont(ofSize: 12, weight: .regular)
+        countButton.controlSize = .small
+        countButton.font = .systemFont(ofSize: 11, weight: .regular)
         countButton.toolTip = String(localized: "Compter les documents")
         countButton.translatesAutoresizingMaskIntoConstraints = false
         countButton.setContentHuggingPriority(.required, for: .horizontal)
@@ -197,17 +218,34 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         limitField.widthAnchor.constraint(equalToConstant: 64).isActive = true
 
         let executeButton = toolButton(String(localized: "Exécuter"), #selector(executeQuery(_:)))
-        let aggregateButton = toolButton(String(localized: "Agréger"), #selector(runAggregate(_:)))
-        let aggregationEditorButton = toolButton(String(localized: "Pipeline…"), #selector(showAggregationEditor(_:)))
-        aggregationEditorButton.toolTip = String(localized: "Éditer le pipeline sur plusieurs lignes (⌥⌘A)")
-        let saveQueryButton = toolButton(String(localized: "Enregistrer sous…"), #selector(saveQueryAs(_:)))
-        let saveButton = toolButton(String(localized: "Enregistrer"), #selector(saveRow(_:)))
-        let deleteButton = toolButton(String(localized: "Supprimer"), #selector(deleteRow(_:)))
-        let insertButton = toolButton(String(localized: "Insérer"), #selector(insertDocument(_:)))
-        let documentButton = toolButton(String(localized: "Document"), #selector(editDocument(_:)))
-        let explainButton = toolButton(String(localized: "Explain"), #selector(explainFind(_:)))
-        let indexButton = toolButton(String(localized: "Index"), #selector(showIndexes(_:)))
-        let exportButton = toolButton(String(localized: "Exporter…"), #selector(exportDocuments(_:)))
+        executeButton.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
+        executeButton.imagePosition = .imageLeading
+        executeButton.symbolConfiguration = .init(pointSize: 10, weight: .bold)
+        executeButton.bezelColor = .controlAccentColor
+        executeButton.contentTintColor = .white
+        executeButton.font = .systemFont(ofSize: 12, weight: .semibold)
+        executeButton.toolTip = String(localized: "Exécuter la requête (⌘↩)")
+        executeButton.setContentHuggingPriority(.required, for: .horizontal)
+        let aggregateButton = symbolButton(
+            "play", title: String(localized: "Agréger"), tip: String(localized: "Lancer le pipeline d’agrégation"),
+            target: self, action: #selector(runAggregate(_:))
+        )
+        let aggregationEditorButton = symbolButton(
+            "square.and.pencil", title: String(localized: "Pipeline…"),
+            tip: String(localized: "Éditer le pipeline sur plusieurs lignes (⌥⌘A)"), target: self, action: #selector(showAggregationEditor(_:))
+        )
+        let saveQueryButton = symbolButton(
+            "bookmark", title: String(localized: "Enregistrer sous…"), tip: String(localized: "Enregistrer la requête (⇧⌘S)"),
+            target: self, action: #selector(saveQueryAs(_:))
+        )
+        let insertButton = symbolButton("plus.rectangle", tip: String(localized: "Insérer un document (⌘D)"), target: self, action: #selector(insertDocument(_:)))
+        let documentButton = symbolButton("curlybraces", tip: String(localized: "Éditer le document en JSON (⌘J)"), target: self, action: #selector(editDocument(_:)))
+        let saveButton = symbolButton("checkmark.rectangle", tip: String(localized: "Enregistrer la ligne modifiée (⌘S)"), target: self, action: #selector(saveRow(_:)))
+        let deleteButton = symbolButton("trash", tip: String(localized: "Supprimer le document"), target: self, action: #selector(deleteRow(_:)))
+        deleteButton.contentTintColor = .systemRed
+        let explainButton = symbolButton("gauge.with.dots.needle.33percent", title: String(localized: "Explain"), tip: String(localized: "Plan d’exécution de la requête"), target: self, action: #selector(explainFind(_:)))
+        let indexButton = symbolButton("list.bullet.indent", title: String(localized: "Index"), tip: String(localized: "Index de la collection"), target: self, action: #selector(showIndexes(_:)))
+        let exportButton = symbolButton("square.and.arrow.up", title: String(localized: "Exporter…"), tip: String(localized: "Exporter les documents (⇧⌘E)"), target: self, action: #selector(exportDocuments(_:)))
         historyPopup.target = self
         historyPopup.action = #selector(historyChosen(_:))
         historyPopup.font = .systemFont(ofSize: 12, weight: .regular)
@@ -224,46 +262,65 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
         reloadTabs()
 
-        let queryRow = NSStackView(views: [filterField, executeButton, aggregateButton, aggregationEditorButton, saveQueryButton, historyPopup])
-        queryRow.orientation = .horizontal
-        queryRow.spacing = 6
-        queryRow.translatesAutoresizingMaskIntoConstraints = false
-        let optionRow = NSStackView(views: [projectionField, sortField, limitField])
-        optionRow.orientation = .horizontal
-        optionRow.spacing = 6
-        optionRow.translatesAutoresizingMaskIntoConstraints = false
-        let actionRow = NSStackView(views: [
-            saveButton, deleteButton, insertButton, documentButton, explainButton, indexButton, exportButton,
+        func row(_ views: [NSView], spacing: CGFloat = 6) -> NSStackView {
+            let row = NSStackView(views: views)
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = spacing
+            row.translatesAutoresizingMaskIntoConstraints = false
+            return row
+        }
+        historyPopup.bezelStyle = .accessoryBarAction
+        historyPopup.toolTip = String(localized: "Requêtes récentes et enregistrées")
+        historyPopup.setContentHuggingPriority(.required, for: .horizontal)
+        // A form like Studio 3T's: one labelled line per part of the query.
+        let queryRow = row([formLabel(String(localized: "Requête")), filterField, executeButton, saveQueryButton, historyPopup])
+        let optionRow = row([
+            formLabel(String(localized: "Projection")), projectionField,
+            formLabel(String(localized: "Tri"), width: 28), sortField,
+            formLabel(String(localized: "Limite"), width: 44), limitField,
         ])
-        actionRow.orientation = .horizontal
-        actionRow.spacing = 6
-        actionRow.translatesAutoresizingMaskIntoConstraints = false
-        let pagerRow = NSStackView(views: [
+        sortField.widthAnchor.constraint(equalTo: projectionField.widthAnchor).isActive = true
+        let pipelineRow = row([formLabel(String(localized: "Pipeline")), pipelineField, aggregateButton, aggregationEditorButton])
+        // The results bar: paging on the left, document actions in the middle, the view on the right.
+        let pagerRow = row([
+            reloadButton, toolbarDivider(),
             firstPageButton, previousPageButton, pageField, nextPageButton, lastPageButton, rangeLabel,
-        ])
-        pagerRow.orientation = .horizontal
-        pagerRow.spacing = 6
-        pagerRow.translatesAutoresizingMaskIntoConstraints = false
+        ], spacing: 4)
+        let actionRow = row([
+            insertButton, documentButton, saveButton, deleteButton, toolbarDivider(), explainButton, indexButton, exportButton,
+        ], spacing: 2)
+        let resultsBar = ToolbarBand()
+        resultsBar.translatesAutoresizingMaskIntoConstraints = false
         viewModeControl.controlSize = .small
         viewModeControl.font = .systemFont(ofSize: 11)
         viewModeControl.target = self
         viewModeControl.action = #selector(viewModeChanged(_:))
         viewModeControl.selectedSegment = 0
+        viewModeControl.setImage(NSImage(systemSymbolName: "tablecells", accessibilityDescription: nil), forSegment: 0)
+        viewModeControl.setImage(NSImage(systemSymbolName: "list.bullet.indent", accessibilityDescription: nil), forSegment: 1)
+        viewModeControl.setImageScaling(.scaleProportionallyDown, forSegment: 0)
+        viewModeControl.setImageScaling(.scaleProportionallyDown, forSegment: 1)
         viewModeControl.toolTip = String(localized: "Afficher les documents en table (⌘1) ou en arbre (⌘2)")
         viewModeControl.setAccessibilityLabel(String(localized: "Affichage des documents"))
         viewModeControl.translatesAutoresizingMaskIntoConstraints = false
+        viewModeControl.setContentHuggingPriority(.required, for: .horizontal)
+        pageField.controlSize = .small
 
         let right = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 560))
         results.translatesAutoresizingMaskIntoConstraints = false
         tabBar.translatesAutoresizingMaskIntoConstraints = false
+        locationBar.translatesAutoresizingMaskIntoConstraints = false
         right.addSubview(colorBar)
         right.addSubview(tabBar)
+        right.addSubview(locationBar)
         right.addSubview(queryRow)
         right.addSubview(optionRow)
         right.addSubview(queryBuilder)
-        right.addSubview(pipelineField)
-        right.addSubview(actionRow)
+        right.addSubview(pipelineRow)
+        right.addSubview(resultsBar)
         right.addSubview(pagerRow)
+        right.addSubview(actionRow)
         right.addSubview(viewModeControl)
         right.addSubview(results)
         welcome.translatesAutoresizingMaskIntoConstraints = false
@@ -276,29 +333,36 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             tabBar.topAnchor.constraint(equalTo: colorBar.bottomAnchor),
             tabBar.leadingAnchor.constraint(equalTo: right.leadingAnchor),
             tabBar.trailingAnchor.constraint(equalTo: right.trailingAnchor),
-            tabBar.heightAnchor.constraint(equalToConstant: 32),
-            queryRow.topAnchor.constraint(equalTo: tabBar.bottomAnchor, constant: 8),
-            queryRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
-            queryRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
-            optionRow.topAnchor.constraint(equalTo: queryRow.bottomAnchor, constant: 4),
-            optionRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
-            optionRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
+            tabBar.heightAnchor.constraint(equalToConstant: TabStrip.height),
+            locationBar.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
+            locationBar.leadingAnchor.constraint(equalTo: right.leadingAnchor),
+            locationBar.trailingAnchor.constraint(equalTo: right.trailingAnchor),
+            locationBar.heightAnchor.constraint(equalToConstant: 30),
+            queryRow.topAnchor.constraint(equalTo: locationBar.bottomAnchor, constant: 4),
+            queryRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 4),
+            queryRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -12),
+            optionRow.topAnchor.constraint(equalTo: queryRow.bottomAnchor, constant: 6),
+            optionRow.leadingAnchor.constraint(equalTo: queryRow.leadingAnchor),
+            optionRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -12),
             queryBuilder.topAnchor.constraint(equalTo: optionRow.bottomAnchor, constant: 6),
-            queryBuilder.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
-            queryBuilder.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
-            pipelineField.topAnchor.constraint(equalTo: queryBuilder.bottomAnchor, constant: 6),
-            pipelineField.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
-            pipelineField.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
-            actionRow.topAnchor.constraint(equalTo: pipelineField.bottomAnchor, constant: 6),
-            actionRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
-            actionRow.trailingAnchor.constraint(lessThanOrEqualTo: right.trailingAnchor, constant: -8),
-            pagerRow.topAnchor.constraint(equalTo: actionRow.bottomAnchor, constant: 6),
+            queryBuilder.leadingAnchor.constraint(equalTo: filterField.leadingAnchor),
+            queryBuilder.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -12),
+            pipelineRow.topAnchor.constraint(equalTo: queryBuilder.bottomAnchor, constant: 6),
+            pipelineRow.leadingAnchor.constraint(equalTo: queryRow.leadingAnchor),
+            pipelineRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -12),
+            resultsBar.topAnchor.constraint(equalTo: pipelineRow.bottomAnchor, constant: 10),
+            resultsBar.leadingAnchor.constraint(equalTo: right.leadingAnchor),
+            resultsBar.trailingAnchor.constraint(equalTo: right.trailingAnchor),
+            resultsBar.heightAnchor.constraint(equalToConstant: 34),
             pagerRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 8),
-            pagerRow.trailingAnchor.constraint(lessThanOrEqualTo: viewModeControl.leadingAnchor, constant: -8),
-            viewModeControl.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -8),
-            viewModeControl.centerYAnchor.constraint(equalTo: pagerRow.centerYAnchor),
+            pagerRow.centerYAnchor.constraint(equalTo: resultsBar.centerYAnchor),
+            actionRow.leadingAnchor.constraint(greaterThanOrEqualTo: pagerRow.trailingAnchor, constant: 12),
+            actionRow.trailingAnchor.constraint(equalTo: viewModeControl.leadingAnchor, constant: -12),
+            actionRow.centerYAnchor.constraint(equalTo: resultsBar.centerYAnchor),
+            viewModeControl.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -10),
+            viewModeControl.centerYAnchor.constraint(equalTo: resultsBar.centerYAnchor),
             results.heightAnchor.constraint(greaterThanOrEqualToConstant: 160),
-            results.topAnchor.constraint(equalTo: pagerRow.bottomAnchor, constant: 6),
+            results.topAnchor.constraint(equalTo: resultsBar.bottomAnchor),
             results.leadingAnchor.constraint(equalTo: right.leadingAnchor),
             results.trailingAnchor.constraint(equalTo: right.trailingAnchor),
             results.bottomAnchor.constraint(equalTo: right.bottomAnchor),
@@ -331,47 +395,42 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         splitView.addSubview(right)
 
         let content = NSView()
-        content.addSubview(connectionLabel)
-        content.addSubview(closeSessionButton)
-        content.addSubview(connectionButton)
+        let footer = ToolbarBand()
+        footer.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(footer)
         content.addSubview(splitView)
         content.addSubview(selectionLabel)
         content.addSubview(status)
         content.addSubview(countButton)
-        content.addSubview(reloadButton)
         content.addSubview(reconnectButton)
         content.addSubview(cancelButton)
         window.contentView = content
 
         NSLayoutConstraint.activate([
-            connectionLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            connectionLabel.centerYAnchor.constraint(equalTo: connectionButton.centerYAnchor),
-            connectionLabel.trailingAnchor.constraint(lessThanOrEqualTo: closeSessionButton.leadingAnchor, constant: -8),
-            closeSessionButton.centerYAnchor.constraint(equalTo: connectionButton.centerYAnchor),
-            closeSessionButton.trailingAnchor.constraint(equalTo: connectionButton.leadingAnchor, constant: -8),
-            connectionButton.topAnchor.constraint(equalTo: content.topAnchor, constant: 8),
-            connectionButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            splitView.topAnchor.constraint(equalTo: connectionButton.bottomAnchor, constant: 8),
+            splitView.topAnchor.constraint(equalTo: content.topAnchor),
             splitView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             splitView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            status.topAnchor.constraint(equalTo: splitView.bottomAnchor, constant: 6),
+            footer.topAnchor.constraint(equalTo: splitView.bottomAnchor),
+            footer.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            footer.heightAnchor.constraint(equalToConstant: 30),
+            status.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
             selectionLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
             selectionLabel.centerYAnchor.constraint(equalTo: status.centerYAnchor),
             status.leadingAnchor.constraint(equalTo: selectionLabel.trailingAnchor, constant: 12),
             status.trailingAnchor.constraint(lessThanOrEqualTo: countButton.leadingAnchor, constant: -8),
             countButton.leadingAnchor.constraint(greaterThanOrEqualTo: status.trailingAnchor, constant: 8),
-            countButton.trailingAnchor.constraint(equalTo: reloadButton.leadingAnchor, constant: -8),
+            countButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
             countButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
-            reloadButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            reloadButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
             reconnectButton.trailingAnchor.constraint(equalTo: countButton.leadingAnchor, constant: -8),
             reconnectButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
             cancelButton.trailingAnchor.constraint(equalTo: countButton.leadingAnchor, constant: -8),
             cancelButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
-            status.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -8),
         ])
 
         sidebar.onSelectConnection = { [weak self] id in
+            self?.moveToTab(of: id, browsing: false)
             self?.focus(id)
         }
         sidebar.onOpenConnection = { [weak self] in
@@ -384,13 +443,28 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             self?.loadCollections(connection: id, database: name, done: done)
         }
         sidebar.onSelectCollection = { [weak self] id, database, collection in
+            self?.moveToTab(of: id, browsing: true, title: collection)
             self?.focus(id)
             self?.browseCollection(database: database, collection: collection)
         }
         sidebar.onOpenCollection = { [weak self] id, database, collection in
             self?.openCollectionTab(connection: id, database: database, collection: collection)
         }
+        sidebar.onAction = { [weak self] action, node in
+            self?.sideAction(action, node)
+        }
+        sidebar.isReadOnly = { [weak self] id in
+            self?.sessions.first { $0.id == id }?.readOnly ?? true
+        }
+        sidebar.onNeedStats = { [weak self] id, database, names in
+            self?.loadStats(connection: id, database: database, collections: names)
+        }
         reloadSidebar()
+        results.onFilterValue = { [weak self] path, value in
+            guard let self else { return }
+            self.setFilter(compactJSON([path: value]))
+            self.executeQuery(nil)
+        }
         results.onOpenValue = { [weak self] id, path, value in
             self?.editValue(id: id, path: path, value: value)
         }
@@ -477,6 +551,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.findToken += 1
                     self.clearResults()
                 }
+                self.dropTabs(of: id)
                 self.reloadSidebar()
                 if case .failure(let error) = result {
                     self.showStatus(error.localizedDescription, ok: false)
@@ -790,16 +865,21 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             connectionLabel.textColor = .labelColor
             colorBar.layer?.backgroundColor = NSColor.clear.cgColor
             window?.title = About.name
+            window?.subtitle = ""
+            updateLocation()
             return
         }
         var connectionTitle = favorite.name
         if favorite.readOnly { connectionTitle += String(localized: " · lecture seule") }
         if favorite.production { connectionTitle += " · PROD" }
         connectionLabel.stringValue = connectionTitle
-        let color = favoriteColor(favorite.color)
-        connectionLabel.textColor = color ?? .labelColor
-        colorBar.layer?.backgroundColor = (color ?? NSColor.clear).cgColor
+        connectionLabel.textColor = connectionAccent(favorite)
+        colorBar.layer?.backgroundColor = connectionAccent(favorite).cgColor
         window?.title = favorite.name
+        window?.subtitle = [
+            favorite.production ? "PROD" : nil, favorite.readOnly ? String(localized: "lecture seule") : nil,
+        ].compactMap { $0 }.joined(separator: " · ")
+        updateLocation()
     }
 
     @objc func reloadPage(_ sender: Any?) {
@@ -1016,13 +1096,67 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         showCurrentTab()
     }
 
+    @objc func focusSidebarFilter(_ sender: Any?) {
+        sidebar.focusFilter(sender)
+    }
+
     @objc func closeCurrentTab(_ sender: Any?) {
         closeTab(tabIndex)
+    }
+
+    /// Moves to a tab of `connection` before the sidebar loads something, so that one connection's tab is
+    /// never turned into another's. A collection click (`browsing`) stays in the current tab only if it is
+    /// that connection's and unpinned; a connection click is happy with any tab of that connection.
+    /// Otherwise the first matching tab is shown, or a new one is opened.
+    private func moveToTab(of connection: String, browsing: Bool, title: String? = nil) {
+        guard tabs.indices.contains(tabIndex), sessions.contains(where: { $0.id == connection }) else { return }
+        let fits = { (tab: ResultTab) in tab.connectionId == connection && (!browsing || !tab.pinned) }
+        let current = tabs[tabIndex]
+        if current.connectionId == nil || fits(current) { return }
+        if let index = tabs.firstIndex(where: fits) {
+            selectTab(index)
+            return
+        }
+        storeFields()
+        var tab = ResultTab(title: title ?? String(localized: "Requête \(tabs.count + 1)"))
+        tab.connectionId = connection
+        tabs.append(tab)
+        tabIndex = tabs.count - 1
+        showCurrentTab()
+    }
+
+    /// The tabs of a closed connection go with it; the window keeps at least one empty tab.
+    private func dropTabs(of connection: String) {
+        guard tabs.contains(where: { $0.connectionId == connection }) else { return }
+        let currentRemoved = tabs.indices.contains(tabIndex) && tabs[tabIndex].connectionId == connection
+        let kept = tabs.enumerated().filter { $0.element.connectionId != connection }
+        if kept.isEmpty {
+            tabs = [ResultTab()]
+            tabIndex = 0
+        } else if currentRemoved {
+            tabs = kept.map(\.element)
+            tabIndex = tabs.firstIndex { $0.connectionId == activeId } ?? 0
+        } else {
+            let current = tabIndex
+            tabs = kept.map(\.element)
+            tabIndex = kept.firstIndex { $0.offset == current } ?? 0
+            reloadTabs()
+            return
+        }
+        showCurrentTab()
     }
 
     private func openCollectionTab(connection: String, database: String, collection: String) {
         guard sessions.contains(where: { $0.id == connection }) else { return }
         storeFields()
+        // The collection already shows in the current, unpinned tab: pinning it is enough.
+        if tabs.indices.contains(tabIndex), !tabs[tabIndex].pinned, activeId == connection,
+           tabs[tabIndex].database == database, tabs[tabIndex].collection == collection {
+            tabs[tabIndex].pinned = true
+            tabs[tabIndex].title = collection
+            showCurrentTab()
+            return
+        }
         if activeId != connection {
             activeId = connection
             findToken += 1
@@ -1034,6 +1168,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         tab.connectionId = connection
         tab.database = database
         tab.collection = collection
+        tab.pinned = true
         tabs.append(tab)
         tabIndex = tabs.count - 1
         showCurrentTab()
@@ -1186,7 +1321,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         params["requestId"] = requestId
         // A query that lasts offers its cancellation.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self, self.findToken == token else { return }
+            // Only while this query still runs: a fast one has already answered and cleared runningRequestId.
+            guard let self, self.findToken == token, self.runningRequestId == requestId else { return }
             self.cancelButton.isHidden = false
             self.statusBeforeCancel.isActive = true
         }
@@ -1276,6 +1412,28 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             guard let self, var params = self.contextParams() else { return }
             params["id"] = id
             self.mutate("documents.delete", params)
+        }
+    }
+
+    /// Opens a copy of the selected document without its `_id`, inserted as a new one.
+    @objc func duplicateDocument(_ sender: Any?) {
+        guard let window, contextParams() != nil else { return }
+        guard !results.isSteppedInto, var document = results.selectedDocument() else {
+            showStatus(String(localized: "aucune ligne"), ok: false)
+            return
+        }
+        document["_id"] = nil
+        jsonSheet.show(
+            on: window, title: String(localized: "Dupliquer le document"), body: prettyJSON(document), commitTitle: String(localized: "Insérer")
+        ) { [weak self] text in
+            guard let self else { return }
+            guard let copy = parseJSONObject(text) else {
+                self.showStatus(String(localized: "document JSON invalide"), ok: false)
+                return
+            }
+            guard var params = self.contextParams() else { return }
+            params["document"] = copy
+            self.mutate("documents.insert", params)
         }
     }
 
@@ -1643,6 +1801,190 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
+    // MARK: - Sidebar actions
+
+    private func sideAction(_ action: SideAction, _ node: SideNode) {
+        let id = node.connectionId
+        let database = node.database ?? node.name
+        switch action {
+        case .refreshDatabases:
+            databasesByConnection[id] = nil
+            reloadSidebar()
+            listDatabases(id)
+        case .editConnection:
+            guard let window else { return }
+            connectionSheet?.present(on: window, select: id)
+        case .reconnect:
+            reconnect(id)
+        case .disconnect:
+            moveToTab(of: id, browsing: false)
+            focus(id)
+            closeSession(nil)
+        case .createCollection:
+            askName(
+                String(localized: "Nouvelle collection dans « \(database) »"), initial: "", action: String(localized: "Créer")
+            ) { [weak self] name in
+                self?.adminWrite("collections.create", ["connection": id, "database": database, "collection": name],
+                                 done: String(localized: "collection « \(name) » créée")) {
+                    self?.sidebar.reloadDatabase(connection: id, database: database)
+                }
+            }
+        case .dropDatabase:
+            confirmByTyping(
+                String(localized: "Supprimer la base « \(database) » ?"),
+                detail: String(localized: "Toutes ses collections et leurs index sont supprimés. Cette suppression n’est pas journalisée et ne peut pas être annulée."),
+                expected: database, connection: id
+            ) { [weak self] in
+                self?.adminWrite("databases.drop", ["connection": id, "database": database],
+                                 done: String(localized: "base « \(database) » supprimée")) {
+                    guard let self else { return }
+                    if self.activeId == id, self.selection?.database == database { self.clearResults() }
+                    self.databasesByConnection[id] = nil
+                    self.listDatabases(id)
+                }
+            }
+        case .open:
+            focus(id)
+            browseCollection(database: database, collection: node.name)
+        case .openInTab:
+            openCollectionTab(connection: id, database: database, collection: node.name)
+        case .showIndexes:
+            guard let rpc, let favorite = sessions.first(where: { $0.id == id }) else { return }
+            indexPanel?.close()
+            let panel = IndexPanelController(rpc: rpc, favorite: favorite, database: database, collection: node.name)
+            indexPanel = panel
+            panel.showWindow(nil)
+        case .renameCollection:
+            askName(
+                String(localized: "Renommer « \(node.name) »"), initial: node.name, action: String(localized: "Renommer")
+            ) { [weak self] name in
+                guard name != node.name else { return }
+                self?.adminWrite(
+                    "collections.rename", ["connection": id, "database": database, "collection": node.name, "name": name],
+                    done: String(localized: "collection renommée en « \(name) »")
+                ) {
+                    guard let self else { return }
+                    if self.activeId == id, self.selection?.database == database, self.selection?.collection == node.name {
+                        self.browseCollection(database: database, collection: name)
+                    }
+                    self.sidebar.reloadDatabase(connection: id, database: database)
+                }
+            }
+        case .dropCollection:
+            confirmByTyping(
+                String(localized: "Supprimer la collection « \(node.name) » ?"),
+                detail: String(localized: "Ses documents et ses index sont supprimés. Cette suppression n’est pas journalisée et ne peut pas être annulée."),
+                expected: node.name, connection: id
+            ) { [weak self] in
+                self?.adminWrite(
+                    "collections.drop", ["connection": id, "database": database, "collection": node.name],
+                    done: String(localized: "collection « \(node.name) » supprimée")
+                ) {
+                    guard let self else { return }
+                    if self.activeId == id, self.selection?.database == database, self.selection?.collection == node.name {
+                        self.clearResults()
+                    }
+                    self.sidebar.reloadDatabase(connection: id, database: database)
+                }
+            }
+        }
+    }
+
+    private func reconnect(_ id: String) {
+        guard let rpc else { return }
+        showStatus(String(localized: "reconnexion…"), ok: true)
+        rpc.request(method: "connections.reconnect", params: ["connection": id]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success:
+                    self.databasesByConnection[id] = nil
+                    self.reloadSidebar()
+                    self.listDatabases(id)
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, ok: false)
+                }
+            }
+        }
+    }
+
+    private func loadStats(connection id: String, database: String, collections: [String]) {
+        guard let rpc, !collections.isEmpty else { return }
+        rpc.request(method: "collections.stats", params: ["connection": id, "database": database, "collections": collections]) { [weak self] result in
+            guard case .success(let value) = result,
+                  let stats = (value as? [String: Any])?["stats"] as? [String: [String: Double]] else { return }
+            DispatchQueue.main.async {
+                self?.sidebar.setStats(connection: id, database: database, stats: stats)
+            }
+        }
+    }
+
+    /// A write on a database or a collection itself: its result is shown in the status, then `then` runs.
+    private func adminWrite(_ method: String, _ params: [String: Any], done message: String, then: @escaping () -> Void) {
+        guard let rpc else { return }
+        rpc.request(method: method, params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success:
+                    self.showStatus(message, ok: true)
+                    then()
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, ok: false)
+                }
+            }
+        }
+    }
+
+    private func askName(_ title: String, initial: String, action: String, done: @escaping (String) -> Void) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = title
+        let field = NSTextField(string: initial)
+        field.frame = NSRect(x: 0, y: 0, width: 280, height: 22)
+        alert.accessoryView = field
+        alert.addButton(withTitle: action)
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { response in
+            let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+            if response == .alertFirstButtonReturn, !name.isEmpty { done(name) }
+        }
+    }
+
+    /// For what cannot be undone: the button stays off until the name is typed, as on GitHub.
+    private func confirmByTyping(
+        _ title: String, detail: String, expected: String, connection: String, done: @escaping () -> Void
+    ) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = title
+        var text = detail
+        if sessions.first(where: { $0.id == connection })?.production == true {
+            text = String(localized: "Connexion de PRODUCTION.") + " " + text
+        }
+        alert.informativeText = text + "\n\n" + String(localized: "Tape « \(expected) » pour confirmer.")
+        let field = NSTextField(string: "")
+        field.placeholderString = expected
+        field.frame = NSRect(x: 0, y: 0, width: 280, height: 22)
+        alert.accessoryView = field
+        let button = alert.addButton(withTitle: String(localized: "Supprimer"))
+        button.hasDestructiveAction = true
+        button.isEnabled = false
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        alert.window.initialFirstResponder = field
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSControl.textDidChangeNotification, object: field, queue: .main
+        ) { _ in
+            button.isEnabled = field.stringValue == expected
+        }
+        alert.beginSheetModal(for: window) { response in
+            NotificationCenter.default.removeObserver(observer)
+            if response == .alertFirstButtonReturn, field.stringValue == expected { done() }
+        }
+    }
+
     private func confirm(_ message: String, action: String, done: @escaping () -> Void) {
         guard let window else { return }
         let alert = NSAlert()
@@ -1837,6 +2179,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         if let database = tab.database, let collection = tab.collection {
             selection = (database, collection)
             reloadButton.isEnabled = true
+        } else {
+            // An empty tab must not keep the collection of the tab before, maybe of another connection.
+            selection = nil
+            reloadButton.isEnabled = false
         }
         page = max(1, tab.page)
         forgetCount()
@@ -1893,9 +2239,56 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         suppressChrome = false
     }
 
+    /// Keeps each connection's tabs together, in the order the connections first appear, then draws them
+    /// under the connection's name and color, so that two open connections are never mixed up.
     private func reloadTabs() {
+        regroupTabs()
         let selected = tabs.indices.contains(tabIndex) ? tabIndex : 0
-        tabBar.show(titles: tabs.map(\.title), selected: selected)
+        var groups: [TabStrip.Group] = []
+        var lastConnection: String??
+        for (index, tab) in tabs.enumerated() {
+            let favorite = sessions.first { $0.id == tab.connectionId }
+            if lastConnection != .some(tab.connectionId) {
+                lastConnection = .some(tab.connectionId)
+                groups.append(TabStrip.Group(
+                    name: favorite?.name,
+                    color: favorite.map { connectionAccent($0) } ?? .secondaryLabelColor,
+                    production: favorite?.production == true,
+                    readOnly: favorite?.readOnly == true,
+                    items: []
+                ))
+            }
+            let path = [favorite?.name, tab.database, tab.collection].compactMap { $0 }.joined(separator: " › ")
+            groups[groups.count - 1].items.append(TabStrip.Item(
+                index: index,
+                title: tab.collection ?? tab.title,
+                subtitle: tab.database ?? "",
+                isCollection: tab.collection != nil,
+                tooltip: path.isEmpty ? tab.title : path
+            ))
+        }
+        tabBar.show(groups: groups, selected: selected)
+        updateLocation()
+    }
+
+    private func updateLocation() {
+        let favorite = sessions.first { $0.id == activeId }
+        locationBar.show(connection: favorite, database: selection?.database, collection: selection?.collection)
+    }
+
+    /// A stable sort by the first position of each connection; `tabIndex` follows its tab.
+    private func regroupTabs() {
+        var rank: [String: Int] = [:]
+        for tab in tabs where rank[tab.connectionId ?? ""] == nil {
+            rank[tab.connectionId ?? ""] = rank.count
+        }
+        let order = tabs.indices.sorted { a, b in
+            let ra = rank[tabs[a].connectionId ?? ""] ?? 0, rb = rank[tabs[b].connectionId ?? ""] ?? 0
+            return ra != rb ? ra < rb : a < b
+        }
+        guard order != Array(tabs.indices) else { return }
+        tabs = order.map { tabs[$0] }
+        if let moved = order.firstIndex(of: tabIndex) { tabIndex = moved }
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
@@ -2144,6 +2537,36 @@ extension MainWindowController: NSMenuItemValidation {
     }
 }
 
+extension MainWindowController: NSToolbarDelegate {
+    private static let connectItem = NSToolbarItem.Identifier("connect")
+    private static let disconnectItem = NSToolbarItem.Identifier("disconnect")
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, Self.disconnectItem, Self.connectItem]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar)
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        switch identifier {
+        case Self.connectItem:
+            item.view = connectionButton
+            item.label = connectionButton.title
+        case Self.disconnectItem:
+            item.view = closeSessionButton
+            item.label = closeSessionButton.title
+        default:
+            return nil
+        }
+        return item
+    }
+}
+
 extension MainWindowController: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         persistWorkbenchState()
@@ -2153,96 +2576,6 @@ extension MainWindowController: NSWindowDelegate {
 extension MainWindowController: NSSplitViewDelegate {
     func splitViewDidResizeSubviews(_ notification: Notification) {
         persistWorkbenchState()
-    }
-}
-
-final class CollectionTabBar: NSView {
-    var onSelect: (Int) -> Void = { _ in }
-    var onClose: (Int) -> Void = { _ in }
-    var onNew: () -> Void = {}
-
-    private let stack = NSStackView()
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        let scroll = NSScrollView()
-        scroll.drawsBackground = false
-        scroll.hasHorizontalScroller = true
-        scroll.hasVerticalScroller = false
-        scroll.autohidesScrollers = true
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        stack.orientation = .horizontal
-        stack.alignment = .centerY
-        stack.spacing = 4
-        stack.edgeInsets = NSEdgeInsets(top: 2, left: 8, bottom: 2, right: 8)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        scroll.documentView = stack
-        addSubview(scroll)
-        NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: topAnchor),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
-            stack.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: scroll.contentView.bottomAnchor),
-        ])
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func show(titles: [String], selected: Int) {
-        stack.arrangedSubviews.forEach {
-            stack.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
-        for (index, title) in titles.enumerated() {
-            let name = NSButton(title: title, target: self, action: #selector(selectTab(_:)))
-            name.tag = index
-            name.isBordered = false
-            name.font = .systemFont(ofSize: 12, weight: index == selected ? .semibold : .regular)
-            name.contentTintColor = index == selected ? .labelColor : .secondaryLabelColor
-            name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            name.lineBreakMode = .byTruncatingTail
-            let close = NSButton(title: "×", target: self, action: #selector(closeTab(_:)))
-            close.tag = index
-            close.isBordered = false
-            close.font = .systemFont(ofSize: 12, weight: .medium)
-            close.contentTintColor = .tertiaryLabelColor
-            close.setAccessibilityLabel(String(localized: "Fermer l’onglet \(title)"))
-            close.isHidden = titles.count < 2
-            let chip = NSStackView(views: [name, close])
-            chip.orientation = .horizontal
-            chip.alignment = .centerY
-            chip.spacing = 2
-            chip.edgeInsets = NSEdgeInsets(top: 2, left: 8, bottom: 2, right: 4)
-            chip.wantsLayer = true
-            chip.layer?.cornerRadius = 6
-            if index == selected {
-                chip.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor
-            }
-            stack.addArrangedSubview(chip)
-        }
-        let add = NSButton(title: "+", target: self, action: #selector(newTab(_:)))
-        add.isBordered = false
-        add.font = .systemFont(ofSize: 14, weight: .medium)
-        add.setAccessibilityLabel(String(localized: "Nouvel onglet"))
-        stack.addArrangedSubview(add)
-    }
-
-    @objc private func selectTab(_ sender: NSButton) {
-        onSelect(sender.tag)
-    }
-
-    @objc private func closeTab(_ sender: NSButton) {
-        onClose(sender.tag)
-    }
-
-    @objc private func newTab(_ sender: Any?) {
-        onNew()
     }
 }
 
