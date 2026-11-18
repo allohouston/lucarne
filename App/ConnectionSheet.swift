@@ -365,7 +365,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         grid.translatesAutoresizingMaskIntoConstraints = false
         grid.rowSpacing = 10
         grid.columnSpacing = 12
-        grid.column(at: 0).width = 110
+        // No fixed width: the column fits its longest label (« Sélection serveur (s) »).
         grid.column(at: 0).xPlacement = .trailing
         grid.column(at: 1).xPlacement = .fill
         grid.row(at: 7).mergeCells(in: NSRange(location: 0, length: 2))
@@ -420,6 +420,8 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             grid.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
             grid.leadingAnchor.constraint(equalTo: scroll.trailingAnchor, constant: 16),
             grid.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
+            // Required, so the sheet grows instead of the form running under the buttons when SSH is shown.
+            grid.bottomAnchor.constraint(lessThanOrEqualTo: folderButton.topAnchor, constant: -16),
             folderButton.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
             folderButton.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
             newButton.leadingAnchor.constraint(equalTo: folderButton.trailingAnchor, constant: 8),
