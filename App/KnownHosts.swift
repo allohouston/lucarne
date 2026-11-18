@@ -1,8 +1,8 @@
 import AppKit
 import Engine
 
-/// `known_hosts.json`, next to favorites.json: `{"host:port": "SHA256:…"}`. Not `~/.ssh/known_hosts`,
-/// which the sandbox forbids. To forget a server, delete its entry.
+/// `known_hosts.json`, next to favorites.json: `{"host:port": "SHA256:…"}`. To forget a server, delete its entry.
+/// `~/.ssh/known_hosts` is only read (when the .ssh folder is granted) to skip the prompt for a key it already lists.
 final class KnownHosts: SSHHostKeyStore {
     private let url: URL
     private let lock = NSLock()
@@ -27,6 +27,15 @@ final class KnownHosts: SSHHostKeyStore {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(entries).write(to: url, options: .atomic)
             return fingerprint
+        }
+    }
+
+    /// Reads `~/.ssh/known_hosts` through the granted .ssh folder; without that grant, nothing is trusted here.
+    func systemTrusts(host: String, port: Int, fingerprint: String) -> Bool {
+        SSHFolderAccess.withAccess {
+            let path = SSHPaths.directory() + "/known_hosts"
+            guard let contents = try? String(contentsOfFile: path, encoding: .utf8) else { return false }
+            return OpenSSHKnownHosts.trusts(contents, host: host, port: port, fingerprint: fingerprint)
         }
     }
 

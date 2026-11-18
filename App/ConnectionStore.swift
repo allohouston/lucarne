@@ -187,15 +187,28 @@ final class ConnectionStore {
         deleteLegacySshPassword(favorite.id)
     }
 
+    /// Called on each successful connection: the favorite becomes the last one and moves to the top of the recent ones.
     func markLast(_ id: String) throws {
         guard contains(id) else { return }
         file.lastId = id
+        file.recentIds.removeAll { $0 == id }
+        file.recentIds.insert(id, at: 0)
+        file.recentIds = Array(file.recentIds.prefix(Self.recentLimit))
         try persist()
+    }
+
+    static let recentLimit = 10
+
+    /// The favorites last connected to, most recent first. A file from before the list starts from `lastId`.
+    func recentFavorites() -> [Favorite] {
+        let ids = file.recentIds.isEmpty ? [file.lastId].compactMap { $0 } : file.recentIds
+        return ids.compactMap { id in file.favorites.first { $0.id == id } }
     }
 
     func delete(_ id: String) throws {
         file.favorites.removeAll { $0.id == id }
         if file.lastId == id { file.lastId = nil }
+        file.recentIds.removeAll { $0 == id }
         try persist()
         for kind in [SecretKind.password, .passphrase] {
             try setSecret(id, kind: kind, value: nil)
@@ -379,11 +392,12 @@ final class ConnectionStore {
 
 private struct FavoriteFile: Codable {
     var lastId: String?
+    var recentIds: [String] = []
     var folders: [FavoriteFolder]
     var favorites: [Favorite]
 
     private enum CodingKeys: String, CodingKey {
-        case lastId, folders, favorites
+        case lastId, recentIds, folders, favorites
     }
 
     init(lastId: String?, folders: [FavoriteFolder], favorites: [Favorite]) {
@@ -395,6 +409,7 @@ private struct FavoriteFile: Codable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         lastId = try container.decodeIfPresent(String.self, forKey: .lastId)
+        recentIds = try container.decodeIfPresent([String].self, forKey: .recentIds) ?? []
         folders = try container.decodeIfPresent([FavoriteFolder].self, forKey: .folders) ?? []
         favorites = try container.decodeIfPresent([Favorite].self, forKey: .favorites) ?? []
     }
@@ -402,6 +417,7 @@ private struct FavoriteFile: Codable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(lastId, forKey: .lastId)
+        try container.encode(recentIds, forKey: .recentIds)
         try container.encode(folders, forKey: .folders)
         try container.encode(favorites, forKey: .favorites)
     }

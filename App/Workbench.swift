@@ -13,6 +13,8 @@ struct ResultTab {
     var pipeline = ""
     var page = 1
     var tree = false
+    /// Opened by a double-click in the sidebar: a single click on another collection never replaces it.
+    var pinned = false
 }
 
 struct SavedQuery: Codable, Equatable {
@@ -147,6 +149,8 @@ final class JsonSheetController: NSObject, NSTextViewDelegate {
         view.font = jsonFont
         view.isRichText = true
         view.isEditable = commitTitle != nil
+        view.isSelectable = true
+        view.allowsUndo = true
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
         view.isVerticallyResizable = true
@@ -512,6 +516,60 @@ func pagerButton(_ title: String) -> NSButton {
     button.translatesAutoresizingMaskIntoConstraints = false
     button.setContentHuggingPriority(.required, for: .horizontal)
     return button
+}
+
+/// A flat button with an SF Symbol, bordered only under the mouse, as in the toolbars of Xcode or Finder.
+/// Without a title it shows the symbol alone and the tip names it.
+func symbolButton(_ symbol: String, title: String? = nil, tip: String, target: AnyObject? = nil, action: Selector? = nil) -> NSButton {
+    let image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage()
+    let button = title.map { NSButton(title: $0, image: image, target: target, action: action) }
+        ?? NSButton(image: image, target: target, action: action)
+    button.bezelStyle = .accessoryBarAction
+    button.showsBorderOnlyWhileMouseInside = true
+    button.imagePosition = title == nil ? .imageOnly : .imageLeading
+    button.symbolConfiguration = .init(pointSize: 12, weight: .medium)
+    button.font = .systemFont(ofSize: 12, weight: .regular)
+    button.toolTip = tip
+    button.setAccessibilityLabel(tip)
+    button.translatesAutoresizingMaskIntoConstraints = false
+    button.setContentHuggingPriority(.required, for: .horizontal)
+    button.setContentCompressionResistancePriority(.required, for: .horizontal)
+    return button
+}
+
+/// The label in front of a query field: small, quiet, right-aligned in a fixed column.
+func formLabel(_ text: String, width: CGFloat = 72) -> NSTextField {
+    let label = NSTextField(labelWithString: text)
+    label.font = .systemFont(ofSize: 11, weight: .medium)
+    label.textColor = .secondaryLabelColor
+    label.alignment = .right
+    label.translatesAutoresizingMaskIntoConstraints = false
+    label.widthAnchor.constraint(equalToConstant: width).isActive = true
+    label.setContentHuggingPriority(.required, for: .horizontal)
+    return label
+}
+
+/// A thin vertical rule between groups of toolbar buttons.
+func toolbarDivider() -> NSView {
+    let box = NSBox()
+    box.boxType = .separator
+    box.translatesAutoresizingMaskIntoConstraints = false
+    box.heightAnchor.constraint(equalToConstant: 16).isActive = true
+    return box
+}
+
+/// The band behind the results toolbar: a shade off the window, with hairlines above and below.
+final class ToolbarBand: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(white: 1, alpha: 0.04) : NSColor(white: 0, alpha: 0.035)
+        }.setFill()
+        bounds.fill()
+        NSColor.separatorColor.setFill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
+        NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
+    }
 }
 
 func queryField(_ placeholder: String) -> NSTextField {

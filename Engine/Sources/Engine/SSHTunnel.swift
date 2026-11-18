@@ -283,8 +283,10 @@ final class SSHTunnel {
                     known = current
                     continue
                 }
-                guard await verifier.prompt(host.hostname, host.port, presented) else {
-                    throw SwiftEngineError.failure(String(localized: "Connexion annulée : clé d’hôte SSH non acceptée", bundle: .module))
+                if !verifier.store.systemTrusts(host: host.hostname, port: host.port, fingerprint: presented) {
+                    guard await verifier.prompt(host.hostname, host.port, presented) else {
+                        throw SwiftEngineError.failure(String(localized: "Connexion annulée : clé d’hôte SSH non acceptée", bundle: .module))
+                    }
                 }
                 let saved: String
                 do {

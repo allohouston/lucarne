@@ -39,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        window.persistWorkbenchState()
+        window?.persistWorkbenchState()
     }
 
     private func installMenus() {
@@ -62,6 +62,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: String(localized: "Quitter \(About.name)"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
+
+        // The standard Edit menu: without it, Cmd-V, Cmd-X, Cmd-A and Cmd-Z reach no text view.
+        let editItem = NSMenuItem(title: String(localized: "Édition"), action: nil, keyEquivalent: "")
+        main.addItem(editItem)
+        let editMenu = NSMenu(title: String(localized: "Édition"))
+        editMenu.addItem(withTitle: String(localized: "Annuler"), action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = editMenu.addItem(withTitle: String(localized: "Rétablir"), action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: String(localized: "Couper"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: String(localized: "Copier"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: String(localized: "Coller"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: String(localized: "Tout sélectionner"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(.separator())
+        let filter = editMenu.addItem(
+            withTitle: String(localized: "Filtrer les collections"), action: #selector(MainWindowController.focusSidebarFilter(_:)), keyEquivalent: "f"
+        )
+        filter.keyEquivalentModifierMask = [.command, .option]
+        editItem.submenu = editMenu
 
         let connectionItem = NSMenuItem(title: String(localized: "Connexion"), action: nil, keyEquivalent: "")
         main.addItem(connectionItem)
@@ -93,12 +112,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let documentMenu = NSMenu(title: String(localized: "Document"))
         documentMenu.addItem(withTitle: String(localized: "Insérer"), action: #selector(MainWindowController.insertDocument(_:)), keyEquivalent: "d")
         documentMenu.addItem(withTitle: String(localized: "Document JSON"), action: #selector(MainWindowController.editDocument(_:)), keyEquivalent: "j")
+        documentMenu.addItem(withTitle: String(localized: "Dupliquer le document…"), action: #selector(MainWindowController.duplicateDocument(_:)), keyEquivalent: "")
         documentMenu.addItem(withTitle: String(localized: "Enregistrer la ligne"), action: #selector(MainWindowController.saveRow(_:)), keyEquivalent: "s")
         documentMenu.addItem(withTitle: String(localized: "Supprimer"), action: #selector(MainWindowController.deleteRow(_:)), keyEquivalent: "")
         documentMenu.addItem(withTitle: String(localized: "Mettre à jour en masse…"), action: #selector(MainWindowController.bulkUpdate(_:)), keyEquivalent: "")
         documentMenu.addItem(withTitle: String(localized: "Supprimer en masse…"), action: #selector(MainWindowController.bulkDelete(_:)), keyEquivalent: "")
         documentMenu.addItem(withTitle: String(localized: "Copier la ligne"), action: #selector(MainWindowController.copyRow(_:)), keyEquivalent: "")
-        documentMenu.addItem(withTitle: String(localized: "Copier"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         let copyValue = documentMenu.addItem(withTitle: String(localized: "Copier la valeur"), action: #selector(ResultsTable.copyValue(_:)), keyEquivalent: "c")
         copyValue.keyEquivalentModifierMask = [.command, .shift]
         let copyDocuments = documentMenu.addItem(

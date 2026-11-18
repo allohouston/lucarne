@@ -44,7 +44,8 @@ public final class SwiftEngine {
         switch method {
         case "ping", "connections.connect", "connections.test", "connections.disconnect", "connections.reconnect",
             "databases.list",
-            "collections.list", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
+            "collections.list", "collections.stats", "collections.create", "collections.rename", "collections.drop",
+            "databases.drop", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
             "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.create", "indexes.drop", "indexes.hide", "explain.find",
             "documents.canonical", "documents.paste", "journal.operations",
             "journal.documents", "journal.restore", "queries.cancel":
@@ -95,6 +96,59 @@ public final class SwiftEngine {
                 return try await self.reconnecting(id) { session in
                     try await session.cluster[database].listCollections().map(\.name).sorted()
                 }
+            }
+        case "collections.stats":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let names = (params["collections"] as? [String]) ?? []
+                return try await self.reconnecting(id) { session in
+                    ["stats": try await Self.collectionStats(session, database, names)]
+                }
+            }
+        case "collections.create":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let name = try Self.collectionName(params, "collection")
+                let (session, _) = try await self.beforeWrite(id) { _ in }
+                _ = try await Self.once { try await Self.command(session, database, ["create": name]) }
+                return ["ok": true]
+            }
+        case "collections.rename":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let name = try Self.collectionName(params, "name")
+                let (session, _) = try await self.beforeWrite(id) { _ in }
+                // renameCollection runs on admin, with full namespaces; dropTarget false refuses an existing name.
+                _ = try await Self.once {
+                    try await Self.command(session, "admin", [
+                        "renameCollection": "\(database).\(collection)", "to": "\(database).\(name)", "dropTarget": false,
+                    ])
+                }
+                return ["ok": true]
+            }
+        case "collections.drop":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let (session, _) = try await self.beforeWrite(id) { _ in }
+                _ = try await Self.once { try await Self.command(session, database, ["drop": collection]) }
+                return ["ok": true]
+            }
+        case "databases.drop":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                guard !["admin", "local", "config"].contains(database) else {
+                    throw SwiftEngineError.failure(String(localized: "la base \(database) est une base système : suppression refusée", bundle: .module))
+                }
+                let (session, _) = try await self.beforeWrite(id) { _ in }
+                _ = try await Self.once { try await Self.command(session, database, ["dropDatabase": 1]) }
+                return ["ok": true]
             }
         case "documents.find":
             runQuery(params, completion) { running in
@@ -1580,6 +1634,50 @@ public final class SwiftEngine {
     }
 
     /// Runs a database command and returns its reply, an error when the server refuses it.
+    /// A new collection name: not empty, no `$`, no NUL, not `system.` (MongoDB's own rules).
+    private static func collectionName(_ params: [String: Any], _ key: String) throws -> String {
+        let name = try required(params, key).trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, !name.contains("$"), !name.contains("\u{0}"), !name.hasPrefix("system.") else {
+            throw SwiftEngineError.failure(String(localized: "nom de collection invalide : \(name)", bundle: .module))
+        }
+        return name
+    }
+
+    /// Size figures of each collection, from `$collStats` (summed over the shards). A view, or a collection
+    /// the user may not read the stats of, is left out rather than failing the others.
+    private static func collectionStats(_ session: Session, _ database: String, _ names: [String]) async throws -> [String: Any] {
+        var result: [String: Any] = [:]
+        // A few at a time: through an SSH tunnel each one is a round trip.
+        for chunk in stride(from: 0, to: names.count, by: 8).map({ Array(names[$0..<min($0 + 8, names.count)]) }) {
+            try await withThrowingTaskGroup(of: (String, [String: Any]?).self) { group in
+                for name in chunk {
+                    group.addTask {
+                        let pipeline: Document = [["$collStats": ["storageStats": [:] as Document] as Document] as Document]
+                        guard let reply = try? await command(
+                            session, database, ["aggregate": name, "pipeline": pipeline, "cursor": [:] as Document], writable: false
+                        ) else { return (name, nil) }
+                        let batch = ((reply["cursor"] as? Document)?["firstBatch"] as? Document)?.values ?? []
+                        var totals: [String: Double] = [:]
+                        for case let shard as Document in batch {
+                            guard let storage = shard["storageStats"] as? Document else { continue }
+                            for key in ["count", "size", "storageSize", "nindexes", "totalIndexSize"] {
+                                if let value = number(storage[key]) {
+                                    // Every shard holds every index: count them once.
+                                    totals[key] = key == "nindexes" ? value : (totals[key] ?? 0) + value
+                                }
+                            }
+                        }
+                        return (name, totals.isEmpty ? nil : totals)
+                    }
+                }
+                for try await (name, stats) in group {
+                    if let stats { result[name] = stats }
+                }
+            }
+        }
+        return result
+    }
+
     private static func command(
         _ session: Session,
         _ database: String,

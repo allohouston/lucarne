@@ -169,7 +169,7 @@ enum ConnectionImport {
         let name = prefix.isEmpty ? (parsed.database.isEmpty ? host : "\(host)/\(parsed.database)") : prefix
         return ImportedConnection(
             name: name, folderPath: [], uri: parsed.uri, user: parsed.user, password: parsed.password,
-            readOnly: !parsed.isLocal, color: nil, ssh: nil
+            readOnly: false, color: nil, ssh: nil
         )
     }
 
@@ -201,7 +201,7 @@ enum ConnectionImport {
             .filter { !$0.isEmpty }
         return ImportedConnection(
             name: name, folderPath: folderPath, uri: parsed.uri, user: parsed.user, password: parsed.password,
-            readOnly: ssh != nil || !parsed.isLocal, color: rgbHex(meta["3t.defaultColor"] ?? ""), ssh: ssh,
+            readOnly: false, color: rgbHex(meta["3t.defaultColor"] ?? ""), ssh: ssh,
             sshPasswordOnly: ssh != nil && !sshMode.isEmpty && sshMode != "privatekey"
         )
     }
@@ -244,7 +244,7 @@ enum ConnectionImport {
             }
             result.connections.append(ImportedConnection(
                 name: name, folderPath: [], uri: parsed.uri, user: parsed.user, password: parsed.password,
-                readOnly: ssh != nil || !parsed.isLocal, color: nil, ssh: ssh, sshPasswordOnly: passwordOnly
+                readOnly: false, color: nil, ssh: ssh, sshPasswordOnly: passwordOnly
             ))
         }
         return result

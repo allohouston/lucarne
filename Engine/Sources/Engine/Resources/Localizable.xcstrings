@@ -641,6 +641,38 @@
         }
       }
     },
+    "la base %@ est une base système : suppression refusée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is a system database: drop refused"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "la base %@ est une base système : suppression refusée"
+          }
+        }
+      }
+    },
+    "nom de collection invalide : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "invalid collection name: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nom de collection invalide : %@"
+          }
+        }
+      }
+    },
     "écriture interrompue : certains des %lld documents ont peut-être été écrits : %@" : {
       "localizations" : {
         "en" : {
