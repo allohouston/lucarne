@@ -11360,6 +11360,38 @@
           }
         }
       }
+    },
+    "Pipeline" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pipeline"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pipeline"
+          }
+        }
+      }
+    },
+    "Afficher la ligne du pipeline d’agrégation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the aggregation pipeline line"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher la ligne du pipeline d’agrégation"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

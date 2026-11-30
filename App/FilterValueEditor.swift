@@ -56,7 +56,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
             if op == .between {
                 let inclusive = NSButton(checkboxWithTitle: String(localized: "bornes incluses"), target: self, action: #selector(inclusiveChanged(_:)))
                 inclusive.controlSize = .small
-                inclusive.font = .systemFont(ofSize: 11)
+                inclusive.font = .systemFont(ofSize: 12.5)
                 inclusive.state = rule.inclusive ? .on : .off
                 addArrangedSubview(inclusive)
             }
@@ -64,7 +64,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
                 let caseButton = NSButton(title: "Aa", target: self, action: #selector(caseChanged(_:)))
                 caseButton.setButtonType(.pushOnPushOff)
                 caseButton.bezelStyle = .accessoryBarAction
-                caseButton.font = .systemFont(ofSize: 11, weight: .medium)
+                caseButton.font = .systemFont(ofSize: 12.5, weight: .medium)
                 caseButton.state = rule.caseInsensitive ? .on : .off
                 caseButton.toolTip = String(localized: "Ignorer la casse")
                 addArrangedSubview(caseButton)
@@ -94,7 +94,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
 
     private func smallLabel(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 11)
+        label.font = .systemFont(ofSize: 12.5)
         label.textColor = .secondaryLabelColor
         return label
     }
@@ -103,7 +103,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         let field = ValueTextField()
         field.stringValue = text
         field.placeholderString = placeholder
-        field.font = role == .raw ? .monospacedSystemFont(ofSize: 11, weight: .regular) : .systemFont(ofSize: 12)
+        field.font = role == .raw ? .monospacedSystemFont(ofSize: 12.5, weight: .regular) : .systemFont(ofSize: 13)
         field.controlSize = .small
         field.delegate = self
         field.slot = slot
@@ -124,7 +124,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         let field = field(value.map(Self.numberText) ?? "", slot: slot, role: .number, width: 90, placeholder: "0")
         field.original = value
         let tag = smallLabel(value.map(Self.numberKindName) ?? "")
-        tag.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
+        tag.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
         field.kindLabel = tag
         let stack = NSStackView(views: [field, tag])
         stack.spacing = 3
@@ -135,7 +135,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         var text = ""
         if case .objectId(let hex)? = value { text = hex }
         let field = field(text, slot: slot, role: .objectId, width: 190, placeholder: String(localized: "24 caractères hexadécimaux"))
-        field.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        field.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
         return field
     }
 
@@ -149,7 +149,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
     private func tokenField() -> NSView {
         let tokens = NSTokenField()
         tokens.controlSize = .small
-        tokens.font = .systemFont(ofSize: 12)
+        tokens.font = .systemFont(ofSize: 13)
         tokens.delegate = self
         tokens.tokenizingCharacterSet = CharacterSet(charactersIn: ",\n")
         tokens.objectValue = rule.values.map(tokenText)
@@ -173,7 +173,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
     private func typePopup(_ value: MongoValue?, slot: Int) -> NSView {
         let popup = NSPopUpButton()
         popup.controlSize = .small
-        popup.font = .systemFont(ofSize: 12)
+        popup.font = .systemFont(ofSize: 13)
         popup.tag = slot
         popup.addItems(withTitles: Self.bsonTypes)
         // A type written otherwise (`2`, `"javascript"`) is shown as it is, never replaced.
@@ -202,7 +202,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         picker.datePickerStyle = .textFieldAndStepper
         picker.datePickerElements = [.yearMonthDay, .hourMinuteSecond]
         picker.controlSize = .small
-        picker.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        picker.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .regular)
         picker.timeZone = DateZone.current.timeZone
         picker.locale = Locale.current
         picker.tag = slot
@@ -219,7 +219,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
 
         let zone = NSPopUpButton()
         zone.controlSize = .small
-        zone.font = .systemFont(ofSize: 11)
+        zone.font = .systemFont(ofSize: 12.5)
         zone.addItems(withTitles: [String(localized: "UTC"), String(localized: "heure locale")])
         zone.selectItem(at: DateZone.current == .utc ? 0 : 1)
         zone.toolTip = String(localized: "Fuseau dans lequel la date est lue et écrite")

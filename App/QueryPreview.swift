@@ -16,7 +16,7 @@ final class QueryPreviewView: NSView {
     private var selected: [Int]?
     private var hovered: [Int]?
 
-    private static let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+    private static let font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
     private static let lineHeight: CGFloat = 15
 
     override init(frame frameRect: NSRect) {

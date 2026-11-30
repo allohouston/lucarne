@@ -416,10 +416,10 @@ func symbolButton(_ symbol: String, title: String? = nil, tip: String, target: A
     return button
 }
 
-/// The label in front of a query field: small, quiet, right-aligned in a fixed column.
-func formLabel(_ text: String, width: CGFloat = 72) -> NSTextField {
+/// The label in front of a query field: right-aligned in a fixed column, readable at a glance.
+func formLabel(_ text: String, width: CGFloat = 78) -> NSTextField {
     let label = NSTextField(labelWithString: text)
-    label.font = .systemFont(ofSize: 11, weight: .medium)
+    label.font = .systemFont(ofSize: 12.5, weight: .semibold)
     label.textColor = .secondaryLabelColor
     label.alignment = .right
     label.translatesAutoresizingMaskIntoConstraints = false
@@ -435,6 +435,20 @@ func toolbarDivider() -> NSView {
     box.translatesAutoresizingMaskIntoConstraints = false
     box.heightAnchor.constraint(equalToConstant: 16).isActive = true
     return box
+}
+
+/// The panel behind the query form: a soft tint that sets the question apart from its results.
+final class QueryPanel: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        (dark ? NSColor(white: 1, alpha: 0.03) : NSColor(srgbRed: 0.96, green: 0.97, blue: 0.985, alpha: 1)).setFill()
+        bounds.fill()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
 }
 
 /// The band behind the results toolbar: a shade off the window, with hairlines above and below.
@@ -454,7 +468,8 @@ final class ToolbarBand: NSView {
 func queryField(_ placeholder: String) -> NSTextField {
     let field = NSTextField()
     field.placeholderString = placeholder
-    field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+    field.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+    field.controlSize = .large
     field.translatesAutoresizingMaskIntoConstraints = false
     return field
 }

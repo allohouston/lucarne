@@ -58,7 +58,8 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
     }
 
     static let lineHeight: CGFloat = 26
-    private static let collapsedKey = "Lucarne.builderCollapsed"
+    /// Open on demand (⌘B): closed until the user opens it once.
+    private static let openKey = "Lucarne.builderOpen"
     private static let mongoLabelsKey = "Lucarne.builderMongoLabels"
 
     static var mongoLabels: Bool {
@@ -97,14 +98,14 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         linesScroll.translatesAutoresizingMaskIntoConstraints = false
         linesHeight = linesScroll.heightAnchor.constraint(equalToConstant: Self.lineHeight)
 
-        labelsControl.controlSize = .mini
-        labelsControl.font = .systemFont(ofSize: 10)
+        labelsControl.controlSize = .small
+        labelsControl.font = .systemFont(ofSize: 12.5)
         labelsControl.selectedSegment = Self.mongoLabels ? 1 : 0
         labelsControl.target = self
         labelsControl.action = #selector(labelsChanged(_:))
         labelsControl.toolTip = String(localized: "Libellés des règles : lisibles (≥) ou Mongo ($gte)")
         let labelsTitle = NSTextField(labelWithString: String(localized: "Libellés"))
-        labelsTitle.font = .systemFont(ofSize: 10)
+        labelsTitle.font = .systemFont(ofSize: 12.5)
         labelsTitle.textColor = .tertiaryLabelColor
         labelsBox.orientation = .horizontal
         labelsBox.spacing = 4
@@ -114,11 +115,11 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         footer.distribution = .fill
         footer.addArrangedSubview(sortBar)
         footer.addArrangedSubview(flexibleSpace())
-        countLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        countLabel.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .regular)
         countLabel.textColor = .secondaryLabelColor
         countButton.bezelStyle = .accessoryBarAction
         countButton.controlSize = .small
-        countButton.font = .systemFont(ofSize: 11)
+        countButton.font = .systemFont(ofSize: 12.5)
         countButton.target = self
         countButton.action = #selector(countClicked(_:))
         countButton.toolTip = String(localized: "Compter les documents du filtre (favori protégé : jamais automatiquement)")
@@ -172,7 +173,7 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
 
         toggleButton.target = self
         toggleButton.action = #selector(toggle(_:))
-        setCollapsed(UserDefaults.standard.bool(forKey: Self.collapsedKey))
+        setCollapsed(!UserDefaults.standard.bool(forKey: Self.openKey))
         rebuild()
     }
 
@@ -249,7 +250,7 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
 
     @objc func toggle(_ sender: Any?) {
         setCollapsed(!isCollapsed)
-        UserDefaults.standard.set(isCollapsed, forKey: Self.collapsedKey)
+        UserDefaults.standard.set(!isCollapsed, forKey: Self.openKey)
     }
 
     func open() {
@@ -257,8 +258,16 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         toggle(nil)
     }
 
+    /// Told when the panel opens or closes, so its place in the form can go away with it.
+    var onCollapse: ((Bool) -> Void)? {
+        didSet { onCollapse?(isCollapsed) }
+    }
+
     private func setCollapsed(_ collapsed: Bool) {
-        defer { if !collapsed { scheduleCount() } }
+        defer {
+            if !collapsed { scheduleCount() }
+            onCollapse?(collapsed)
+        }
         collapsedHeight.isActive = collapsed
         content.isHidden = collapsed
         layer?.borderWidth = collapsed ? 0 : 1
@@ -355,6 +364,10 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         if mode != .rules { Self.disableControls(in: linesStack) }
         let count = CGFloat(linesStack.arrangedSubviews.count)
         linesHeight.constant = min(max(1, count), 10) * Self.lineHeight
+        // No rule yet: only the header and its hint, no `{}` preview nor sort line to read.
+        let empty = mode == .rules && group.items.isEmpty
+        preview.isHidden = empty
+        footer.isHidden = empty
         updateSelection()
         refreshPreview()
     }
@@ -956,7 +969,7 @@ class BuilderLine: NSStackView {
             ?? NSButton(title: title, target: self, action: action)
         button.bezelStyle = .accessoryBarAction
         button.controlSize = .small
-        button.font = .systemFont(ofSize: 11)
+        button.font = .systemFont(ofSize: 12.5)
         button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
         button.toolTip = tip
         button.setAccessibilityLabel(tip)
@@ -978,7 +991,7 @@ private final class GroupHeaderLine: BuilderLine {
         kind.action = #selector(kindChosen(_:))
         kind.toolTip = String(localized: "Tous : $and · Au moins un : $or · Aucun : $nor")
         let label = NSTextField(labelWithString: String(localized: "les critères suivants"))
-        label.font = .systemFont(ofSize: 12)
+        label.font = .systemFont(ofSize: 13)
         label.textColor = .secondaryLabelColor
         let addRule = smallButton(String(localized: "Règle"), symbol: "plus", tip: String(localized: "Ajouter une règle"), action: #selector(addRuleClicked(_:)))
         let addGroup = smallButton(String(localized: "Groupe"), symbol: "plus", tip: String(localized: "Ajouter un groupe"), action: #selector(addGroupClicked(_:)))
@@ -1020,7 +1033,7 @@ private final class HintLine: BuilderLine {
     init(depth: Int, builder: FilterBuilderView) {
         super.init(path: [-1], depth: depth, builder: builder)
         let label = NSTextField(labelWithString: String(localized: "Aucune règle : tous les documents. Ajouter une règle, ou glisser une cellule des résultats ici."))
-        label.font = .systemFont(ofSize: 11)
+        label.font = .systemFont(ofSize: 12.5)
         label.textColor = .tertiaryLabelColor
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -1061,7 +1074,7 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
         enabled.toolTip = String(localized: "Activer ou désactiver la règle")
 
         fieldBox.controlSize = .small
-        fieldBox.font = .systemFont(ofSize: 12)
+        fieldBox.font = .systemFont(ofSize: 13)
         fieldBox.completes = true
         fieldBox.numberOfVisibleItems = 14
         fieldBox.stringValue = rule.path
@@ -1152,7 +1165,7 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
         style.tabStops = [NSTextTab(textAlignment: .left, location: 130)]
         let title = NSMutableAttributedString(string: OperatorLabels.readable(op) + "\t", attributes: [.font: NSFont.menuFont(ofSize: 13), .paragraphStyle: style])
         title.append(NSAttributedString(string: op.mongoLabel, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
+            .font: NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
         ]))
         item.attributedTitle = title
         return item

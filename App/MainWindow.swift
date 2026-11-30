@@ -75,6 +75,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let jsonSheet = JsonSheetController()
     private lazy var queryFields = QueryFields(filter: filterField, projection: projectionField, sort: sortField, limit: limitField)
     private let copyQueryControl = QueryCopyControl()
+    private var pipelineRow: NSView?
+    /// Shows the aggregation pipeline line: hidden until asked for, or while a pipeline is written in it.
+    private let pipelineToggle = symbolButton(
+        "square.stack.3d.up", title: String(localized: "Pipeline"), tip: String(localized: "Afficher la ligne du pipeline d’agrégation")
+    )
+    private static let pipelineShownKey = "Lucarne.pipelineShown"
     private var tabs = [ResultTab()]
     private var tabIndex = 0
     private let splitView = NSSplitView()
@@ -235,20 +241,18 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         countButton.toolTip = String(localized: "Compter les documents")
         countButton.translatesAutoresizingMaskIntoConstraints = false
         countButton.setContentHuggingPriority(.required, for: .horizontal)
-        projectionField.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        sortField.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        limitField.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         limitField.stringValue = "50"
         limitField.setContentHuggingPriority(.required, for: .horizontal)
-        limitField.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        limitField.widthAnchor.constraint(equalToConstant: 70).isActive = true
 
         let executeButton = toolButton(String(localized: "Exécuter"), #selector(executeQuery(_:)))
         executeButton.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
         executeButton.imagePosition = .imageLeading
-        executeButton.symbolConfiguration = .init(pointSize: 10, weight: .bold)
+        executeButton.symbolConfiguration = .init(pointSize: 11, weight: .bold)
         executeButton.bezelColor = .controlAccentColor
         executeButton.contentTintColor = .white
-        executeButton.font = .systemFont(ofSize: 12, weight: .semibold)
+        executeButton.controlSize = .large
+        executeButton.font = .systemFont(ofSize: 13, weight: .semibold)
         executeButton.toolTip = String(localized: "Exécuter la requête (⌘↩)")
         executeButton.setContentHuggingPriority(.required, for: .horizontal)
         let aggregateButton = symbolButton(
@@ -299,14 +303,33 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         historyPopup.toolTip = String(localized: "Requêtes récentes et enregistrées")
         historyPopup.setContentHuggingPriority(.required, for: .horizontal)
         // A form like Studio 3T's: one labelled line per part of the query.
-        let queryRow = row([formLabel(String(localized: "Requête")), filterField, queryBuilder.toggleButton, executeButton, copyQueryControl, saveQueryButton, historyPopup])
+        pipelineToggle.target = self
+        pipelineToggle.action = #selector(togglePipeline(_:))
+        let queryRow = row([formLabel(String(localized: "Filtre")), filterField, queryBuilder.toggleButton, executeButton, copyQueryControl, saveQueryButton, historyPopup])
         let optionRow = row([
             formLabel(String(localized: "Projection")), projectionField,
-            formLabel(String(localized: "Tri"), width: 28), sortField,
-            formLabel(String(localized: "Limite"), width: 44), limitField,
+            formLabel(String(localized: "Tri"), width: 30), sortField,
+            formLabel(String(localized: "Limite"), width: 50), limitField, pipelineToggle,
         ])
         sortField.widthAnchor.constraint(equalTo: projectionField.widthAnchor).isActive = true
         let pipelineRow = row([formLabel(String(localized: "Pipeline")), pipelineField, aggregateButton, aggregationEditorButton])
+        self.pipelineRow = pipelineRow
+        // The builder lines up under the filter field, past the labels' column.
+        let builderWrap = NSView()
+        builderWrap.translatesAutoresizingMaskIntoConstraints = false
+        builderWrap.addSubview(queryBuilder)
+        let queryStack = NSStackView(views: [queryRow, optionRow, builderWrap, pipelineRow])
+        queryStack.orientation = .vertical
+        queryStack.alignment = .leading
+        queryStack.spacing = 8
+        queryStack.detachesHiddenViews = true
+        queryStack.translatesAutoresizingMaskIntoConstraints = false
+        for view in [queryRow, optionRow, builderWrap, pipelineRow] {
+            view.widthAnchor.constraint(equalTo: queryStack.widthAnchor).isActive = true
+        }
+        let queryPanel = QueryPanel()
+        queryPanel.translatesAutoresizingMaskIntoConstraints = false
+        queryBuilder.onCollapse = { [weak builderWrap] collapsed in builderWrap?.isHidden = collapsed }
         // The results bar: paging on the left, document actions in the middle, the view on the right.
         let pagerRow = row([
             reloadButton, toolbarDivider(),
@@ -339,10 +362,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         right.addSubview(colorBar)
         right.addSubview(tabBar)
         right.addSubview(locationBar)
-        right.addSubview(queryRow)
-        right.addSubview(optionRow)
-        right.addSubview(queryBuilder)
-        right.addSubview(pipelineRow)
+        right.addSubview(queryPanel)
+        right.addSubview(queryStack)
         right.addSubview(resultsBar)
         right.addSubview(pagerRow)
         right.addSubview(actionRow)
@@ -363,19 +384,18 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             locationBar.leadingAnchor.constraint(equalTo: right.leadingAnchor),
             locationBar.trailingAnchor.constraint(equalTo: right.trailingAnchor),
             locationBar.heightAnchor.constraint(equalToConstant: 30),
-            queryRow.topAnchor.constraint(equalTo: locationBar.bottomAnchor, constant: 4),
-            queryRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 4),
-            queryRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -12),
-            optionRow.topAnchor.constraint(equalTo: queryRow.bottomAnchor, constant: 6),
-            optionRow.leadingAnchor.constraint(equalTo: queryRow.leadingAnchor),
-            optionRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -12),
-            queryBuilder.topAnchor.constraint(equalTo: optionRow.bottomAnchor, constant: 6),
+            queryPanel.topAnchor.constraint(equalTo: locationBar.bottomAnchor),
+            queryPanel.leadingAnchor.constraint(equalTo: right.leadingAnchor),
+            queryPanel.trailingAnchor.constraint(equalTo: right.trailingAnchor),
+            queryPanel.bottomAnchor.constraint(equalTo: resultsBar.topAnchor),
+            queryStack.topAnchor.constraint(equalTo: locationBar.bottomAnchor, constant: 10),
+            queryStack.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 4),
+            queryStack.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -12),
+            queryBuilder.topAnchor.constraint(equalTo: builderWrap.topAnchor),
+            queryBuilder.bottomAnchor.constraint(equalTo: builderWrap.bottomAnchor),
             queryBuilder.leadingAnchor.constraint(equalTo: filterField.leadingAnchor),
-            queryBuilder.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -12),
-            pipelineRow.topAnchor.constraint(equalTo: queryBuilder.bottomAnchor, constant: 6),
-            pipelineRow.leadingAnchor.constraint(equalTo: queryRow.leadingAnchor),
-            pipelineRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -12),
-            resultsBar.topAnchor.constraint(equalTo: pipelineRow.bottomAnchor, constant: 10),
+            queryBuilder.trailingAnchor.constraint(equalTo: builderWrap.trailingAnchor),
+            resultsBar.topAnchor.constraint(equalTo: queryStack.bottomAnchor, constant: 10),
             resultsBar.leadingAnchor.constraint(equalTo: right.leadingAnchor),
             resultsBar.trailingAnchor.constraint(equalTo: right.trailingAnchor),
             resultsBar.heightAnchor.constraint(equalToConstant: 34),
@@ -534,6 +554,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 : countText(count, one: String(localized: "document sélectionné"), many: String(localized: "documents sélectionnés"))
         }
         updatePager(shown: 0, paging: false)
+        updatePipelineRow()
 
         content.layoutSubtreeIfNeeded()
         let sidebarWidth = UserDefaults.standard.object(forKey: WorkbenchDefaults.sidebarWidth) as? Double ?? 240
@@ -1113,6 +1134,23 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         mutate("documents.update", params)
     }
 
+    @objc private func togglePipeline(_ sender: Any?) {
+        let shown = pipelineRow?.isHidden == false
+        UserDefaults.standard.set(!shown, forKey: Self.pipelineShownKey)
+        if shown { pipelineField.stringValue = pipelineField.stringValue.trimmingCharacters(in: .whitespaces) }
+        updatePipelineRow(forceHidden: shown)
+        if !shown { window?.makeFirstResponder(pipelineField) }
+    }
+
+    /// The pipeline line shows when asked for, and always while a pipeline is written in it.
+    private func updatePipelineRow(forceHidden: Bool = false) {
+        let written = !pipelineField.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
+        let shown = written || (!forceHidden && UserDefaults.standard.bool(forKey: Self.pipelineShownKey))
+        pipelineRow?.isHidden = !shown
+        pipelineToggle.state = shown ? .on : .off
+        pipelineToggle.contentTintColor = shown ? .controlAccentColor : nil
+    }
+
     @objc private func viewModeChanged(_ sender: NSSegmentedControl) {
         setTreeMode(sender.selectedSegment == 1)
     }
@@ -1365,6 +1403,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             self.pipelineField.stringValue = text.split(whereSeparator: \.isNewline)
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .joined(separator: " ")
+            self.updatePipelineRow()
             self.runAggregate(nil)
         }
         aggregationEditor = editor
@@ -2535,6 +2574,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         sortField.stringValue = tab.sort
         limitField.stringValue = tab.limit
         pipelineField.stringValue = tab.pipeline
+        updatePipelineRow()
         if let database = tab.database, let collection = tab.collection {
             selection = (database, collection)
             reloadButton.isEnabled = true
@@ -2568,6 +2608,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         sortField.stringValue = query.sort
         limitField.stringValue = query.limit
         pipelineField.stringValue = query.pipeline
+        updatePipelineRow()
         guard !query.database.isEmpty, !query.collection.isEmpty else { return }
         resetPage()
         if query.kind == "aggregate" {

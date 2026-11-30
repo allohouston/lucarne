@@ -34,13 +34,13 @@ final class SortProjectionBar: NSStackView {
         addSort.menu = NSMenu()
         addSort.menu?.delegate = self
 
-        sortNote.font = .systemFont(ofSize: 11)
+        sortNote.font = .systemFont(ofSize: 12.5)
         sortNote.textColor = .tertiaryLabelColor
 
         let projectionTitle = Self.title(String(localized: "Projection"))
         projectionButton.bezelStyle = .accessoryBarAction
         projectionButton.controlSize = .small
-        projectionButton.font = .systemFont(ofSize: 11)
+        projectionButton.font = .systemFont(ofSize: 12.5)
         projectionButton.target = self
         projectionButton.action = #selector(showProjection(_:))
         projectionButton.toolTip = String(localized: "Choisir les champs affichés")
@@ -61,7 +61,7 @@ final class SortProjectionBar: NSStackView {
 
     private static func title(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 11, weight: .medium)
+        label.font = .systemFont(ofSize: 12.5, weight: .medium)
         label.textColor = .secondaryLabelColor
         return label
     }
@@ -273,7 +273,7 @@ final class SortProjectionBar: NSStackView {
             stack.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
             if case .advanced = current {
                 let note = NSTextField(wrappingLabelWithString: String(localized: "Projection avancée : modifiable en texte uniquement, dans le champ Projection."))
-                note.font = .systemFont(ofSize: 12)
+                note.font = .systemFont(ofSize: 13)
                 note.preferredMaxLayoutWidth = 240
                 stack.addArrangedSubview(note)
                 view = stack
@@ -291,7 +291,7 @@ final class SortProjectionBar: NSStackView {
             list.spacing = 2
             for path in paths {
                 let box = NSButton(checkboxWithTitle: path, target: self, action: #selector(changed(_:)))
-                box.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+                box.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
                 box.state = isTicked(path) ? .on : .off
                 boxes.append(box)
                 list.addArrangedSubview(box)
@@ -378,7 +378,7 @@ private final class SortChip: NSView, NSDraggingSource {
         wantsLayer = true
         layer?.cornerRadius = 8
         layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.15).cgColor
-        label.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        label.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         translatesAutoresizingMaskIntoConstraints = false
