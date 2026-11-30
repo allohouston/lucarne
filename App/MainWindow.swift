@@ -1426,6 +1426,19 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             showStatus(String(localized: "remontez au niveau des documents pour supprimer"), ok: false)
             return
         }
+        let selected = results.selectedDocuments().compactMap { $0["_id"] }
+        if selected.count > 1 {
+            // Several documents: one deleteMany on their _id, with the confirmations of a bulk delete.
+            guard sessions.first(where: { $0.id == activeId })?.readOnly == false else {
+                showStatus(String(localized: "connexion en lecture seule"), ok: false)
+                return
+            }
+            presentBulk(
+                update: false, filter: ["_id": ["$in": selected]], filterText: "", count: selected.count, text: "", problem: nil,
+                selected: true
+            )
+            return
+        }
         guard let document = results.selectedDocument(), let id = document["_id"] else {
             showStatus(String(localized: "aucune ligne"), ok: false)
             return
@@ -1667,7 +1680,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     /// The only place where a bulk write is confirmed, and the only one that sends it.
-    private func presentBulk(update: Bool, filter: [String: Any], filterText: String, count: Int, text: String, problem: String?) {
+    /// `selected`: the write targets the selected documents (their `_id`), not the tab's filter.
+    private func presentBulk(
+        update: Bool, filter: [String: Any], filterText: String, count: Int, text: String, problem: String?, selected: Bool = false
+    ) {
         guard let window, let selection else { return }
         let database = selection.database
         let production = sessions.first(where: { $0.id == activeId })?.production == true
@@ -1680,6 +1696,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             String(localized: "Filtre : \(shownFilter)"),
             String(localized: "\(matchCount) au filtre."),
         ]
+        if selected {
+            alert.messageText = update ? String(localized: "Mettre à jour la sélection") : String(localized: "Supprimer la sélection")
+            lines = [
+                "\(database).\(selection.collection)",
+                countText(count, one: String(localized: "document sélectionné"), many: String(localized: "documents sélectionnés")) + ".",
+                String(localized: "Les documents sont enregistrés dans le journal avant d’être supprimés."),
+            ]
+        }
         if filter.isEmpty {
             lines.append(String(localized: "Le filtre est vide : l’opération s’applique à toute la collection."))
             alert.alertStyle = .critical
@@ -1755,7 +1779,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 }
                 if let issue {
                     DispatchQueue.main.async {
-                        self.presentBulk(update: update, filter: filter, filterText: filterText, count: count, text: edited, problem: issue)
+                        self.presentBulk(
+                            update: update, filter: filter, filterText: filterText, count: count, text: edited, problem: issue, selected: selected
+                        )
                     }
                     return
                 }
@@ -2546,6 +2572,10 @@ private enum WorkbenchDefaults {
 
 extension MainWindowController: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        // Duplicate and the JSON editor work on one document.
+        if item.action == #selector(editDocument(_:)) || item.action == #selector(duplicateDocument(_:)) {
+            return results.selectedDocumentCount <= 1
+        }
         if item.action == #selector(insertDocument(_:)) || item.action == #selector(bulkUpdate(_:))
             || item.action == #selector(bulkDelete(_:)) || item.action == #selector(pasteDocuments(_:))
         {

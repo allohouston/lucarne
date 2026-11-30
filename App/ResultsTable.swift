@@ -78,6 +78,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         table.target = self
         table.doubleAction = #selector(openClicked)
         table.usesAlternatingRowBackgroundColors = true
+        table.allowsMultipleSelection = true
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.rowHeight = 24
         table.style = .fullWidth
@@ -152,6 +153,9 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         treeScroll.hasHorizontalScroller = true
         treeScroll.documentView = outline
     }
+
+    /// The number of documents selected (in the table, rows inside a document count as that document).
+    var selectedDocumentCount: Int { selectedDocuments().count }
 
     private var selectionCount: Int {
         showsTree ? treeSource.selectedRoots(in: outline).count : table.selectedRowIndexes.count
