@@ -323,7 +323,7 @@ public enum EJSON {
         pattern: #"^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?)?$"#
     )
 
-    private static func parseISO(_ text: String) -> Int64? {
+    static func parseISO(_ text: String) -> Int64? {
         let range = NSRange(text.startIndex..., in: text)
         guard let match = isoPattern.firstMatch(in: text, range: range) else { return nil }
         func group(_ index: Int) -> String? {
@@ -358,7 +358,7 @@ public enum EJSON {
         return era * 146_097 + doe - 719_468
     }
 
-    private static func civil(fromDays days: Int64) -> (Int, Int, Int) {
+    static func civil(fromDays days: Int64) -> (Int, Int, Int) {
         let z = Int(days) + 719_468
         let era = (z >= 0 ? z : z - 146_096) / 146_097
         let doe = z - era * 146_097
@@ -841,7 +841,7 @@ extension EJSON {
     }
 
     /// Shortest text that reads back as the same double, always with a fraction or an exponent: `1.0`, `1e+100`.
-    private static func doubleText(_ value: Double) -> String {
+    static func doubleText(_ value: Double) -> String {
         let text = "\(value)"
         return text.contains(where: { $0 == "." || $0 == "e" || $0 == "E" }) ? text : text + ".0"
     }
