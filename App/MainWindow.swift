@@ -2677,6 +2677,9 @@ extension MainWindowController: NSMenuItemValidation {
         {
             return selection != nil && sessions.first(where: { $0.id == activeId })?.readOnly == false
         }
+        if item.action == #selector(toggleQueryBuilder(_:)) {
+            item.state = queryBuilder.isCollapsed ? .off : .on
+        }
         if item.action == #selector(showWriteHistory(_:)) {
             return activeId != nil
         }

@@ -31,13 +31,13 @@ enum ValueKind: Equatable {
     }
 }
 
-/// The where the builder's queries go, read when it needs them.
+/// Where the builder's queries go, read when it needs them.
 struct BuilderContext {
     let engine: AppEngine
     let connection: String
     let database: String
     let collection: String
-    /// A read-only or production favorite: nothing runs on its own (the live count waits for a click).
+    /// A read-only or production favorite: the live count waits for a click there.
     let isProtected: Bool
     /// The documents of the page on screen.
     let documents: [[String: Any]]
