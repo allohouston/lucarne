@@ -189,7 +189,12 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         keepNavigation = true
     }
 
-    func show(documents: [[String: Any]], fields: [String] = []) {
+    /// Where the column layout (order, hidden columns) is kept: connection, database and collection of a find.
+    /// Nil for anything else (aggregation, empty tab): the columns then follow the default order.
+    private(set) var layoutKey: String?
+
+    func show(documents: [[String: Any]], fields: [String] = [], layout: String? = nil) {
+        layoutKey = layout
         let saved = keepNavigation
             ? (trail: trail, expanded: expanded, id: trail.isEmpty || !self.documents.indices.contains(trailRow)
                 ? nil : cellText(self.documents[trailRow]["_id"], truncate: false))
@@ -357,14 +362,24 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         let cell = resultCell(in: tableView)
         let editKey = "\(row)\u{1e}\(index)"
         let cellValue = value(line, column)
-        cell.field.stringValue = edits[editKey] ?? cellText(cellValue, truncate: false)
+        cell.field.stringValue = edits[editKey] ?? displayText(cellValue)
         cell.field.isEditable = editTarget(line, column) != nil && isInlineEditable(cellValue)
         cell.field.isSelectable = true
         cell.field.identifier = NSUserInterfaceItemIdentifier(editKey)
-        // The header carries the column's type; a cell keeps its icon only when it opens (object, array).
-        cell.setIcon(isContainer(cellValue) ? valueSymbol(cellValue).flatMap { typeIcon($0, pointSize: 10) } : nil)
+        cell.field.alignment = isNumeric(cellValue) ? .right : .natural
+        cell.toolTip = dateText(cellValue).map { $0 + " (UTC)" }
+        // The header carries the column's type; a cell keeps an icon only when it says more than the text:
+        // a container that opens, a boolean's tick, an image's thumbnail.
+        let flag = boolValue(cellValue)
+        if let flag {
+            cell.setIcon(typeIcon(flag ? "checkmark.square.fill" : "square", pointSize: 11), tint: flag ? .controlAccentColor : .tertiaryLabelColor)
+        } else if let thumbnail = imageThumbnail(cellValue) {
+            cell.setIcon(thumbnail, size: 18)
+        } else {
+            cell.setIcon(isContainer(cellValue) ? valueSymbol(cellValue).flatMap { typeIcon($0, pointSize: 10) } : nil)
+        }
         let empty = cellValue == nil || cellValue is NSNull
-        cell.field.textColor = empty ? .tertiaryLabelColor : (isContainer(cellValue) ? .secondaryLabelColor : .labelColor)
+        cell.field.textColor = empty || flag == false ? .tertiaryLabelColor : (isContainer(cellValue) ? .secondaryLabelColor : .labelColor)
         let spoken = cell.field.stringValue
         cell.setAccessibilityElement(true)
         cell.setAccessibilityRole(.cell)
@@ -383,11 +398,12 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         let original = cellText(target.value, truncate: false)
         if NSApp.currentEvent?.keyCode == 53 {
             edits.removeValue(forKey: raw)
-            field.stringValue = original
+            field.stringValue = displayText(target.value)
             return
         }
         if field.stringValue == original {
             edits.removeValue(forKey: raw)
+            field.stringValue = displayText(target.value)
             return
         }
         switch typedEdit(field.stringValue, original: target.value) {
@@ -420,6 +436,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         if let flag = boolValue(cellValue) {
             chooseBool(row: row, view: view, column: index, current: flag)
         } else if isInlineEditable(cellValue) {
+            // The cell shows a short form (a date without its milliseconds, an ObjectId without its wrapper):
+            // editing starts from the full value.
+            if let cell = table.view(atColumn: view, row: row, makeIfNecessary: false) as? ResultCell {
+                cell.field.stringValue = edits["\(row)\u{1e}\(index)"] ?? cellText(cellValue, truncate: false)
+            }
             table.editColumn(view, row: row, with: nil, select: true)
         } else {
             onOpenValue?(id, target.path, cellValue)
@@ -501,6 +522,9 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
                 path: column.flatMap { trail.isEmpty && !$0.isIndex ? $0.path.joined(separator: ".") : nil }
             )
         }
+        if menu === headerMenu, trail.isEmpty, layoutKey != nil {
+            addLayoutItems(to: menu, view: view)
+        }
         guard let index = modelColumn(view) else { return }
         if menu === cellMenu { menu.addItem(.separator()) }
         let column = columns[index]
@@ -523,6 +547,30 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             item.representedObject = [row, index]
             menu.addItem(item)
         }
+    }
+
+    /// Hide this column, show the hidden ones, back to the default order: kept per collection.
+    private func addLayoutItems(to menu: NSMenu, view: Int) {
+        if let index = modelColumn(view), columns[index].id != "_id" {
+            let hide = NSMenuItem(title: String(localized: "Masquer « \(columns[index].id) »"), action: #selector(hideColumnClicked(_:)), keyEquivalent: "")
+            hide.target = self
+            hide.tag = view
+            menu.addItem(hide)
+        }
+        let hidden = table.tableColumns.filter(\.isHidden).count
+        if hidden > 0 {
+            let show = NSMenuItem(
+                title: String(localized: "Afficher les colonnes masquées (\(hidden))"), action: #selector(showHiddenColumnsClicked(_:)), keyEquivalent: ""
+            )
+            show.target = self
+            menu.addItem(show)
+        }
+        if savedLayout() != nil {
+            let reset = NSMenuItem(title: String(localized: "Ordre des colonnes par défaut"), action: #selector(defaultLayoutClicked(_:)), keyEquivalent: "")
+            reset.target = self
+            menu.addItem(reset)
+        }
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
     }
 
     /// « Coller des documents… » : inserts the clipboard's documents in the collection on screen.
@@ -662,21 +710,115 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         columns = makeColumns()
         edits = [:]
         table.pressedColumn = -1
+        buildingColumns = true
+        defer { buildingColumns = false }
         table.tableColumns.forEach { table.removeTableColumn($0) }
-        for (index, column) in columns.enumerated() {
+        let layout = savedLayout()
+        for index in viewOrder(layout) {
+            let column = columns[index]
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(String(index)))
             let header = TypeHeaderCell(textCell: column.id)
             header.font = .systemFont(ofSize: 11.5, weight: .semibold)
             header.symbolName = symbol(for: column)
             tableColumn.headerCell = header
-            let dated = lines.contains { dateText(value($0, column)) != nil }
-            tableColumn.width = column.isIndex ? 56 : (column.id == "_id" ? 236 : (dated ? 248 : 176))
-            tableColumn.minWidth = column.isIndex ? 40 : 80
+            tableColumn.width = fittingWidth(column, lines: lines.prefix(50), limit: 320)
+            tableColumn.minWidth = column.isIndex ? 40 : 60
+            tableColumn.isHidden = column.id != "_id" && layout?.hidden.contains(column.id) == true
             table.addTableColumn(tableColumn)
         }
         table.reloadData()
         updateCrumbs()
         onSelection?(0)
+    }
+
+    // MARK: Largeur et disposition des colonnes
+
+    private var buildingColumns = false
+
+    /// The width of a column's content: its header and the values of `lines`, between 60 pt and `limit`.
+    private func fittingWidth(_ column: Column, lines: ArraySlice<Line>, limit: CGFloat) -> CGFloat {
+        if column.isIndex { return 56 }
+        let header = (column.id as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)]).width + 26
+        var widest = header
+        for line in lines {
+            let cellValue = value(line, column)
+            var text = displayText(cellValue)
+            if text.count > 80 { text = String(text.prefix(80)) }
+            var width = (text as NSString).size(withAttributes: [.font: resultFont]).width + 14
+            if boolValue(cellValue) != nil || isContainer(cellValue) { width += 15 }
+            if imageThumbnail(cellValue) != nil { width += 22 }
+            widest = max(widest, width)
+            if widest >= limit { break }
+        }
+        return min(max(widest.rounded(.up), 60), limit)
+    }
+
+    /// Double-click on a column's edge: as wide as its widest value.
+    func tableView(_ tableView: NSTableView, sizeToFitWidthOfColumn column: Int) -> CGFloat {
+        guard let index = modelColumn(column) else { return tableView.tableColumns[column].width }
+        return fittingWidth(columns[index], lines: lines[...], limit: 640)
+    }
+
+    private struct Layout {
+        var order: [String]
+        var hidden: [String]
+    }
+
+    private static let layoutsKey = "Lucarne.columnLayouts"
+
+    /// The order and hidden columns chosen for this collection, at the top level only.
+    private func savedLayout() -> Layout? {
+        guard trail.isEmpty, let layoutKey,
+              let stored = (UserDefaults.standard.dictionary(forKey: Self.layoutsKey) as? [String: [String: [String]]])?[layoutKey]
+        else { return nil }
+        return Layout(order: stored["order"] ?? [], hidden: stored["hidden"] ?? [])
+    }
+
+    private func saveLayout(_ layout: Layout?) {
+        guard trail.isEmpty, let layoutKey else { return }
+        var all = UserDefaults.standard.dictionary(forKey: Self.layoutsKey) as? [String: [String: [String]]] ?? [:]
+        all[layoutKey] = layout.map { ["order": $0.order, "hidden": $0.hidden] }
+        UserDefaults.standard.set(all, forKey: Self.layoutsKey)
+    }
+
+    /// The model's columns in the saved order: those the saved order names first, the new ones after, as
+    /// the default order places them.
+    private func viewOrder(_ layout: Layout?) -> [Int] {
+        guard let layout, !layout.order.isEmpty else { return Array(columns.indices) }
+        let position = Dictionary(layout.order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        return columns.indices.sorted { a, b in
+            let pa = position[columns[a].id] ?? Int.max, pb = position[columns[b].id] ?? Int.max
+            return pa != pb ? pa < pb : a < b
+        }
+    }
+
+    /// The layout on screen: column order, and the hidden ones.
+    private func currentLayout() -> Layout {
+        let shown = table.tableColumns.compactMap { tableColumn in
+            Int(tableColumn.identifier.rawValue).flatMap { columns.indices.contains($0) ? columns[$0] : nil }.map { ($0.id, tableColumn.isHidden) }
+        }
+        return Layout(order: shown.map(\.0), hidden: shown.filter(\.1).map(\.0))
+    }
+
+    func tableViewColumnDidMove(_ notification: Notification) {
+        guard !buildingColumns else { return }
+        saveLayout(currentLayout())
+    }
+
+    @objc private func hideColumnClicked(_ sender: NSMenuItem) {
+        guard table.tableColumns.indices.contains(sender.tag) else { return }
+        table.tableColumns[sender.tag].isHidden = true
+        saveLayout(currentLayout())
+    }
+
+    @objc private func showHiddenColumnsClicked(_ sender: Any?) {
+        table.tableColumns.forEach { $0.isHidden = false }
+        saveLayout(currentLayout())
+    }
+
+    @objc private func defaultLayoutClicked(_ sender: Any?) {
+        saveLayout(nil)
+        rebuild()
     }
 
     private func makeLines() -> [Line] {
@@ -859,7 +1001,7 @@ private final class TreeNode {
             let itemCount = countText(array.count, one: String(localized: "élément"), many: String(localized: "éléments"))
             return "[ \(itemCount) ]"
         }
-        return cellText(value, truncate: false)
+        return displayText(value)
     }
 
     var typeText: String {
@@ -949,12 +1091,15 @@ private final class ResultCell: NSTableCellView {
     let icon = NSImageView()
     let field = NSTextField()
     private var iconWidth: NSLayoutConstraint!
+    private var iconHeight: NSLayoutConstraint!
     private var iconGap: NSLayoutConstraint!
 
     /// No image: the text starts at the cell's edge instead of after an empty slot.
-    func setIcon(_ image: NSImage?) {
+    func setIcon(_ image: NSImage?, size: CGFloat = 11, tint: NSColor = .tertiaryLabelColor) {
         icon.image = image
-        iconWidth.constant = image == nil ? 0 : 11
+        icon.contentTintColor = tint
+        iconWidth.constant = image == nil ? 0 : size
+        iconHeight.constant = size
         iconGap.constant = image == nil ? 0 : 4
     }
 
@@ -973,12 +1118,13 @@ private final class ResultCell: NSTableCellView {
         textField = field
         icon.setAccessibilityElement(false)
         iconWidth = icon.widthAnchor.constraint(equalToConstant: 11)
+        iconHeight = icon.heightAnchor.constraint(equalToConstant: 11)
         iconGap = field.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 4)
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconWidth,
-            icon.heightAnchor.constraint(equalToConstant: 11),
+            iconHeight,
             iconGap,
             field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             field.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -1242,6 +1388,63 @@ private let isoPlain: ISO8601DateFormatter = {
     format.formatOptions = [.withInternetDateTime]
     return format
 }()
+
+/// What a cell shows. Dates short and in UTC (2019-09-25 13:45:12), like the database stores them;
+/// ObjectId and long numbers without their Extended JSON wrapper; images as their type and size.
+func displayText(_ value: Any?) -> String {
+    if let object = value as? [String: Any], object.count == 1 {
+        if let instant = dateInstant(object["$date"]) { return shortDateFormatter.string(from: instant) }
+        if let id = object["$oid"] as? String { return id }
+        for key in ["$numberLong", "$numberDecimal", "$numberInt", "$numberDouble"] {
+            if let number = object[key] as? String { return number }
+        }
+    }
+    if let text = value as? String, let image = imageSummary(text) { return image }
+    return cellText(value, truncate: false)
+}
+
+private let shortDateFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(identifier: "UTC")
+    formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+    return formatter
+}()
+
+/// Numbers, plain or in their Extended JSON wrapper, line up on the right.
+func isNumeric(_ value: Any?) -> Bool {
+    if let number = value as? NSNumber { return CFGetTypeID(number) != CFBooleanGetTypeID() }
+    if let object = value as? [String: Any], object.count == 1 {
+        return ["$numberLong", "$numberDecimal", "$numberInt", "$numberDouble"].contains { object[$0] != nil }
+    }
+    return false
+}
+
+/// `data:image/png;base64,…` as « image png · 12 ko ».
+private func imageSummary(_ text: String) -> String? {
+    guard text.hasPrefix("data:image/"), let comma = text.firstIndex(of: ",") else { return nil }
+    let kind = text[text.index(text.startIndex, offsetBy: 11)..<comma].split(separator: ";").first.map(String.init) ?? ""
+    let bytes = Int64(text.distance(from: comma, to: text.endIndex) * 3 / 4)
+    return "image \(kind.replacingOccurrences(of: "svg+xml", with: "svg")) · \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))"
+}
+
+private let thumbnails: NSCache<NSString, NSImage> = {
+    let cache = NSCache<NSString, NSImage>()
+    cache.totalCostLimit = 64 << 20
+    return cache
+}()
+
+/// A small picture of a `data:image/…;base64,` value, decoded once.
+func imageThumbnail(_ value: Any?) -> NSImage? {
+    guard let text = value as? String, text.hasPrefix("data:image/"), text.contains(";base64,"),
+          let comma = text.firstIndex(of: ",") else { return nil }
+    let key = text as NSString
+    if let cached = thumbnails.object(forKey: key) { return cached }
+    guard text.count < 4_000_000, let data = Data(base64Encoded: String(text[text.index(after: comma)...]), options: .ignoreUnknownCharacters),
+          let image = NSImage(data: data) else { return nil }
+    thumbnails.setObject(image, forKey: key, cost: data.count)
+    return image
+}
 
 func dateText(_ value: Any?) -> String? {
     guard let object = value as? [String: Any], object.count == 1, let instant = dateInstant(object["$date"]) else {

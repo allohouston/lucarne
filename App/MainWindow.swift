@@ -1362,7 +1362,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     let documents = documentList(value)
                     let fields = fieldList(value)
                     self.results.rootTitle = collection
-                    self.results.show(documents: documents, fields: fields)
+                    self.results.show(
+                        documents: documents, fields: fields,
+                        layout: method == "documents.find" ? Self.layoutKey(id, database, collection) : nil
+                    )
                     self.rememberTab(documents: documents, fields: fields, title: collection)
                     self.updatePager(shown: documents.count, paging: paging)
                     if method == "aggregate.run" {
@@ -1571,6 +1574,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         source.selectedIds = results.isSteppedInto ? [] : results.selectedDocuments().compactMap { $0["_id"] }
         source.preferSelection = (sender as? NSMenuItem)?.tag == Self.exportSelectionTag
         startExport(source, rpc: rpc, window: window)
+    }
+
+    /// Where the results table keeps a collection's column layout.
+    static func layoutKey(_ connection: String, _ database: String, _ collection: String) -> String {
+        [connection, database, collection].joined(separator: "\u{1e}")
     }
 
     /// The tag of « Exporter la sélection… »: the export opens on the selected documents.
@@ -2303,7 +2311,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         forgetCount()
         results.rootTitle = tab.collection ?? tab.title
         syncViewMode()
-        results.show(documents: tab.documents, fields: tab.fields)
+        results.show(
+            documents: tab.documents, fields: tab.fields,
+            layout: tab.connectionId.flatMap { id in
+                tab.database.flatMap { database in tab.collection.map { Self.layoutKey(id, database, $0) } }
+            }
+        )
         updatePager(shown: tab.documents.count, paging: tab.database != nil)
         reloadTabs()
         reloadHistory()
