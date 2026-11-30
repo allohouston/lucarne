@@ -120,8 +120,8 @@ write_export_options() {
   <key>teamID</key>
   <string>$TEAM_ID</string>
   <key>signingStyle</key>
-  <string>automatic</string>
-</dict>
+  <string>$3</string>
+$4</dict>
 </plist>
 EOF
 }
@@ -147,6 +147,16 @@ staple() {
 
 # --- Archive -----------------------------------------------------------------------
 
+# The project signs with the self-signed "MongoExplorer Local" identity, used by
+# scripts/install-local.sh. A release overrides it: Developer ID signs manually
+# (the entitlements need no provisioning profile), and the App Store flow lets
+# Xcode manage certificates and profiles.
+if [ "$APPSTORE" -eq 1 ]; then
+  SIGNING=(CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development" -allowProvisioningUpdates)
+else
+  SIGNING=(CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=Developer ID Application" PROVISIONING_PROFILE_SPECIFIER=)
+fi
+
 log "Archiving scheme $SCHEME (Release)"
 xcodebuild archive \
   -project "$PROJECT" \
@@ -154,24 +164,28 @@ xcodebuild archive \
   -configuration Release \
   -destination "generic/platform=macOS" \
   -archivePath "$ARCHIVE" \
-  DEVELOPMENT_TEAM="$TEAM_ID"
+  DEVELOPMENT_TEAM="$TEAM_ID" \
+  "${SIGNING[@]}"
 
 # --- App Store Connect -------------------------------------------------------------
 
 if [ "$APPSTORE" -eq 1 ]; then
-  write_export_options "app-store-connect" "upload"
+  write_export_options "app-store-connect" "upload" "automatic" ""
   log "Exporting and uploading to App Store Connect"
   xcodebuild -exportArchive \
     -archivePath "$ARCHIVE" \
     -exportOptionsPlist "$TMP/ExportOptions.plist" \
-    -exportPath "$EXPORT_DIR"
+    -exportPath "$EXPORT_DIR" \
+    -allowProvisioningUpdates
   log "Upload sent. Check the build in App Store Connect > TestFlight."
   exit 0
 fi
 
 # --- Developer ID export -------------------------------------------------------------
 
-write_export_options "developer-id" "export"
+write_export_options "developer-id" "export" "manual" "  <key>signingCertificate</key>
+  <string>Developer ID Application</string>
+"
 log "Exporting with Developer ID"
 xcodebuild -exportArchive \
   -archivePath "$ARCHIVE" \
