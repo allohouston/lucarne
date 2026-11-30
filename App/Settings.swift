@@ -77,7 +77,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             field.setAccessibilityLabel(title)
             rows.append([Self.label(title), field])
         }
-        journalField.placeholderString = AppSettings.defaultJournalLimit.formatted()
+        journalField.placeholderString = grouped(AppSettings.defaultJournalLimit)
         journalField.stringValue = UserDefaults.standard.object(forKey: AppSettings.journalLimitKey) != nil
             ? String(AppSettings.journalLimit) : ""
         journalField.setAccessibilityLabel(String(localized: "Plafond du journal, en documents"))

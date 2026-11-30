@@ -132,7 +132,7 @@ final class ExplainPanelController: NSWindowController {
     }
 
     private static func number(_ value: Int) -> String {
-        value.formatted(.number)
+        grouped(value)
     }
 
     @objc private func toggleRaw(_ sender: Any?) {

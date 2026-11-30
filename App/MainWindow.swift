@@ -2348,7 +2348,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         countMatching { [weak self] count in
             guard let self else { return }
             self.knownCount = count
-            self.countButton.title = count.formatted()
+            self.countButton.title = grouped(count)
             self.page = self.lastPageNumber(count)
             self.rerunPage()
         }
@@ -2368,7 +2368,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         countMatching { [weak self] count in
             guard let self else { return }
             self.knownCount = count
-            self.countButton.title = count.formatted()
+            self.countButton.title = grouped(count)
             self.updatePager(shown: self.results.snapshot().count, paging: self.pagingEnabled)
         }
     }
@@ -2406,7 +2406,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         if shown == 0 {
             rangeLabel.stringValue = String(localized: "Aucun document")
         } else if let knownCount, paging {
-            let total = knownCount.formatted()
+            let total = grouped(knownCount)
             rangeLabel.stringValue = String(localized: "Documents \(start) à \(end) sur \(total)")
         } else {
             rangeLabel.stringValue = String(localized: "Documents \(start) à \(end)")
@@ -2561,7 +2561,12 @@ func documentList(_ value: Any) -> [[String: Any]] {
 }
 
 func countText(_ count: Int, one: String, many: String) -> String {
-    "\(count) \(count > 1 ? many : one)"
+    "\(grouped(count)) \(count > 1 ? many : one)"
+}
+
+/// A whole number with its thousands set apart by a (non-breaking) space, as written in French: 62 419.
+func grouped(_ value: Int) -> String {
+    value.formatted(IntegerFormatStyle<Int>(locale: Locale(identifier: "fr_FR")))
 }
 
 final class BulkProductionGate: NSObject, NSTextFieldDelegate {

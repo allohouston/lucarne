@@ -223,8 +223,8 @@ final class ExportController: NSObject {
                     guard let self else { return }
                     self.progressBar.doubleValue = Double(written)
                     self.progressLabel.stringValue = total.map {
-                        let done = written.formatted()
-                        let all = $0.formatted()
+                        let done = grouped(written)
+                        let all = grouped($0)
                         return String(localized: "\(done) / \(all) documents")
                     } ?? countText(written, one: String(localized: "document"), many: String(localized: "documents"))
                 }
