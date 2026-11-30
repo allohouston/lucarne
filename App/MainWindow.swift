@@ -2470,6 +2470,47 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         return button
     }
 
+    /// Asks before quitting while connections are open or tabs hold a query: tabs are not restored at the
+    /// next launch. `done` gets the answer later, never before this returns.
+    func confirmQuit(_ done: @escaping (Bool) -> Void) {
+        storeFields()
+        let used = tabs.filter { $0.connectionId != nil || $0.collection != nil || !$0.documents.isEmpty }.count
+        guard !sessions.isEmpty || used > 0, let window, !UserDefaults.standard.bool(forKey: Self.quitWithoutAsking) else {
+            DispatchQueue.main.async { done(true) }
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Quitter \(About.name) ?")
+        var lines: [String] = []
+        if !sessions.isEmpty {
+            let names = sessions.map(\.name).joined(separator: ", ")
+            lines.append(countText(sessions.count, one: String(localized: "connexion ouverte"), many: String(localized: "connexions ouvertes")) + " : " + names + ".")
+        }
+        if used > 0 {
+            lines.append(countText(used, one: String(localized: "onglet sera fermé"), many: String(localized: "onglets seront fermés")) + String(localized: ", sans être rouverts au prochain lancement."))
+        }
+        alert.informativeText = lines.joined(separator: "\n")
+        alert.addButton(withTitle: String(localized: "Quitter"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = String(localized: "Ne plus demander")
+        let answer = { (response: NSApplication.ModalResponse) in
+            let confirmed = response == .alertFirstButtonReturn
+            if confirmed, alert.suppressionButton?.state == .on {
+                UserDefaults.standard.set(true, forKey: Self.quitWithoutAsking)
+            }
+            done(confirmed)
+        }
+        if window.attachedSheet == nil {
+            alert.beginSheetModal(for: window, completionHandler: answer)
+        } else {
+            // A sheet is already up (connection manager, a confirmation): ask in a window of its own.
+            DispatchQueue.main.async { answer(alert.runModal()) }
+        }
+    }
+
+    private static let quitWithoutAsking = "Lucarne.quitWithoutAsking"
+
     /// Only the sidebar's width outlives the window: tabs last as long as their connection, and a new
     /// session starts from a blank tab.
     func persistWorkbenchState() {
@@ -2538,6 +2579,13 @@ extension MainWindowController: NSToolbarDelegate {
 }
 
 extension MainWindowController: NSWindowDelegate {
+    /// Closing the only window quits the app: the quit asks for confirmation, with the window still there to
+    /// carry it, and Cancel keeps both.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        NSApp.terminate(sender)
+        return false
+    }
+
     func windowWillClose(_ notification: Notification) {
         persistWorkbenchState()
     }

@@ -38,6 +38,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
+    /// Asks first when connections or tabs are open, then closes every connection before quitting.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let window else { return .terminateNow }
+        window.confirmQuit { [weak self] confirmed in
+            guard confirmed, let self else {
+                NSApp.reply(toApplicationShouldTerminate: false)
+                return
+            }
+            self.window.persistWorkbenchState()
+            self.engine.closeAll(timeout: 3) {
+                NSApp.reply(toApplicationShouldTerminate: true)
+            }
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         window?.persistWorkbenchState()
     }

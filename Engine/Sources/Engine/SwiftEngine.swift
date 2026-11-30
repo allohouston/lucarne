@@ -1112,6 +1112,22 @@ public final class SwiftEngine {
         return MongoConnection(channel: channel, context: context)
     }
 
+    /// Closes every open connection, each client then its SSH tunnel, for a clean quit. `completion` runs,
+    /// on any thread, once they are all closed.
+    public func closeAll(completion: @escaping () -> Void) {
+        let open = lock.withLock { () -> [Session] in
+            let all = Array(sessions.values)
+            sessions.removeAll()
+            return all
+        }
+        Task {
+            await withTaskGroup(of: Void.self) { group in
+                for session in open { group.addTask { await session.close() } }
+            }
+            completion()
+        }
+    }
+
     private func disconnect(_ id: String) async {
         let session = lock.withLock { sessions.removeValue(forKey: id) }
         await session?.close()
