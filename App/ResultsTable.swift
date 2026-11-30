@@ -271,6 +271,43 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         }
     }
 
+    private lazy var loadingPill: NSView = {
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.startAnimation(nil)
+        let label = NSTextField(labelWithString: String(localized: "Chargement de la suite…"))
+        label.font = .systemFont(ofSize: 12, weight: .medium)
+        let row = NSStackView(views: [spinner, label])
+        row.spacing = 8
+        row.edgeInsets = NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 14)
+        let pill = NSVisualEffectView()
+        pill.material = .hudWindow
+        pill.blendingMode = .withinWindow
+        pill.state = .active
+        pill.wantsLayer = true
+        pill.layer?.cornerRadius = 14
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        row.translatesAutoresizingMaskIntoConstraints = false
+        pill.addSubview(row)
+        addSubview(pill)
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: pill.topAnchor),
+            row.bottomAnchor.constraint(equalTo: pill.bottomAnchor),
+            row.leadingAnchor.constraint(equalTo: pill.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: pill.trailingAnchor),
+            pill.centerXAnchor.constraint(equalTo: centerXAnchor),
+            pill.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+        ])
+        pill.isHidden = true
+        return pill
+    }()
+
+    /// The small « Chargement de la suite… » pill at the bottom of the table, while more documents are read.
+    func setLoadingMore(_ loading: Bool) {
+        loadingPill.isHidden = !loading
+    }
+
     func refresh() {
         keepNavigation = false
         edits = [:]
@@ -1770,28 +1807,37 @@ private func parseISO(_ text: String) -> Date? {
     isoWithFraction.date(from: text) ?? isoPlain.date(from: text)
 }
 
-/// A scroll view that tells when it is pulled on past its end: the elastic overscroll at the bottom, held a moment.
+/// A scroll view that tells when it is pulled on past its end: a deliberate gesture, started while the last row
+/// is already in view and held for a good distance. Momentum (a flick that runs on) never counts.
 final class OverscrollView: NSScrollView {
     var onPull: (() -> Void)?
     private var pulled: CGFloat = 0
+    private var armed = false
     private var fired = false
+    private static let distance: CGFloat = 200
+
+    private var atBottom: Bool {
+        guard let document = documentView else { return false }
+        let visible = contentView.documentVisibleRect
+        return visible.maxY >= document.bounds.height - 2 && document.bounds.height > visible.height
+    }
 
     override func scrollWheel(with event: NSEvent) {
+        let startedAtBottom = atBottom
         super.scrollWheel(with: event)
-        if event.phase == .began || event.phase == .mayBegin {
+        if event.phase == .began {
             pulled = 0
             fired = false
+            armed = startedAtBottom
         }
-        guard let document = documentView else { return }
-        let visible = contentView.documentVisibleRect
-        let atBottom = visible.maxY >= document.bounds.height - 2 && document.bounds.height > visible.height
-        guard atBottom else {
-            pulled = 0
+        // Momentum after the fingers leave, or a mouse wheel without phases: not a pull.
+        guard event.momentumPhase.isEmpty, !event.phase.isEmpty, armed, !fired, atBottom else {
+            if !atBottom { armed = false }
             return
         }
         // A negative delta scrolls towards the end of the document, whatever the trackpad's direction setting.
         if event.scrollingDeltaY < 0 { pulled -= event.scrollingDeltaY }
-        if !fired, pulled > 60 {
+        if pulled > Self.distance {
             fired = true
             onPull?()
         }

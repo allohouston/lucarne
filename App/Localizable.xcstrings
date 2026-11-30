@@ -11696,6 +11696,22 @@
           }
         }
       }
+    },
+    "Chargement de la suite…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading more…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chargement de la suite…"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -1475,6 +1475,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         if let value = projection.value { params["projection"] = value }
         if let value = sort.value { params["sort"] = value }
         loadingMore = true
+        results.setLoadingMore(true)
         let token = findToken
         let started = Date()
         showStatus(String(localized: "chargement de la suite…"), ok: true)
@@ -1482,6 +1483,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.loadingMore = false
+                self.results.setLoadingMore(false)
                 guard self.findToken == token, self.activeId == id else { return }
                 switch result {
                 case .success(let value):
