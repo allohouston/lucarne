@@ -2151,6 +2151,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 }
             }
         case .dropDatabase:
+            guard AppSettings.allowDestructive else {
+                showStatus(String(localized: "opération destructive désactivée dans les Réglages"), ok: false)
+                return
+            }
             confirmByTyping(
                 String(localized: "Supprimer la base « \(database) » ?"),
                 detail: String(localized: "Toutes ses collections et leurs index sont supprimés. Cette suppression n’est pas journalisée et ne peut pas être annulée."),
@@ -2235,6 +2239,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 }
             }
         case .emptyCollection:
+            guard AppSettings.allowDestructive else {
+                showStatus(String(localized: "opération destructive désactivée dans les Réglages"), ok: false)
+                return
+            }
             // The bulk delete of the whole collection: count, journal, and the production confirmation.
             focus(id)
             browseCollection(database: database, collection: node.name)
@@ -2264,6 +2272,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             }
             reloadSidebar()
         case .dropCollection:
+            guard AppSettings.allowDestructive else {
+                showStatus(String(localized: "opération destructive désactivée dans les Réglages"), ok: false)
+                return
+            }
             confirmByTyping(
                 String(localized: "Supprimer la collection « \(node.name) » ?"),
                 detail: String(localized: "Ses documents et ses index sont supprimés. Cette suppression n’est pas journalisée et ne peut pas être annulée."),

@@ -8,6 +8,11 @@ enum AppSettings {
     static let socketTimeoutKey = "settings.socketTimeout"
     static let journalLimitKey = "settings.journalLimit"
     static let defaultJournalLimit = 10_000
+    static let allowDestructiveKey = "settings.allowDestructive"
+
+    /// Dropping a database, a collection or an index, and emptying a collection. Off by default: Lucarne is used on
+    /// production data, and these cannot be undone from the journal.
+    static var allowDestructive: Bool { UserDefaults.standard.bool(forKey: allowDestructiveKey) }
 
     static var connectTimeout: Double? { seconds(connectTimeoutKey) }
     static var serverSelectionTimeout: Double? { seconds(serverSelectionTimeoutKey) }
@@ -51,6 +56,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
     private let socketField = NSTextField()
     private let journalField = NSTextField()
     private let languagePopup = NSPopUpButton()
+    private let destructiveBox = NSButton(checkboxWithTitle: String(localized: "Autoriser les opérations destructives"), target: nil, action: nil)
     private let message = NSTextField(labelWithString: "")
     private static let languages: [(String?, String)] = [(nil, String(localized: "Langue du système")), ("fr", "Français"), ("en", "English")]
 
@@ -92,6 +98,12 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             languagePopup.lastItem?.representedObject = code
         }
         languagePopup.selectItem(at: Self.languages.firstIndex { $0.0 == AppSettings.language } ?? 0)
+        destructiveBox.state = AppSettings.allowDestructive ? .on : .off
+        destructiveBox.target = self
+        destructiveBox.action = #selector(destructiveChanged(_:))
+        rows.append([Self.label(String(localized: "Sécurité")), destructiveBox])
+        let destructiveHelp = Self.help(String(localized: "Montre « Supprimer la base », « Supprimer la collection », « Vider la collection » et « Supprimer l’index ». Désactivé par défaut : ces opérations ne s’annulent pas."))
+        rows.append([NSGridCell.emptyContentView, destructiveHelp])
         languagePopup.target = self
         languagePopup.action = #selector(languageChanged(_:))
         languagePopup.setAccessibilityLabel(String(localized: "Langue de l’app"))
@@ -126,12 +138,17 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             defaults.widthAnchor.constraint(equalToConstant: 480),
             journalHelp.widthAnchor.constraint(equalToConstant: 300),
+            destructiveHelp.widthAnchor.constraint(equalToConstant: 300),
         ])
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    @objc private func destructiveChanged(_ sender: NSButton) {
+        UserDefaults.standard.set(sender.state == .on, forKey: AppSettings.allowDestructiveKey)
     }
 
     private static func label(_ text: String) -> NSTextField {

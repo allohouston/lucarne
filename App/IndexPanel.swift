@@ -120,6 +120,8 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         createButton.isEnabled = writable
         hideButton.isEnabled = writable && name != nil && name != "_id_"
         dropButton.isEnabled = hideButton.isEnabled
+        // « Supprimer… » only when the Settings allow destructive operations; masking an index is the safe way.
+        dropButton.isHidden = !AppSettings.allowDestructive
         modifyButton.isEnabled = hideButton.isEnabled
         hideButton.title = selectedIndex?["hidden"] as? Bool == true ? String(localized: "Afficher") : String(localized: "Masquer")
     }
@@ -335,6 +337,7 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
     }
 
     @objc private func dropIndex(_ sender: Any?) {
+        guard AppSettings.allowDestructive else { return }
         guard let window, let index = selectedIndex, let name = index["name"] as? String else { return }
         let alert = NSAlert()
         alert.messageText = String(localized: "Supprimer l’index \(name) ?")

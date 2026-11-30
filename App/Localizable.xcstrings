@@ -11568,6 +11568,70 @@
           }
         }
       }
+    },
+    "Sécurité" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safety"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sécurité"
+          }
+        }
+      }
+    },
+    "Autoriser les opérations destructives" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow destructive operations"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser les opérations destructives"
+          }
+        }
+      }
+    },
+    "Montre « Supprimer la base », « Supprimer la collection », « Vider la collection » et « Supprimer l’index ». Désactivé par défaut : ces opérations ne s’annulent pas." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows “Drop Database”, “Drop Collection”, “Empty Collection” and “Drop Index”. Off by default: these operations cannot be undone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Montre « Supprimer la base », « Supprimer la collection », « Vider la collection » et « Supprimer l’index ». Désactivé par défaut : ces opérations ne s’annulent pas."
+          }
+        }
+      }
+    },
+    "opération destructive désactivée dans les Réglages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "destructive operation turned off in Settings"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "opération destructive désactivée dans les Réglages"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

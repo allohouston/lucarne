@@ -545,8 +545,10 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             add(String(localized: "Exporter la base…"), .exportDatabase)
             add(String(localized: "Importer…"), .importDatabase, enabled: writable)
             copy(String(localized: "Copier le nom"), node.name)
-            menu.addItem(.separator())
-            add(String(localized: "Supprimer la base…"), .dropDatabase, enabled: writable)
+            if AppSettings.allowDestructive {
+                menu.addItem(.separator())
+                add(String(localized: "Supprimer la base…"), .dropDatabase, enabled: writable)
+            }
             menu.addItem(.separator())
             add(String(localized: "Déconnecter « \(connectionName) »"), .disconnect)
         case .collection:
@@ -567,8 +569,10 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             menu.addItem(.separator())
             add(String(localized: "Renommer…"), .renameCollection, enabled: writable)
             add(String(localized: "Dupliquer la collection…"), .duplicateCollection, enabled: writable)
-            add(String(localized: "Vider la collection…"), .emptyCollection, enabled: writable)
-            add(String(localized: "Supprimer la collection…"), .dropCollection, enabled: writable)
+            if AppSettings.allowDestructive {
+                add(String(localized: "Vider la collection…"), .emptyCollection, enabled: writable)
+                add(String(localized: "Supprimer la collection…"), .dropCollection, enabled: writable)
+            }
             menu.addItem(.separator())
             add(String(localized: "Déconnecter « \(connectionName) »"), .disconnect)
         case .index:
