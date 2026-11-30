@@ -443,6 +443,15 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         sidebar.onOpenDatabase = { [weak self] id, name, done in
             self?.loadCollections(connection: id, database: name, done: done)
         }
+        sidebar.onNeedIndexes = { [weak self] id, database, collection, done in
+            guard let rpc = self?.rpc else { return done(nil) }
+            rpc.request(method: "indexes.list", params: ["connection": id, "database": database, "collection": collection]) { result in
+                DispatchQueue.main.async {
+                    let value = try? result.get()
+                    done(((value as? [String: Any])?["indexes"] as? [Any])?.compactMap { $0 as? [String: Any] })
+                }
+            }
+        }
         sidebar.onSelectCollection = { [weak self] id, database, collection in
             self?.moveToTab(of: id, browsing: true, title: collection)
             self?.focus(id)
@@ -1560,8 +1569,16 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             showStatus(String(localized: "aucune collection"), ok: false)
             return
         }
+        showIndexPanel(rpc: rpc, favorite: favorite, database: selection.database, collection: selection.collection)
+    }
+
+    /// One index panel at a time; a change made in it shows at once in the sidebar's tree.
+    private func showIndexPanel(rpc: AppEngine, favorite: Favorite, database: String, collection: String) {
         indexPanel?.close()
-        let panel = IndexPanelController(rpc: rpc, favorite: favorite, database: selection.database, collection: selection.collection)
+        let panel = IndexPanelController(rpc: rpc, favorite: favorite, database: database, collection: collection)
+        panel.onChange = { [weak self] in
+            self?.sidebar.reloadIndexes(connection: favorite.id, database: database, collection: collection)
+        }
         indexPanel = panel
         panel.showWindow(nil)
     }
@@ -1863,10 +1880,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             openCollectionTab(connection: id, database: database, collection: node.name)
         case .showIndexes:
             guard let rpc, let favorite = sessions.first(where: { $0.id == id }) else { return }
-            indexPanel?.close()
-            let panel = IndexPanelController(rpc: rpc, favorite: favorite, database: database, collection: node.name)
-            indexPanel = panel
-            panel.showWindow(nil)
+            showIndexPanel(rpc: rpc, favorite: favorite, database: database, collection: node.name)
         case .renameCollection:
             askName(
                 String(localized: "Renommer « \(node.name) »"), initial: node.name, action: String(localized: "Renommer")

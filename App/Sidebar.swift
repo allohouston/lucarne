@@ -4,6 +4,7 @@ enum SideKind {
     case connection
     case database
     case collection
+    case index
 }
 
 final class SideNode: NSObject {
@@ -12,6 +13,10 @@ final class SideNode: NSObject {
     let name: String
     let connectionId: String
     let database: String?
+    /// For an index: its collection.
+    var collection: String?
+    /// For an index: its definition, as `indexes.list` gives it.
+    var index: [String: Any]?
     var color: String?
     var production = false
     var children: [SideNode]?
@@ -34,6 +39,7 @@ final class SideNode: NSObject {
         case .connection: return "c:\(id)"
         case .database: return "d:\(connectionId)\u{1e}\(name)"
         case .collection: return "l:\(connectionId)\u{1e}\(database ?? "")\u{1e}\(name)"
+        case .index: return "i:\(connectionId)\u{1e}\(database ?? "")\u{1e}\(collection ?? "")\u{1e}\(name)"
         }
     }
 }
@@ -50,6 +56,8 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     var onOpenConnection: () -> Void = {}
     var onNeedDatabases: (String) -> Void = { _ in }
     var onOpenDatabase: (String, String, @escaping ([String]?) -> Void) -> Void = { _, _, done in done([]) }
+    /// The indexes of a collection (connection, database, collection), as `indexes.list` gives them.
+    var onNeedIndexes: (String, String, String, @escaping ([[String: Any]]?) -> Void) -> Void = { _, _, _, done in done([]) }
     var onSelectCollection: (String, String, String) -> Void = { _, _, _ in }
     var onOpenCollection: (String, String, String) -> Void = { _, _, _ in }
     var onAction: (SideAction, SideNode) -> Void = { _, _ in }
@@ -200,7 +208,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             return children.filter { matches($0) || ($0.children ?? []).contains(where: matches) }
         case .database:
             return matches(node) ? children : children.filter(matches)
-        case .collection:
+        case .collection, .index:
             return []
         }
     }
@@ -244,9 +252,8 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
         guard let node = item as? SideNode else { return false }
         switch node.kind {
-        case .connection: return true
-        case .database: return true
-        case .collection: return false
+        case .connection, .database, .collection: return true
+        case .index: return false
         }
     }
 
@@ -255,6 +262,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         switch node.kind {
         case .connection: return 28
         case .database, .collection: return 24
+        case .index: return 22
         }
     }
 
@@ -288,6 +296,16 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             cell.icon.contentTintColor = own ?? .secondaryLabelColor
             cell.dot.isHidden = true
             cell.count.stringValue = countBadge(for: node)
+        case .index:
+            let index = node.index ?? [:]
+            let hidden = index["hidden"] as? Bool == true
+            cell.label.font = .systemFont(ofSize: 11.5, weight: .regular)
+            cell.label.stringValue = IndexPanelController.keysSummary(index)
+            cell.label.textColor = hidden ? .tertiaryLabelColor : .secondaryLabelColor
+            cell.icon.image = symbol("key.horizontal", pointSize: 10)
+            cell.icon.contentTintColor = .tertiaryLabelColor
+            cell.dot.isHidden = true
+            cell.count.stringValue = IndexPanelController.optionsText(index)
         }
         cell.rememberColors()
         cell.setAccessibilityElement(true)
@@ -305,6 +323,8 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             return String(localized: "Base de données, \(node.name)")
         case .collection:
             return String(localized: "Collection, \(node.name)")
+        case .index:
+            return String(localized: "Index \(node.name), \(IndexPanelController.keysText(node.index ?? [:]))")
         }
     }
 
@@ -326,6 +346,22 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
                     self.outline.expandItem(node)
                 }
                 self.askStats(of: node)
+            }
+        case .collection where node.children == nil:
+            let ticket = generation
+            onNeedIndexes(node.connectionId, node.database ?? "", node.name) { [weak self] indexes in
+                guard let self, self.generation == ticket, let indexes else { return }
+                node.children = indexes.map { index in
+                    let name = index["name"] as? String ?? ""
+                    let child = SideNode(kind: .index, id: name, name: name, connectionId: node.connectionId, database: node.database)
+                    child.collection = node.name
+                    child.index = index
+                    return child
+                }
+                self.outline.reloadItem(node, reloadChildren: true)
+                if self.expanded.contains(node.key) {
+                    self.outline.expandItem(node)
+                }
             }
         default:
             break
@@ -366,6 +402,10 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             onOpenCollection(node.connectionId, node.database ?? "", node.name)
             return
         }
+        if node.kind == .index, let collection = outline.parent(forItem: node) as? SideNode {
+            onAction(.showIndexes, collection)
+            return
+        }
         guard outline.isExpandable(node) else { return }
         if outline.isItemExpanded(node) {
             outline.collapseItem(node)
@@ -402,12 +442,29 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     }
 
     private func toolTip(for node: SideNode) -> String? {
+        if node.kind == .index {
+            let index = node.index ?? [:]
+            return [node.name, IndexPanelController.keysText(index), IndexPanelController.optionsText(index)]
+                .filter { !$0.isEmpty }.joined(separator: "\n")
+        }
         guard node.kind == .collection else { return nil }
         guard let figures = stats[node.key] else { return node.name }
         return Self.statsText(name: node.name, figures)
     }
 
     /// Reads the collections of a database again, and their figures.
+    /// Lists the indexes of a collection again, if its node is open or was loaded.
+    func reloadIndexes(connection: String, database: String, collection: String) {
+        guard let node = roots.first(where: { $0.id == connection })?.children?.first(where: { $0.name == database })?
+            .children?.first(where: { $0.name == collection }), node.children != nil else { return }
+        node.children = nil
+        outline.reloadItem(node, reloadChildren: true)
+        if outline.isItemExpanded(node) || expanded.contains(node.key) {
+            outline.collapseItem(node)
+            outline.expandItem(node)
+        }
+    }
+
     func reloadDatabase(connection: String, database: String) {
         guard let node = roots.first(where: { $0.id == connection })?.children?.first(where: { $0.name == database }) else { return }
         statsAsked.remove(node.key)
@@ -482,6 +539,17 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             add(String(localized: "Supprimer la collection…"), .dropCollection, enabled: writable)
             menu.addItem(.separator())
             add(String(localized: "Déconnecter « \(connectionName) »"), .disconnect)
+        case .index:
+            if let collection = outline.parent(forItem: node) as? SideNode {
+                let item = NSMenuItem(title: String(localized: "Index de la collection…"), action: #selector(menuAction(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = MenuTarget(action: .showIndexes, node: collection)
+                menu.addItem(item)
+                menu.addItem(.separator())
+            }
+            copy(String(localized: "Copier le nom"), node.name)
+            copy(String(localized: "Copier la définition"), IndexPanelController.keysText(node.index ?? [:]))
+            return
         }
         if !writable, node.kind != .connection {
             let note = NSMenuItem(title: String(localized: "Connexion en lecture seule"), action: nil, keyEquivalent: "")

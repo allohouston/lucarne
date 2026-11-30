@@ -46,7 +46,7 @@ public final class SwiftEngine {
             "databases.list",
             "collections.list", "collections.stats", "collections.create", "collections.rename", "collections.drop",
             "databases.drop", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
-            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.create", "indexes.drop", "indexes.hide", "explain.find",
+            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.stats", "indexes.create", "indexes.drop", "indexes.hide", "explain.find",
             "documents.canonical", "documents.paste", "journal.operations",
             "journal.documents", "journal.restore", "queries.cancel":
             return true
@@ -335,6 +335,15 @@ public final class SwiftEngine {
                 }
                 let batch = (indexes["cursor"] as? Document)?["firstBatch"] as? Document
                 return ["indexes": (batch?.values ?? []).compactMap { ($0 as? Document).map(Self.indexObject(from:)) }]
+            }
+        case "indexes.stats":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                return try await self.reconnecting(id) { session in
+                    try await Self.indexStats(session, database, collection)
+                }
             }
         case "indexes.create":
             run(completion) {
@@ -1674,6 +1683,37 @@ public final class SwiftEngine {
 
     /// Size figures of each collection, from `$collStats` (summed over the shards). A view, or a collection
     /// the user may not read the stats of, is left out rather than failing the others.
+    /// The size of each index (`sizes`, bytes, summed over shards) and its use since the server started
+    /// (`usage`: `ops` and `since`, summed over shards). Either may be missing: a user without the right to run
+    /// `$collStats` or `$indexStats` still sees the indexes.
+    private static func indexStats(_ session: Session, _ database: String, _ collection: String) async throws -> [String: Any] {
+        func batch(_ stage: Document) async -> [Document] {
+            let reply = try? await command(
+                session, database, ["aggregate": collection, "pipeline": [stage] as Document, "cursor": [:] as Document], writable: false
+            )
+            return (((reply?["cursor"] as? Document)?["firstBatch"] as? Document)?.values ?? []).compactMap { $0 as? Document }
+        }
+        var sizes: [String: Double] = [:]
+        for shard in await batch(["$collStats": ["storageStats": [:] as Document] as Document]) {
+            guard let indexSizes = (shard["storageStats"] as? Document)?["indexSizes"] as? Document else { continue }
+            for pair in indexSizes.pairs {
+                if let bytes = number(pair.value) { sizes[pair.key, default: 0] += bytes }
+            }
+        }
+        var usage: [String: [String: Any]] = [:]
+        for entry in await batch(["$indexStats": [:] as Document]) {
+            guard let name = entry["name"] as? String, let accesses = entry["accesses"] as? Document else { continue }
+            let ops = (usage[name]?["ops"] as? Double ?? 0) + (number(accesses["ops"]) ?? 0)
+            var item: [String: Any] = ["ops": ops]
+            if let since = accesses["since"] as? Date {
+                let earlier = (usage[name]?["since"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
+                item["since"] = ISO8601DateFormatter().string(from: min(since, earlier ?? since))
+            }
+            usage[name] = item
+        }
+        return ["sizes": sizes, "usage": usage]
+    }
+
     private static func collectionStats(_ session: Session, _ database: String, _ names: [String]) async throws -> [String: Any] {
         var result: [String: Any] = [:]
         // A few at a time: through an SSH tunnel each one is a round trip.

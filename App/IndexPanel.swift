@@ -16,6 +16,9 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
     private let hideButton = NSButton(title: String(localized: "Masquer"), target: nil, action: nil)
     private let dropButton = NSButton(title: String(localized: "Supprimer…"), target: nil, action: nil)
     private var indexes: [[String: Any]] = []
+    /// Bytes per index name, and use since the server started (`ops`, `since`), when the server gives them.
+    private var sizes: [String: Double] = [:]
+    private var usage: [String: [String: Any]] = [:]
     private var productionGate: BulkProductionGate?
     private var busy = false
     private var token = 0
@@ -26,7 +29,7 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         self.database = database
         self.collection = collection
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 760, height: 380),
+            contentRect: NSRect(x: 0, y: 0, width: 980, height: 380),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
@@ -36,7 +39,10 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         window.isReleasedWhenClosed = false
         super.init(window: window)
 
-        for (id, title, width) in [("name", String(localized: "Nom"), 180.0), ("keys", String(localized: "Clés"), 260.0), ("options", String(localized: "Options"), 260.0)] {
+        for (id, title, width) in [
+            ("name", String(localized: "Nom"), 180.0), ("keys", String(localized: "Clés"), 240.0), ("options", String(localized: "Options"), 180.0),
+            ("size", String(localized: "Taille"), 90.0), ("usage", String(localized: "Utilisation"), 220.0),
+        ] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
             column.title = title
             column.width = width
@@ -130,6 +136,7 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
                 case .success(let value):
                     self.indexes = ((value as? [String: Any])?["indexes"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
                     self.table.reloadData()
+                    self.loadStats(token)
                     if let row = self.indexes.firstIndex(where: { $0["name"] as? String == selected }) {
                         self.table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
                     }
@@ -142,6 +149,29 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
                 self.updateButtons()
             }
         }
+    }
+
+    private func loadStats(_ token: Int) {
+        rpc.request(method: "indexes.stats", params: target) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.token == token, let value = (try? result.get()) as? [String: Any] else { return }
+                self.sizes = value["sizes"] as? [String: Double] ?? [:]
+                self.usage = value["usage"] as? [String: [String: Any]] ?? [:]
+                self.table.reloadData()
+            }
+        }
+    }
+
+    /// « 1 234 accès depuis le 25/11/2026 », or « jamais utilisé depuis … » for an index the planner never chose.
+    private func usageText(_ name: String) -> (text: String, unused: Bool) {
+        guard let entry = usage[name] else { return ("", false) }
+        let ops = Int(entry["ops"] as? Double ?? 0)
+        var since = ""
+        if let raw = entry["since"] as? String, let date = ISO8601DateFormatter().date(from: raw) {
+            since = String(localized: " depuis le \(date.formatted(date: .numeric, time: .omitted))")
+        }
+        if ops == 0 { return (String(localized: "jamais utilisé") + since, true) }
+        return (countText(ops, one: String(localized: "accès"), many: String(localized: "accès")) + since, false)
     }
 
     /// Runs a write on the indexes, then lists them again.
@@ -189,6 +219,17 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         case "keys":
             field.stringValue = Self.keysText(index)
             field.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        case "size":
+            let name = index["name"] as? String ?? ""
+            field.stringValue = sizes[name].map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? ""
+            field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+            field.alignment = .right
+        case "usage":
+            let shown = usageText(index["name"] as? String ?? "")
+            field.stringValue = shown.text
+            field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+            field.textColor = shown.unused ? .systemOrange : (hidden ? .secondaryLabelColor : .labelColor)
+            return field
         default:
             field.stringValue = Self.optionsText(index)
             field.font = .systemFont(ofSize: 12)
@@ -206,10 +247,23 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         return "{ " + pairs.joined(separator: ", ") + " }"
     }
 
+    /// The keys as a reader says them: `createdAt ↓ · status ↑`, `title (text)`.
+    static func keysSummary(_ index: [String: Any]) -> String {
+        let pairs = (index["keys"] as? [[Any]]) ?? []
+        return pairs.map { pair in
+            let field = pair.first as? String ?? ""
+            switch intValue(pair.last as? NSNumber) {
+            case 1: return field + " ↑"
+            case -1: return field + " ↓"
+            default: return "\(field) (\(cellText(pair.last)))"
+            }
+        }.joined(separator: " · ")
+    }
+
     static func optionsText(_ index: [String: Any]) -> String {
         var options: [String] = []
-        if index[String(localized: "unique")] as? Bool == true { options.append("unique") }
-        if index[String(localized: "sparse")] as? Bool == true { options.append("sparse") }
+        if index["unique"] as? Bool == true { options.append("unique") }
+        if index["sparse"] as? Bool == true { options.append("sparse") }
         if let seconds = intValue(index["expireAfterSeconds"]) { options.append(String(localized: "TTL \(seconds) s")) }
         if index["partialFilterExpression"] != nil { options.append(String(localized: "partiel")) }
         if index["hidden"] as? Bool == true { options.append(String(localized: "masqué")) }
