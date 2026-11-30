@@ -21,6 +21,7 @@ private struct Column {
     var isIndex = false
     var parent: [String]?    // chemin déplié qui a produit cette colonne
     var residual = false     // valeurs non sous-documents d'une colonne dépliée
+    var isDocumentID = false // _id du document racine, en tête d'un champ ouvert en colonnes
 }
 
 private struct Crumb {
@@ -50,6 +51,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     private var columns: [Column] = []
     private var trail: [Crumb] = []
     private var trailRow = 0
+    /// The field opened in columns for every document (double-click on `{ n champs }` or `[ n éléments ]`,
+    /// as in Studio 3T): each row stays a document, the columns are that field's keys or array indices.
+    private var drill: [String] = []
+    /// The expanded columns of each level above the current drill, restored when going back up.
+    private var drillExpanded: [Set<[String]>] = []
     private var expanded: [Set<[String]>] = [[]]
     private var edits: [String: String] = [:]
     private var keepNavigation = false
@@ -192,6 +198,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     /// Where the column layout (order, hidden columns) is kept: connection, database and collection of a find.
     /// Nil for anything else (aggregation, empty tab): the columns then follow the default order.
     private(set) var layoutKey: String?
+    private var previousLayout: String?
 
     func show(documents: [[String: Any]], fields: [String] = [], layout: String? = nil) {
         layoutKey = layout
@@ -200,11 +207,19 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
                 ? nil : cellText(self.documents[trailRow]["_id"], truncate: false))
             : nil
         keepNavigation = false
+        // Another page, a new filter or a reload of the same collection keep the field opened in columns.
+        let keepDrill = saved != nil || (layout != nil && layout == previousLayout)
+        previousLayout = layout
+        if !keepDrill {
+            drill = []
+            drillExpanded = []
+        }
+        let drillLevel = expanded.first ?? []
         self.documents = documents
         self.fields = fields
         trail = []
         trailRow = 0
-        expanded = [[]]
+        expanded = [keepDrill ? drillLevel : []]
         if let saved {
             expanded = [saved.expanded[0]]
             if let id = saved.id,
@@ -429,6 +444,10 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         let line = lines[row]
         let column = columns[index]
         guard let cellValue = value(line, column) else { return }
+        if trail.isEmpty, !column.isDocumentID, isContainer(cellValue) {
+            openInColumns(line.base + column.path)
+            return
+        }
         guard let target = editTarget(line, column), let id = documents[line.root]["_id"] else {
             if !isRootID(line, column) { onEditError?(String(localized: "ce champ n'est pas modifiable ici")) }
             return
@@ -519,10 +538,10 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             addDocumentItems(
                 to: menu,
                 cell: column.flatMap { value(lines[row], $0) },
-                path: column.flatMap { trail.isEmpty && !$0.isIndex ? $0.path.joined(separator: ".") : nil }
+                path: column.flatMap { trail.isEmpty && !$0.isIndex && !$0.isDocumentID ? (lines[row].base + $0.path).joined(separator: ".") : nil }
             )
         }
-        if menu === headerMenu, trail.isEmpty, layoutKey != nil {
+        if menu === headerMenu, trail.isEmpty, drill.isEmpty, layoutKey != nil {
             addLayoutItems(to: menu, view: view)
         }
         guard let index = modelColumn(view) else { return }
@@ -541,7 +560,13 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             item.representedObject = parent
             menu.addItem(item)
         }
-        if lines.indices.contains(row), let cellValue = value(lines[row], column), isContainer(cellValue) {
+        if trail.isEmpty, !column.isDocumentID, lines.indices.contains(row), let cellValue = value(lines[row], column), isContainer(cellValue) {
+            let item = NSMenuItem(title: String(localized: "Ouvrir « \(column.id) » en colonnes"), action: #selector(openInColumnsClicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = lines[row].base + column.path
+            menu.addItem(item)
+        }
+        if drill.isEmpty, lines.indices.contains(row), let cellValue = value(lines[row], column), isContainer(cellValue) {
             let item = NSMenuItem(title: String(localized: "Step Into"), action: #selector(stepClicked(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = [row, index]
@@ -661,8 +686,31 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         rebuild()
     }
 
+    @objc private func openInColumnsClicked(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? [String] else { return }
+        openInColumns(path)
+    }
+
+    /// Opens `path` in columns for every document. The current level's expanded columns are kept for the way back.
+    private func openInColumns(_ path: [String]) {
+        guard trail.isEmpty, path.count > drill.count else { return }
+        for _ in drill.count..<path.count { drillExpanded.append(expanded[0]) }
+        drillExpanded = Array(drillExpanded.prefix(path.count))
+        drill = path
+        expanded[0] = []
+        rebuild()
+    }
+
     @objc private func crumbClicked(_ sender: NSButton) {
         let depth = sender.tag
+        if !drill.isEmpty {
+            guard depth < drill.count else { return }
+            expanded[0] = drillExpanded.indices.contains(depth) ? drillExpanded[depth] : []
+            drill = Array(drill.prefix(depth))
+            drillExpanded = Array(drillExpanded.prefix(depth))
+            rebuild()
+            return
+        }
         guard depth < trail.count else { return }
         trail = Array(trail.prefix(depth))
         expanded = Array(expanded.prefix(depth + 1))
@@ -674,11 +722,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             crumbBar.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
-        let visible = !trail.isEmpty && !showsTree
+        let visible = (!trail.isEmpty || !drill.isEmpty) && !showsTree
         crumbBar.isHidden = !visible
         crumbHeight.constant = visible ? 26 : 0
         guard visible else { return }
-        let labels = [rootTitle] + trail.map(\.label)
+        let labels = [rootTitle] + (drill.isEmpty ? trail.map(\.label) : drill)
         for (depth, label) in labels.enumerated() {
             if depth > 0 {
                 let separator = NSTextField(labelWithString: "›")
@@ -768,14 +816,14 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     /// The order and hidden columns chosen for this collection, at the top level only.
     private func savedLayout() -> Layout? {
-        guard trail.isEmpty, let layoutKey,
+        guard trail.isEmpty, drill.isEmpty, let layoutKey,
               let stored = (UserDefaults.standard.dictionary(forKey: Self.layoutsKey) as? [String: [String: [String]]])?[layoutKey]
         else { return nil }
         return Layout(order: stored["order"] ?? [], hidden: stored["hidden"] ?? [])
     }
 
     private func saveLayout(_ layout: Layout?) {
-        guard trail.isEmpty, let layoutKey else { return }
+        guard trail.isEmpty, drill.isEmpty, let layoutKey else { return }
         var all = UserDefaults.standard.dictionary(forKey: Self.layoutsKey) as? [String: [String: [String]]] ?? [:]
         all[layoutKey] = layout.map { ["order": $0.order, "hidden": $0.hidden] }
         UserDefaults.standard.set(all, forKey: Self.layoutsKey)
@@ -823,7 +871,20 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     private func makeLines() -> [Line] {
         guard !trail.isEmpty else {
-            return documents.enumerated().map { Line(root: $0.offset, base: [], fields: $0.element, index: nil, wrapped: false) }
+            guard !drill.isEmpty else {
+                return documents.enumerated().map { Line(root: $0.offset, base: [], fields: $0.element, index: nil, wrapped: false) }
+            }
+            // One row per document: the opened field's keys, or its array's elements under "0", "1"…
+            return documents.enumerated().map { position, document in
+                let target = resolve(document, drill)
+                var fields: [String: Any] = [:]
+                if isSubdocument(target), let object = target as? [String: Any] {
+                    fields = object
+                } else if let array = target as? [Any] {
+                    for (index, element) in array.enumerated() { fields[String(index)] = element }
+                }
+                return Line(root: position, base: drill, fields: fields, index: nil, wrapped: false)
+            }
         }
         let base = trail.map(\.component)
         guard documents.indices.contains(trailRow), let target = resolve(documents[trailRow], base) else { return [] }
@@ -848,7 +909,14 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         if lines.contains(where: { $0.index != nil }) {
             result.append(Column(path: ["#"], id: "#", isIndex: true))
         }
-        let keys = lines.contains(where: { $0.wrapped }) ? ["valeur"] : columnKeys(in: lines.map(\.fields), order: trail.isEmpty ? fields : [])
+        if !drill.isEmpty {
+            result.append(Column(path: [], id: "_id", isDocumentID: true))
+        }
+        var keys = lines.contains(where: { $0.wrapped }) ? ["valeur"] : columnKeys(in: lines.map(\.fields), order: trail.isEmpty && drill.isEmpty ? fields : [])
+        // An array opened in columns: its indices in numeric order, 0, 1, 2… 10.
+        if !drill.isEmpty, keys.allSatisfy({ Int($0) != nil }) {
+            keys.sort { Int($0)! < Int($1)! }
+        }
         for key in keys { appendColumns(path: [key], parent: nil, into: &result) }
         return result
     }
@@ -877,7 +945,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     private func canExpand(_ column: Column) -> Bool {
-        guard !column.isIndex, !column.residual, !lines.contains(where: { $0.wrapped }) else { return false }
+        guard !column.isIndex, !column.isDocumentID, !column.residual, !lines.contains(where: { $0.wrapped }) else { return false }
         return lines.contains { line in
             guard let found = lookup(line, column.path).value as? [String: Any] else { return false }
             return isSubdocument(found) && !found.isEmpty
@@ -902,17 +970,18 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     private func value(_ line: Line, _ column: Column) -> Any? {
         if column.isIndex { return line.index.map { NSNumber(value: $0) } }
+        if column.isDocumentID { return documents.indices.contains(line.root) ? documents[line.root]["_id"] : nil }
         let found = lookup(line, column.path).value
         return column.residual && isSubdocument(found) ? nil : found
     }
 
     private func isRootID(_ line: Line, _ column: Column) -> Bool {
-        (line.base + (line.wrapped ? [] : column.path)).first == "_id"
+        column.isDocumentID || (line.base + (line.wrapped ? [] : column.path)).first == "_id"
     }
 
     // Chemin Mongo d'une cellule (`a.b`, `tags.3.name`), nil si elle ne peut pas s'écrire.
     private func mongoPath(_ line: Line, _ column: Column) -> String? {
-        guard !column.isIndex, !line.wrapped || column.path.count == 1 else { return nil }
+        guard !column.isIndex, !column.isDocumentID, !line.wrapped || column.path.count == 1 else { return nil }
         let parts = line.base + (line.wrapped ? [] : column.path)
         guard let first = parts.first, first != "_id",
               !parts.contains(where: { $0.isEmpty || $0.contains(".") || $0.hasPrefix("$") }) else { return nil }
