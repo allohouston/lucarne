@@ -40,6 +40,12 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
     private let labelsBox = NSStackView()
     private let preview = QueryPreviewView()
     private let sortBar = SortProjectionBar()
+    /// « ≈ 1 234 documents », a second after the filter last changed.
+    private let countLabel = NSTextField(labelWithString: "")
+    /// A read-only or production favorite counts only on demand.
+    private let countButton = NSButton(title: String(localized: "Compter"), target: nil, action: nil)
+    private var countWork: DispatchWorkItem?
+    private var countToken = 0
     /// The rule under the mouse, lit in the preview.
     fileprivate private(set) var hovered: [Int]?
 
@@ -108,6 +114,17 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         footer.distribution = .fill
         footer.addArrangedSubview(sortBar)
         footer.addArrangedSubview(flexibleSpace())
+        countLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        countLabel.textColor = .secondaryLabelColor
+        countButton.bezelStyle = .accessoryBarAction
+        countButton.controlSize = .small
+        countButton.font = .systemFont(ofSize: 11)
+        countButton.target = self
+        countButton.action = #selector(countClicked(_:))
+        countButton.toolTip = String(localized: "Compter les documents du filtre (favori protégé : jamais automatiquement)")
+        countButton.isHidden = true
+        footer.addArrangedSubview(countLabel)
+        footer.addArrangedSubview(countButton)
         sortBar.fieldList = { [weak self] in self?.currentFields() ?? [] }
         sortBar.onChange = { [weak self] in self?.refreshPreview() }
         footer.spacing = 4
@@ -241,6 +258,7 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
     }
 
     private func setCollapsed(_ collapsed: Bool) {
+        defer { if !collapsed { scheduleCount() } }
         collapsedHeight.isActive = collapsed
         content.isHidden = collapsed
         layer?.borderWidth = collapsed ? 0 : 1
@@ -284,6 +302,7 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         }
         if let selected, item(at: selected) == nil { self.selected = nil }
         rebuild()
+        scheduleCount()
         // The projection, sort and limit of a tab or a saved query are written just after its filter.
         DispatchQueue.main.async { [weak self] in
             self?.refreshPreview()
@@ -306,6 +325,7 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         if text != lastText {
             lastText = text
             onChange?(text)
+            scheduleCount()
         }
         if !rebuildLines { refreshPreview() }
     }
@@ -381,6 +401,12 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
 
     /// The collection's fields, as the builder last read them.
     var knownFields: [FieldInfo] { fieldCache }
+
+    /// The fields now, the page on screen included: for a field list about to open.
+    fileprivate func freshFields() -> [FieldInfo] {
+        fieldCache = currentFields()
+        return fieldCache
+    }
 
     private func updateSelection() {
         for case let line as BuilderLine in linesStack.arrangedSubviews {
@@ -511,6 +537,63 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         select(nil)
+    }
+
+    // MARK: Live count
+
+    /// Counts the filter's documents a second after its last change, the server giving up after 2 s. Never on
+    /// its own for a read-only or production favorite: a button counts there.
+    private func scheduleCount() {
+        countWork?.cancel()
+        countToken += 1
+        countLabel.textColor = .tertiaryLabelColor
+        countButton.isHidden = true
+        guard !isCollapsed else { return }
+        // The collection is read when the count starts: a new one is chosen just after its filter is set.
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let context = self.context?(), (try? QueryFields.filterObject(self.lastText)) != nil else {
+                self?.countLabel.stringValue = ""
+                return
+            }
+            if context.isProtected {
+                self.countLabel.stringValue = ""
+                self.countButton.isHidden = false
+            } else {
+                self.count()
+            }
+        }
+        countWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
+
+    @objc private func countClicked(_ sender: Any?) {
+        countButton.isHidden = true
+        count()
+    }
+
+    private func count() {
+        guard let context = context?(), let filter = try? QueryFields.filterObject(lastText) else { return }
+        let token = countToken
+        countLabel.stringValue = String(localized: "comptage…")
+        let params: [String: Any] = [
+            "connection": context.connection, "database": context.database, "collection": context.collection,
+            "filter": filter.any, "maxTimeMS": 2000,
+        ]
+        context.engine.request(method: "documents.count", params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, token == self.countToken else { return }
+                self.countLabel.textColor = .secondaryLabelColor
+                switch result {
+                case .success(let value):
+                    let count = intValue((value as? [String: Any])?["count"]) ?? 0
+                    self.countLabel.stringValue = "≈ " + countText(count, one: String(localized: "document"), many: String(localized: "documents"))
+                    self.countLabel.toolTip = nil
+                case .failure(let error):
+                    self.countLabel.stringValue = String(localized: "≈ ? documents")
+                    self.countLabel.toolTip = error.localizedDescription
+                }
+            }
+        }
     }
 
     // MARK: From the results
@@ -1138,6 +1221,10 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
 
     func controlTextDidChange(_ obj: Notification) {
         pathChanged(fieldBox.stringValue)
+    }
+
+    func comboBoxWillPopUp(_ notification: Notification) {
+        if let fresh = builder?.freshFields(), fresh != fields { setFields(fresh) }
     }
 
     func comboBoxSelectionDidChange(_ notification: Notification) {

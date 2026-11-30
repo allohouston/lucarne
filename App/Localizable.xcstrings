@@ -449,6 +449,22 @@
         }
       }
     },
+    "Compter les documents du filtre (favori protégé : jamais automatiquement)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Count the documents of the filter (protected favorite: never on its own)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compter les documents du filtre (favori protégé : jamais automatiquement)"
+          }
+        }
+      }
+    },
     "Connexion de PRODUCTION." : {
       "localizations" : {
         "en" : {
@@ -9309,6 +9325,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vue table"
+          }
+        }
+      }
+    },
+    "≈ ? documents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "≈ ? documents"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "≈ ? documents"
           }
         }
       }
