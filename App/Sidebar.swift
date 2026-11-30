@@ -45,13 +45,14 @@ final class SideNode: NSObject {
 }
 
 /// What the context menu of the sidebar asks the window to do.
-enum SideAction {
+enum SideAction: Equatable {
     case refreshDatabases, editConnection, reconnect, disconnect
     case createCollection, dropDatabase
     case open, openInTab, showIndexes, renameCollection, dropCollection
     case exportCollection, exportDatabase, analyzeSchema
     case collectionStats, openWithPageSize, openAggregation, duplicateCollection, emptyCollection
     case refreshCollection, refreshAll, disconnectOthers, disconnectAll
+    case importCollection, importDatabase
     case setColor(String?)
 }
 
@@ -542,6 +543,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             menu.addItem(refresh)
             add(String(localized: "Nouvelle collection…"), .createCollection, enabled: writable)
             add(String(localized: "Exporter la base…"), .exportDatabase)
+            add(String(localized: "Importer…"), .importDatabase, enabled: writable)
             copy(String(localized: "Copier le nom"), node.name)
             menu.addItem(.separator())
             add(String(localized: "Supprimer la base…"), .dropDatabase, enabled: writable)
@@ -557,6 +559,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             add(String(localized: "Index…"), .showIndexes)
             add(String(localized: "Analyser le schéma…"), .analyzeSchema)
             add(String(localized: "Exporter…"), .exportCollection)
+            add(String(localized: "Importer…"), .importCollection, enabled: writable)
             add(String(localized: "Rafraîchir"), .refreshCollection)
             menu.addItem(.separator())
             copy(String(localized: "Copier le nom"), node.name)

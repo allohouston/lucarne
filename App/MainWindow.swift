@@ -2075,6 +2075,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.sidebar.reloadDatabase(connection: id, database: database)
                 }
             }
+        case .importCollection, .importDatabase:
+            guard let favorite = sessions.first(where: { $0.id == id }) else { return }
+            let collection: String? = action == .importCollection ? node.name : nil
+            startImport(ImportTarget(favorite: favorite, database: collection == nil ? node.name : database, collection: collection))
         case .collectionStats:
             showCollectionStats(connection: id, database: database, collection: node.name)
         case .openWithPageSize:
@@ -2156,6 +2160,33 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.sidebar.reloadDatabase(connection: id, database: database)
                 }
             }
+        }
+    }
+
+    private var importer: ImportController?
+
+    private func startImport(_ target: ImportTarget) {
+        guard let rpc, let window else { return }
+        guard importer == nil else {
+            showStatus(String(localized: "un import est déjà en cours"), ok: false)
+            return
+        }
+        guard !target.favorite.readOnly else {
+            showStatus(String(localized: "connexion en lecture seule"), ok: false)
+            return
+        }
+        let importer = ImportController(rpc: rpc, target: target, parent: window)
+        importer.onImported = { [weak self] connection, database, collection in
+            guard let self else { return }
+            self.sidebar.reloadDatabase(connection: connection, database: database)
+            if self.activeId == connection, self.selection?.database == database, self.selection?.collection == collection {
+                self.runFind(database: database, collection: collection, record: false)
+            }
+        }
+        self.importer = importer
+        importer.start { [weak self] message, ok in
+            self?.importer = nil
+            if let message { self?.showStatus(message, ok: ok) }
         }
     }
 

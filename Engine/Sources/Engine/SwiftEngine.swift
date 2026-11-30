@@ -47,7 +47,7 @@ public final class SwiftEngine {
             "collections.list", "collections.stats", "collections.create", "collections.rename", "collections.drop",
             "databases.drop", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
             "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.stats", "export.metadata", "schema.analyze", "indexes.create", "indexes.modify", "indexes.drop", "indexes.hide", "explain.find",
-            "documents.canonical", "documents.paste", "journal.operations",
+            "documents.canonical", "documents.paste", "documents.import", "journal.operations",
             "journal.documents", "journal.restore", "queries.cancel":
             return true
         default:
@@ -537,48 +537,33 @@ public final class SwiftEngine {
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
                 let documents = try Self.pastedDocuments(try Self.required(params, "text"))
-                let filter: Document = ["_id": ["$in": Self.idArray(documents)] as Document]
-                func existing(_ session: Session) async throws -> [Primitive] {
-                    try await session.cluster[database][collection].find(filter).project(["_id": 1]).drain().compactMap { $0["_id"] }
-                }
-                switch params["mode"] as? String {
-                case "check":
-                    let found = try await self.reconnecting(id) { try await existing($0) }
-                    return ["count": documents.count, "existing": found.count]
-                case "skip":
-                    let (session, taken) = try await self.beforeWrite(id) { try await existing($0) }
-                    let takenKeys = Set(taken.map { EJSON.text(fromValue: $0, canonical: true) })
-                    let fresh = documents.filter { !takenKeys.contains(EJSON.text(fromValue: $0["_id"] ?? Null(), canonical: true)) }
-                    var inserted = 0
-                    for start in stride(from: 0, to: fresh.count, by: 500) {
-                        let batch = Array(fresh[start ..< min(start + 500, fresh.count)])
-                        let reply = try await Self.once { try await session.cluster[database][collection].insertMany(batch) }
-                        inserted += reply.insertCount
-                        if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
-                            let writeError = Self.writeError(reply.writeErrors)
-                            throw SwiftEngineError.failure(
-                                String(localized: "collage interrompu après \(inserted) documents insérés : \(writeError)", bundle: .module)
-                            )
+                return try await self.writeDocuments(documents, id: id, database: database, collection: collection, params: params)
+            }
+        case "documents.import":
+            // One batch of an import: EJSON text (an array) or raw BSON documents (`bson`, base64), written as a paste.
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.collectionName(params, "collection")
+                let documents: [Document]
+                if let encoded = params["bson"] as? [Any] {
+                    documents = try encoded.map { value in
+                        guard let text = value as? String, let data = Data(base64Encoded: text) else {
+                            throw SwiftEngineError.failure(String(localized: "BSON illisible", bundle: .module))
                         }
+                        var document = Document(data: data)
+                        guard document.validate().isValid else { throw SwiftEngineError.failure(String(localized: "BSON illisible", bundle: .module)) }
+                        if document["_id"] == nil {
+                            var withId: Document = ["_id": ObjectId()]
+                            for pair in document.pairs { withId[pair.key] = pair.value }
+                            document = withId
+                        }
+                        return document
                     }
-                    return ["inserted": inserted, "skipped": documents.count - fresh.count]
-                case "replace":
-                    // The documents about to be replaced go to the journal first, as for any other write.
-                    let (session, (entry, _)) = try await self.beforeWrite(id) { session in
-                        try await self.journalMany("paste", session, id, database, collection, filter, params)
-                    }
-                    let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
-                        try await Self.upsertImages(documents, session, database, collection)
-                    }
-                    if let failure = reply.failure {
-                        throw SwiftEngineError.failure(
-                            String(localized: "collage interrompu : certains des \(documents.count) documents ont peut-être été écrits : \(failure)", bundle: .module)
-                        )
-                    }
-                    return ["inserted": reply.upserted, "replaced": reply.restored - reply.upserted]
-                default:
-                    throw SwiftEngineError.failure(String(localized: "mode manquant : check, skip ou replace", bundle: .module))
+                } else {
+                    documents = try Self.pastedDocuments(try Self.required(params, "text"))
                 }
+                return try await self.writeDocuments(documents, id: id, database: database, collection: collection, params: params)
             }
         case "journal.operations":
             run(completion) {
@@ -860,6 +845,55 @@ public final class SwiftEngine {
                 }
             }
             return ["copied": read, "inserted": inserted, "replaced": replaced, "skipped": skipped, "indexes": created]
+        }
+    }
+
+    /// Writes pasted or imported documents (each with an `_id`). `mode`: `check` counts the `_id` already there,
+    /// `skip` inserts only the new ones, `replace` overwrites the others, journaled first.
+    private func writeDocuments(
+        _ documents: [Document], id: String, database: String, collection: String, params: [String: Any]
+    ) async throws -> [String: Any] {
+        let filter: Document = ["_id": ["$in": Self.idArray(documents)] as Document]
+        func existing(_ session: Session) async throws -> [Primitive] {
+            try await session.cluster[database][collection].find(filter).project(["_id": 1]).drain().compactMap { $0["_id"] }
+        }
+        switch params["mode"] as? String {
+        case "check":
+            let found = try await self.reconnecting(id) { try await existing($0) }
+            return ["count": documents.count, "existing": found.count]
+        case "skip":
+            let (session, taken) = try await self.beforeWrite(id) { try await existing($0) }
+            let takenKeys = Set(taken.map { EJSON.text(fromValue: $0, canonical: true) })
+            let fresh = documents.filter { !takenKeys.contains(EJSON.text(fromValue: $0["_id"] ?? Null(), canonical: true)) }
+            var inserted = 0
+            for start in stride(from: 0, to: fresh.count, by: 500) {
+                let batch = Array(fresh[start ..< min(start + 500, fresh.count)])
+                let reply = try await Self.once { try await session.cluster[database][collection].insertMany(batch) }
+                inserted += reply.insertCount
+                if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
+                    let writeError = Self.writeError(reply.writeErrors)
+                    throw SwiftEngineError.failure(
+                        String(localized: "collage interrompu après \(inserted) documents insérés : \(writeError)", bundle: .module)
+                    )
+                }
+            }
+            return ["inserted": inserted, "skipped": documents.count - fresh.count]
+        case "replace":
+            // The documents about to be replaced go to the journal first, as for any other write.
+            let (session, (entry, _)) = try await self.beforeWrite(id) { session in
+                try await self.journalMany("paste", session, id, database, collection, filter, params)
+            }
+            let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
+                try await Self.upsertImages(documents, session, database, collection)
+            }
+            if let failure = reply.failure {
+                throw SwiftEngineError.failure(
+                    String(localized: "collage interrompu : certains des \(documents.count) documents ont peut-être été écrits : \(failure)", bundle: .module)
+                )
+            }
+            return ["inserted": reply.upserted, "replaced": reply.restored - reply.upserted]
+        default:
+            throw SwiftEngineError.failure(String(localized: "mode manquant : check, skip ou replace", bundle: .module))
         }
     }
 

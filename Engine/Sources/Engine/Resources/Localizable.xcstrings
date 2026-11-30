@@ -1824,6 +1824,22 @@
           }
         }
       }
+    },
+    "BSON illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable BSON"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BSON illisible"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
