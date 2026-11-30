@@ -18,6 +18,7 @@
 		AA0000000000000000000024 /* Workbench.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000023 /* Workbench.swift */; };
 		AA0000000000000000000046 /* TabStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000045 /* TabStrip.swift */; };
 		AA0000000000000000000048 /* PasteSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000047 /* PasteSheet.swift */; };
+		AA000000000000000000004A /* SchemaPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000049 /* SchemaPanel.swift */; };
 		AA0000000000000000000029 /* KnownHosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000028 /* KnownHosts.swift */; };
 		AA000000000000000000002B /* SSHFolderAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000002A /* SSHFolderAccess.swift */; };
 		AA000000000000000000002D /* WriteHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000002C /* WriteHistory.swift */; };
@@ -49,6 +50,7 @@
 		AA0000000000000000000023 /* Workbench.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workbench.swift; sourceTree = "<group>"; };
 		AA0000000000000000000045 /* TabStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabStrip.swift; sourceTree = "<group>"; };
 		AA0000000000000000000047 /* PasteSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteSheet.swift; sourceTree = "<group>"; };
+		AA0000000000000000000049 /* SchemaPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchemaPanel.swift; sourceTree = "<group>"; };
 		AA0000000000000000000008 /* Lucarne.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Lucarne.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA000000000000000000002E /* IndexPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexPanel.swift; sourceTree = "<group>"; };
 		AA0000000000000000000030 /* ExplainPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExplainPanel.swift; sourceTree = "<group>"; };
@@ -88,6 +90,7 @@
 				AA0000000000000000000023 /* Workbench.swift */,
 				AA0000000000000000000045 /* TabStrip.swift */,
 				AA0000000000000000000047 /* PasteSheet.swift */,
+				AA0000000000000000000049 /* SchemaPanel.swift */,
 				AA0000000000000000000028 /* KnownHosts.swift */,
 				AA000000000000000000002A /* SSHFolderAccess.swift */,
 				AA000000000000000000002C /* WriteHistory.swift */,
@@ -199,6 +202,7 @@
 				AA0000000000000000000024 /* Workbench.swift in Sources */,
 				AA0000000000000000000046 /* TabStrip.swift in Sources */,
 				AA0000000000000000000048 /* PasteSheet.swift in Sources */,
+				AA000000000000000000004A /* SchemaPanel.swift in Sources */,
 				AA0000000000000000000029 /* KnownHosts.swift in Sources */,
 				AA000000000000000000002B /* SSHFolderAccess.swift in Sources */,
 				AA000000000000000000002D /* WriteHistory.swift in Sources */,

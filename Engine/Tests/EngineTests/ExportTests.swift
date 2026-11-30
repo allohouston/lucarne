@@ -254,3 +254,24 @@ final class ExportFormatTests: XCTestCase {
         XCTAssertEqual(String(data: output, encoding: .utf8), text)
     }
 }
+
+final class SchemaTests: XCTestCase {
+    func testPresenceTypesAndExamplesPerField() {
+        let documents: [Document] = [
+            ["_id": 1, "name": "Ann", "address": ["city": "Lyon"] as Document, "items": [["sku": "a"] as Document, ["sku": "b"] as Document] as Document],
+            ["_id": 2, "name": Null(), "items": [] as Document],
+            ["_id": 3, "name": "Bob", "rare": true],
+        ]
+        let fields = SchemaAnalysis.analyze(documents)
+        XCTAssertEqual(fields.map(\.path), ["_id", "name", "address", "address.city", "items", "items.sku", "rare"])
+        let name = fields[1]
+        XCTAssertEqual(name.count, 3)
+        XCTAssertEqual(name.types, ["string": 2, "null": 1])
+        XCTAssertEqual(name.examples, ["Ann", "Bob"])
+        let sku = fields[5]
+        XCTAssertEqual(sku.count, 1)
+        XCTAssertEqual(sku.examples, ["a", "b"])
+        XCTAssertEqual(fields[4].types, ["array": 2])
+        XCTAssertEqual(fields[6].count, 1)
+    }
+}

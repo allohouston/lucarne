@@ -49,7 +49,7 @@ enum SideAction {
     case refreshDatabases, editConnection, reconnect, disconnect
     case createCollection, dropDatabase
     case open, openInTab, showIndexes, renameCollection, dropCollection
-    case exportCollection, exportDatabase
+    case exportCollection, exportDatabase, analyzeSchema
 }
 
 final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
@@ -533,6 +533,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             add(String(localized: "Ouvrir"), .open)
             add(String(localized: "Ouvrir dans un nouvel onglet"), .openInTab)
             add(String(localized: "Index…"), .showIndexes)
+            add(String(localized: "Analyser le schéma…"), .analyzeSchema)
             add(String(localized: "Exporter…"), .exportCollection)
             menu.addItem(.separator())
             copy(String(localized: "Copier le nom"), node.name)

@@ -34,6 +34,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var pasteSheet: PasteSheet?
     private var writeHistory: WriteHistoryController?
     private var indexPanel: IndexPanelController?
+    private var schemaPanel: SchemaPanelController?
     private var explainPanel: ExplainPanelController?
     private var aggregationEditor: AggregationEditorController?
     private var exporter: ExportController?
@@ -1605,6 +1606,22 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
+    @objc func analyzeSchema(_ sender: Any?) {
+        guard let rpc, let id = activeId, let favorite = sessions.first(where: { $0.id == id }) else { return }
+        guard let selection else {
+            showStatus(String(localized: "aucune collection"), ok: false)
+            return
+        }
+        showSchemaPanel(rpc: rpc, favorite: favorite, database: selection.database, collection: selection.collection)
+    }
+
+    private func showSchemaPanel(rpc: AppEngine, favorite: Favorite, database: String, collection: String) {
+        schemaPanel?.close()
+        let panel = SchemaPanelController(rpc: rpc, favorite: favorite, database: database, collection: collection)
+        schemaPanel = panel
+        panel.showWindow(nil)
+    }
+
     @objc func showIndexes(_ sender: Any?) {
         guard let rpc, let id = activeId, let favorite = sessions.first(where: { $0.id == id }) else { return }
         guard let selection else {
@@ -1933,6 +1950,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             browseCollection(database: database, collection: node.name)
         case .openInTab:
             openCollectionTab(connection: id, database: database, collection: node.name)
+        case .analyzeSchema:
+            guard let rpc, let favorite = sessions.first(where: { $0.id == id }) else { return }
+            showSchemaPanel(rpc: rpc, favorite: favorite, database: database, collection: node.name)
         case .exportCollection:
             exportFromSidebar(connection: id, database: database, collection: node.name)
         case .exportDatabase:

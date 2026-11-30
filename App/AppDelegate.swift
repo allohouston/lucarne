@@ -156,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let analysisMenu = NSMenu(title: String(localized: "Analyse"))
         analysisMenu.addItem(withTitle: String(localized: "Explain"), action: #selector(MainWindowController.explainFind(_:)), keyEquivalent: "")
         analysisMenu.addItem(withTitle: String(localized: "Index"), action: #selector(MainWindowController.showIndexes(_:)), keyEquivalent: "")
+        analysisMenu.addItem(withTitle: String(localized: "Analyser le schéma…"), action: #selector(MainWindowController.analyzeSchema(_:)), keyEquivalent: "")
         analysisItem.submenu = analysisMenu
 
         let tabItem = NSMenuItem(title: String(localized: "Onglet"), action: nil, keyEquivalent: "")

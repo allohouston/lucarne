@@ -46,7 +46,7 @@ public final class SwiftEngine {
             "databases.list",
             "collections.list", "collections.stats", "collections.create", "collections.rename", "collections.drop",
             "databases.drop", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
-            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.stats", "export.metadata", "indexes.create", "indexes.drop", "indexes.hide", "explain.find",
+            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.stats", "export.metadata", "schema.analyze", "indexes.create", "indexes.drop", "indexes.hide", "explain.find",
             "documents.canonical", "documents.paste", "journal.operations",
             "journal.documents", "journal.restore", "queries.cancel":
             return true
@@ -335,6 +335,32 @@ public final class SwiftEngine {
                 }
                 let batch = (indexes["cursor"] as? Document)?["firstBatch"] as? Document
                 return ["indexes": (batch?.values ?? []).compactMap { ($0 as? Document).map(Self.indexObject(from:)) }]
+            }
+        case "schema.analyze":
+            // A random sample ($sample) of `size` documents, or all of them in a smaller collection.
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let size = max(1, min(Int(Self.number(params["size"]) ?? 1000), 10_000))
+                return try await self.reconnecting(id) { session in
+                    let target = session.cluster[database][collection]
+                    // A count without a filter reads the collection's metadata: instant, even on millions.
+                    let counted = try await Self.command(session, database, ["count": collection], writable: false)
+                    let total = Int(Self.number(counted["n"]) ?? 0)
+                    let documents: [Document]
+                    if total <= size {
+                        documents = try await target.find().limit(size).drain()
+                    } else {
+                        documents = try await AggregateBuilderPipeline(
+                            stages: [DocumentAggregateStage(stage: ["$sample": ["size": size] as Document])], collection: target
+                        ).drain()
+                    }
+                    let fields = SchemaAnalysis.analyze(documents).map { field -> [String: Any] in
+                        ["path": field.path, "count": field.count, "types": field.types, "examples": field.examples]
+                    }
+                    return ["sampled": documents.count, "total": total, "fields": fields]
+                }
             }
         case "export.metadata":
             // The `.metadata.json` of a mongodump folder: the collection's options and indexes, for mongorestore.
