@@ -2639,21 +2639,24 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     @objc private func historyChosen(_ sender: Any?) {
         guard !suppressChrome else { return }
-        let index = historyPopup.indexOfSelectedItem - 1
-        guard historyMenuQueries.indices.contains(index) else { return }
+        guard let index = historyPopup.selectedItem?.representedObject as? Int, historyMenuQueries.indices.contains(index) else { return }
         let query = historyMenuQueries[index]
+        historyPopup.selectItem(at: 0)
         setFilter(query.filter)
         projectionField.stringValue = query.projection
         sortField.stringValue = query.sort
         limitField.stringValue = query.limit
         pipelineField.stringValue = query.pipeline
         updatePipelineRow()
-        guard !query.database.isEmpty, !query.collection.isEmpty else { return }
+        // A query of the same collection elsewhere runs here, on the collection open now.
+        let database = selection?.database ?? query.database
+        let collection = selection?.collection ?? query.collection
+        guard !database.isEmpty, !collection.isEmpty else { return }
         resetPage()
         if query.kind == "aggregate" {
-            runAggregate(database: query.database, collection: query.collection, record: false)
+            runAggregate(database: database, collection: collection, record: true)
         } else {
-            runFind(database: query.database, collection: query.collection, record: false)
+            runFind(database: database, collection: collection, record: true)
         }
     }
 
@@ -2670,14 +2673,35 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             )
             let named = scoped.filter { !($0.name?.isEmpty ?? true) }
             let recent = scoped.filter { $0.name?.isEmpty ?? true }
-            for query in named {
+            let elsewhere = queryLog.sameName(connection: connection, database: selection.database, collection: selection.collection)
+            func add(_ query: SavedQuery, title: String, place: String? = nil) {
                 historyMenuQueries.append(query)
-                historyPopup.addItem(withTitle: query.name ?? "")
+                let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                if let place {
+                    let text = NSMutableAttributedString(string: title, attributes: [.font: NSFont.menuFont(ofSize: 0)])
+                    text.append(NSAttributedString(string: "   " + place, attributes: [
+                        .font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
+                    ]))
+                    item.attributedTitle = text
+                }
+                item.representedObject = historyMenuQueries.count - 1
+                historyPopup.menu?.addItem(item)
             }
-            for query in recent {
-                historyMenuQueries.append(query)
-                let detail = query.kind == "aggregate" ? query.pipeline : query.filter
-                historyPopup.addItem(withTitle: String(detail.prefix(80)))
+            func detail(_ query: SavedQuery) -> String {
+                String((query.kind == "aggregate" ? query.pipeline : query.filter).prefix(80))
+            }
+            if !named.isEmpty { historyPopup.menu?.addItem(.sectionHeader(title: String(localized: "Enregistrées"))) }
+            for query in named { add(query, title: query.name ?? "") }
+            if !recent.isEmpty { historyPopup.menu?.addItem(.sectionHeader(title: String(localized: "Récentes sur cette collection"))) }
+            for query in recent { add(query, title: detail(query)) }
+            if !elsewhere.isEmpty {
+                historyPopup.menu?.addItem(.sectionHeader(title: String(localized: "« \(selection.collection) » dans d’autres bases")))
+            }
+            for query in elsewhere.prefix(30) {
+                let connectionName = sessions.first { $0.id == query.connection }?.name
+                    ?? store.favorites.first { $0.id == query.connection }?.name
+                let place = [connectionName, query.database].compactMap { $0 }.joined(separator: " › ")
+                add(query, title: query.name.flatMap { $0.isEmpty ? nil : $0 } ?? detail(query), place: place)
             }
         }
         suppressChrome = false

@@ -120,8 +120,21 @@ final class QueryLog {
         }
     }
 
+    /// The queries run on a collection of the same name in another database or connection: one per query text,
+    /// the most recent first. They are offered on this collection too.
+    func sameName(connection: String, database: String, collection: String) -> [SavedQuery] {
+        var seen = Set<String>()
+        return items.filter { query in
+            guard query.collection == collection,
+                  !((query.connection.isEmpty || query.connection == connection) && query.database == database) else { return false }
+            let key = [query.kind, query.filter, query.projection, query.sort, query.pipeline, query.name ?? ""].joined(separator: "\u{1f}")
+            return seen.insert(key).inserted
+        }
+    }
+
     private func persist() {
-        if items.count > 100 { items = Array(items.prefix(100)) }
+        // Kept on this Mac, across sessions: enough for every collection one works on.
+        if items.count > 500 { items = Array(items.prefix(500)) }
         guard let data = try? JSONEncoder().encode(items) else { return }
         try? data.write(to: url, options: .atomic)
     }
