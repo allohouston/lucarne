@@ -50,7 +50,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var databasesByConnection: [String: [String]] = [:]
     private var suppressChrome = false
     private let filterField = queryField(String(localized: "Filtre"))
-    private let queryBuilder = QueryBuilderView()
+    private let queryBuilder = FilterBuilderView()
     private let firstPageButton = symbolButton("arrow.left.to.line", tip: String(localized: "Première page"))
     private let previousPageButton = symbolButton("arrow.left", tip: String(localized: "Page précédente"))
     private let nextPageButton = symbolButton("arrow.right", tip: String(localized: "Page suivante"))
@@ -192,6 +192,17 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             self.queryBuilder.load(text: self.filterField.stringValue)
             self.forgetCount()
         }
+        queryBuilder.attach(queryFields)
+        queryBuilder.context = { [weak self] in
+            guard let self, let rpc = self.rpc, let id = self.activeId, let selection = self.selection else { return nil }
+            let favorite = self.sessions.first { $0.id == id }
+            return BuilderContext(
+                engine: rpc, connection: id, database: selection.database, collection: selection.collection,
+                isProtected: favorite?.readOnly != false || favorite?.production == true, documents: self.results.snapshot()
+            )
+        }
+        queryBuilder.onExecute = { [weak self] in self?.executeQuery(nil) }
+        queryBuilder.onStatus = { [weak self] text, ok in self?.showStatus(text, ok: ok) }
         copyQueryControl.onCopy = { [weak self] format in
             guard let self else { return }
             let result = self.queryFields.copy(format, collection: self.selection?.collection)
@@ -288,7 +299,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         historyPopup.toolTip = String(localized: "Requêtes récentes et enregistrées")
         historyPopup.setContentHuggingPriority(.required, for: .horizontal)
         // A form like Studio 3T's: one labelled line per part of the query.
-        let queryRow = row([formLabel(String(localized: "Requête")), filterField, executeButton, copyQueryControl, saveQueryButton, historyPopup])
+        let queryRow = row([formLabel(String(localized: "Requête")), filterField, queryBuilder.toggleButton, executeButton, copyQueryControl, saveQueryButton, historyPopup])
         let optionRow = row([
             formLabel(String(localized: "Projection")), projectionField,
             formLabel(String(localized: "Tri"), width: 28), sortField,
@@ -2434,6 +2445,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     func controlTextDidEndEditing(_ obj: Notification) {
         guard let field = obj.object as? NSTextField, field === filterField else { return }
         queryBuilder.load(text: field.stringValue)
+    }
+
+    @objc func toggleQueryBuilder(_ sender: Any?) {
+        queryBuilder.toggle(sender)
     }
 
     private func setFilter(_ text: String) {

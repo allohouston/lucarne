@@ -53,9 +53,15 @@ final class QueryFields {
 
     /// The filter field read as the app runs it: shell syntax or JSON, a bare 24-hex id meaning `{ _id: ObjectId(…) }`.
     func filterObject() throws -> MongoObject {
-        let text = filter.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        try Self.filterObject(filter.stringValue)
+    }
+
+    static func filterObject(_ text: String) throws -> MongoObject {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let isBareHex = text.count == 24 && text.allSatisfy(\.isHexDigit)
-        return try Self.read(isBareHex ? "ObjectId(\"\(text)\")" : text, label: String(localized: "filtre")).filter
+        let query = try read(isBareHex ? "ObjectId(\"\(text)\")" : text, label: String(localized: "filtre"))
+        guard !query.hasOptions else { throw QueryFieldError(message: String(localized: "filtre invalide : un objet { … } attendu")) }
+        return query.filter
     }
 
     /// The whole query of the form; projection and sort only when written, the limit only when a number.

@@ -1,0 +1,971 @@
+import AppKit
+import Engine
+
+/// The visual query builder, under the query form (⌘B): groups of rules, one line per rule, kept in step with
+/// the filter field. A filter it cannot show stays text: the panel says so and edits nothing.
+final class FilterBuilderView: NSView {
+    /// The filter the rules write, for the filter field.
+    var onChange: ((String) -> Void)?
+    var onExecute: (() -> Void)?
+    var onStatus: ((String, Bool) -> Void)?
+    var context: (() -> BuilderContext?)?
+    /// Opens and closes the panel; it sits in the query form.
+    let toggleButton = symbolButton("line.3.horizontal.decrease.circle", tip: String(localized: "Constructeur de requête (⌘B)"))
+
+    private(set) var fields: QueryFields?
+    private(set) var group = FilterGroup()
+    /// The selected rule or group, by its path of item indices.
+    private(set) var selected: [Int]?
+    private var mode = Mode.rules
+    private let catalog = FieldCatalog()
+    /// The fields of the collection on screen, as of the last rebuild.
+    private var fieldCache: [FieldInfo] = []
+    /// The filter text the rules stand for: loaded from the field, or written to it.
+    private var lastText = "{}"
+    private var pendingLoad: DispatchWorkItem?
+    /// The collection the fields were read for.
+    private var contextKey: String?
+
+    private let content = NSStackView()
+    private let banner = NSTextField(wrappingLabelWithString: "")
+    private let linesStack = FlippedStack()
+    private let linesScroll = NSScrollView()
+    private var linesHeight: NSLayoutConstraint!
+    private var collapsedHeight: NSLayoutConstraint!
+    private let labelsControl = NSSegmentedControl(
+        labels: [String(localized: "Lisibles"), String(localized: "Mongo")], trackingMode: .selectOne, target: nil, action: nil
+    )
+    private let footer = NSStackView()
+
+    enum Mode: Equatable {
+        case rules
+        /// Read, but not shown by rules: `$expr`, `$where`…
+        case advanced
+        /// Not read: a syntax error, while typing say.
+        case unreadable(String)
+    }
+
+    static let lineHeight: CGFloat = 26
+    private static let collapsedKey = "Lucarne.builderCollapsed"
+    private static let mongoLabelsKey = "Lucarne.builderMongoLabels"
+
+    static var mongoLabels: Bool {
+        get { UserDefaults.standard.bool(forKey: mongoLabelsKey) }
+        set { UserDefaults.standard.set(newValue, forKey: mongoLabelsKey) }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.separatorColor.cgColor
+        layer?.cornerRadius = 6
+        registerForDraggedTypes([fieldDragType, ruleDragType])
+
+        content.orientation = .vertical
+        content.alignment = .leading
+        content.spacing = 4
+        content.edgeInsets = NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(content)
+
+        banner.font = .systemFont(ofSize: 12, weight: .medium)
+        banner.textColor = .secondaryLabelColor
+        banner.isHidden = true
+
+        linesStack.orientation = .vertical
+        linesStack.alignment = .leading
+        linesStack.spacing = 0
+        linesStack.translatesAutoresizingMaskIntoConstraints = false
+        linesScroll.documentView = linesStack
+        linesScroll.drawsBackground = false
+        linesScroll.hasVerticalScroller = true
+        linesScroll.autohidesScrollers = true
+        linesScroll.translatesAutoresizingMaskIntoConstraints = false
+        linesHeight = linesScroll.heightAnchor.constraint(equalToConstant: Self.lineHeight)
+
+        labelsControl.controlSize = .mini
+        labelsControl.font = .systemFont(ofSize: 10)
+        labelsControl.selectedSegment = Self.mongoLabels ? 1 : 0
+        labelsControl.target = self
+        labelsControl.action = #selector(labelsChanged(_:))
+        labelsControl.toolTip = String(localized: "Libellés des règles : lisibles (≥) ou Mongo ($gte)")
+        let labelsTitle = NSTextField(labelWithString: String(localized: "Libellés"))
+        labelsTitle.font = .systemFont(ofSize: 10)
+        labelsTitle.textColor = .tertiaryLabelColor
+        footer.orientation = .horizontal
+        footer.distribution = .fill
+        for view in [flexibleSpace(), labelsTitle, labelsControl] { footer.addArrangedSubview(view) }
+        footer.spacing = 4
+        footer.translatesAutoresizingMaskIntoConstraints = false
+
+        content.addArrangedSubview(banner)
+        content.addArrangedSubview(linesScroll)
+        content.addArrangedSubview(footer)
+
+        collapsedHeight = heightAnchor.constraint(equalToConstant: 0)
+        // Broken while the panel is collapsed to no height.
+        let bottom = content.bottomAnchor.constraint(equalTo: bottomAnchor)
+        bottom.priority = .init(999)
+        clipsToBounds = true
+        NSLayoutConstraint.activate([
+            bottom,
+            content.topAnchor.constraint(equalTo: topAnchor),
+            content.leadingAnchor.constraint(equalTo: leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor),
+            linesHeight,
+            linesScroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 4),
+            linesScroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -4),
+            linesStack.leadingAnchor.constraint(equalTo: linesScroll.contentView.leadingAnchor),
+            linesStack.trailingAnchor.constraint(equalTo: linesScroll.contentView.trailingAnchor),
+            linesStack.topAnchor.constraint(equalTo: linesScroll.contentView.topAnchor),
+            banner.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 8),
+            banner.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -8),
+            footer.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 4),
+            footer.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -4),
+        ])
+
+        toggleButton.target = self
+        toggleButton.action = #selector(toggle(_:))
+        setCollapsed(UserDefaults.standard.bool(forKey: Self.collapsedKey))
+        rebuild()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    /// The query form's fields: the builder reads the filter field as it is typed, and the projection and sort.
+    func attach(_ fields: QueryFields) {
+        self.fields = fields
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(filterTyped(_:)), name: NSControl.textDidChangeNotification, object: fields.filter
+        )
+    }
+
+    // MARK: Open and closed
+
+    var isCollapsed: Bool { collapsedHeight.isActive }
+
+    @objc func toggle(_ sender: Any?) {
+        setCollapsed(!isCollapsed)
+        UserDefaults.standard.set(isCollapsed, forKey: Self.collapsedKey)
+    }
+
+    func open() {
+        guard isCollapsed else { return }
+        toggle(nil)
+    }
+
+    private func setCollapsed(_ collapsed: Bool) {
+        collapsedHeight.isActive = collapsed
+        content.isHidden = collapsed
+        layer?.borderWidth = collapsed ? 0 : 1
+        toggleButton.state = collapsed ? .off : .on
+        toggleButton.contentTintColor = collapsed ? nil : .controlAccentColor
+    }
+
+    // MARK: Text to rules
+
+    /// The filter field changed: read it after a pause in the typing.
+    @objc private func filterTyped(_ notification: Notification) {
+        pendingLoad?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let text = self.fields?.filter.stringValue else { return }
+            self.load(text: text)
+        }
+        pendingLoad = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+    }
+
+    /// Shows the filter `text` as rules, or says why it cannot. Never writes the filter field.
+    func load(text: String) {
+        pendingLoad?.cancel()
+        // Another collection: same filter maybe, but other fields to offer.
+        let key = context?()?.key
+        if text == lastText, mode == .rules, key == contextKey { return }
+        contextKey = key
+        lastText = text
+        do {
+            let filter = try QueryFields.filterObject(text)
+            if let decoded = FilterModel.decode(filter) {
+                group = decoded
+                mode = .rules
+            } else {
+                mode = .advanced
+            }
+        } catch let error as QueryFieldError {
+            mode = .unreadable(error.message)
+        } catch {
+            mode = .unreadable(error.localizedDescription)
+        }
+        if let selected, item(at: selected) == nil { self.selected = nil }
+        rebuild()
+    }
+
+    // MARK: Rules to text
+
+    /// A change made in the builder: the filter field gets the rules' filter.
+    private func modelChanged(rebuildLines: Bool = true) {
+        if rebuildLines { rebuild() }
+        let text = MongoQueryText.format(FilterModel.encode(group), style: .shellCompact)
+        if text != lastText {
+            lastText = text
+            onChange?(text)
+        }
+    }
+
+    // MARK: Lines
+
+    private func rebuild() {
+        linesStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        switch mode {
+        case .rules:
+            banner.isHidden = true
+        case .advanced:
+            banner.stringValue = String(localized: "Filtre avancé : modifiable en texte uniquement")
+            banner.isHidden = false
+        case .unreadable(let message):
+            banner.stringValue = String(localized: "Filtre illisible, modifiable en texte uniquement : \(message)")
+            banner.isHidden = false
+        }
+        linesScroll.isHidden = mode != .rules
+        fieldCache = currentFields()
+        if mode == .rules {
+            addLines(for: group, path: [], depth: 0, fields: fieldCache)
+        }
+        let count = CGFloat(linesStack.arrangedSubviews.count)
+        linesHeight.constant = min(max(1, count), 10) * Self.lineHeight
+        updateSelection()
+    }
+
+    private func addLines(for group: FilterGroup, path: [Int], depth: Int, fields: [FieldInfo]) {
+        let header = GroupHeaderLine(group: group, path: path, depth: depth, builder: self)
+        linesStack.addArrangedSubview(header)
+        header.widthAnchor.constraint(equalTo: linesStack.widthAnchor).isActive = true
+        if group.items.isEmpty, depth == 0 {
+            let hint = HintLine(depth: depth + 1, builder: self)
+            linesStack.addArrangedSubview(hint)
+            hint.widthAnchor.constraint(equalTo: linesStack.widthAnchor).isActive = true
+        }
+        for (index, item) in group.items.enumerated() {
+            switch item {
+            case .rule(let rule):
+                let line = RuleLine(rule: rule, path: path + [index], depth: depth + 1, fields: fields, builder: self)
+                linesStack.addArrangedSubview(line)
+                line.widthAnchor.constraint(equalTo: linesStack.widthAnchor).isActive = true
+            case .group(let child):
+                addLines(for: child, path: path + [index], depth: depth + 1, fields: fields)
+            }
+        }
+    }
+
+    private func currentFields() -> [FieldInfo] {
+        guard let context = context?() else { return [] }
+        return catalog.fields(context) { [weak self] in self?.fieldsArrived() }
+    }
+
+    private func fieldsArrived() {
+        fieldCache = currentFields()
+        for case let line as RuleLine in linesStack.arrangedSubviews {
+            line.setFields(fieldCache)
+        }
+    }
+
+    /// The collection's fields, as the builder last read them.
+    var knownFields: [FieldInfo] { fieldCache }
+
+    private func updateSelection() {
+        for case let line as BuilderLine in linesStack.arrangedSubviews {
+            line.isSelected = line.path == selected
+        }
+    }
+
+    fileprivate func select(_ path: [Int]?) {
+        guard selected != path else { return }
+        selected = path
+        updateSelection()
+    }
+
+    // MARK: Edits
+
+    fileprivate func ruleChanged(_ rule: FilterRule, at path: [Int]) {
+        update(at: path) { $0 = .rule(rule) }
+        selected = path
+        modelChanged(rebuildLines: false)
+        updateSelection()
+    }
+
+    fileprivate func setKind(_ kind: FilterGroup.Kind, at path: [Int]) {
+        updateGroup(at: path) { $0.kind = kind }
+        modelChanged()
+    }
+
+    /// A new rule at the end of the group at `path`; a field given, its operator and value too.
+    fileprivate func addRule(in path: [Int], _ rule: FilterRule = FilterRule(path: "", op: .eq)) {
+        guard mode == .rules else { return }
+        var count = 0
+        updateGroup(at: path) {
+            $0.items.append(.rule(rule))
+            count = $0.items.count
+        }
+        selected = path + [count - 1]
+        modelChanged()
+        focusField(of: path + [count - 1])
+    }
+
+    fileprivate func addGroup(in path: [Int]) {
+        guard mode == .rules, path.count < 2 else { return }
+        var count = 0
+        updateGroup(at: path) {
+            $0.items.append(.group(FilterGroup(kind: .or, items: [.rule(FilterRule(path: "", op: .eq))])))
+            count = $0.items.count
+        }
+        selected = path + [count - 1, 0]
+        modelChanged()
+        focusField(of: path + [count - 1, 0])
+    }
+
+    fileprivate func remove(at path: [Int]) {
+        guard !path.isEmpty else { return }
+        removeItem(at: path)
+        selected = nil
+        modelChanged()
+    }
+
+    fileprivate func duplicate(at path: [Int]) {
+        guard let item = item(at: path) else { return }
+        insertItem(item, at: path.dropLast() + [path.last! + 1])
+        selected = path.dropLast() + [path.last! + 1]
+        modelChanged()
+    }
+
+    /// Moves the item at `source` to `target` (a position among its new siblings); a group never goes into itself.
+    fileprivate func move(from source: [Int], to target: [Int]) {
+        guard source != target, !target.starts(with: source), let item = item(at: source) else { return }
+        if case .group = item, target.count > 2 { return }
+        var destination = target
+        // Taking the item out shifts the later siblings on its way.
+        if source.count <= destination.count, Array(destination.prefix(source.count - 1)) == Array(source.dropLast()),
+           destination[source.count - 1] > source.last! {
+            destination[source.count - 1] -= 1
+        }
+        removeItem(at: source)
+        insertItem(item, at: destination)
+        selected = destination
+        modelChanged()
+    }
+
+    fileprivate func moveBy(_ offset: Int, at path: [Int]) {
+        guard let last = path.last, let parent = groupAt(Array(path.dropLast())) else { return }
+        let next = last + offset
+        guard parent.items.indices.contains(next) else { return }
+        move(from: path, to: path.dropLast() + [offset > 0 ? next + 1 : next])
+    }
+
+    private func focusField(of path: [Int]) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            for case let line as RuleLine in self.linesStack.arrangedSubviews where line.path == path {
+                self.window?.makeFirstResponder(line.fieldBox)
+            }
+        }
+    }
+
+    @objc private func labelsChanged(_ sender: NSSegmentedControl) {
+        Self.mongoLabels = sender.selectedSegment == 1
+        rebuild()
+    }
+
+    fileprivate var canEdit: Bool { mode == .rules }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 36 || event.keyCode == 76 {
+            onExecute?()
+            return
+        }
+        if event.keyCode == 51 || event.keyCode == 117, let selected {
+            remove(at: selected)
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        select(nil)
+    }
+
+    // MARK: Drops: a cell of the results, or a line moved
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        canEdit && sender.draggingPasteboard.availableType(from: [fieldDragType]) != nil ? .copy : []
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard canEdit, let drag = fieldDrag(from: sender.draggingPasteboard) else { return false }
+        addRule(in: [], FilterRule(path: drag.key, op: .eq, values: [MongoValue(any: drag.value)]))
+        return true
+    }
+
+    fileprivate func drop(_ sender: NSDraggingInfo, on path: [Int], isGroup: Bool) -> Bool {
+        guard canEdit else { return false }
+        let pasteboard = sender.draggingPasteboard
+        if let source = pasteboard.string(forType: ruleDragType).map(Self.path(from:)) {
+            move(from: source, to: isGroup ? path + [groupAt(path)?.items.count ?? 0] : path)
+            return true
+        }
+        guard let drag = fieldDrag(from: pasteboard) else { return false }
+        let value = MongoValue(any: drag.value)
+        if !isGroup, case .rule(var rule)? = item(at: path) {
+            // On a rule: its value replaced, its operator kept.
+            if rule.path.isEmpty { rule.path = drag.key }
+            rule.values = rule.op.arity == 0 ? rule.values : (rule.op.arity == nil ? [value] : Array(repeating: value, count: rule.op.arity ?? 1))
+            update(at: path) { $0 = .rule(rule) }
+            selected = path
+            modelChanged()
+        } else {
+            addRule(in: isGroup ? path : Array(path.dropLast()), FilterRule(path: drag.key, op: .eq, values: [value]))
+        }
+        return true
+    }
+
+    static func path(from text: String) -> [Int] {
+        text.split(separator: ",").compactMap { Int($0) }
+    }
+
+    // MARK: The model by path
+
+    func item(at path: [Int]) -> FilterItem? {
+        guard let last = path.last, let parent = groupAt(Array(path.dropLast())), parent.items.indices.contains(last) else { return nil }
+        return parent.items[last]
+    }
+
+    func groupAt(_ path: [Int]) -> FilterGroup? {
+        var current = group
+        for index in path {
+            guard current.items.indices.contains(index), case .group(let child) = current.items[index] else { return nil }
+            current = child
+        }
+        return current
+    }
+
+    private func updateGroup(at path: [Int], _ change: (inout FilterGroup) -> Void) {
+        func visit(_ group: inout FilterGroup, _ rest: ArraySlice<Int>) {
+            guard let index = rest.first else { return change(&group) }
+            guard group.items.indices.contains(index), case .group(var child) = group.items[index] else { return }
+            visit(&child, rest.dropFirst())
+            group.items[index] = .group(child)
+        }
+        visit(&group, path[...])
+    }
+
+    private func update(at path: [Int], _ change: (inout FilterItem) -> Void) {
+        guard let last = path.last else { return }
+        updateGroup(at: Array(path.dropLast())) { parent in
+            guard parent.items.indices.contains(last) else { return }
+            change(&parent.items[last])
+        }
+    }
+
+    private func removeItem(at path: [Int]) {
+        guard let last = path.last else { return }
+        updateGroup(at: Array(path.dropLast())) { parent in
+            if parent.items.indices.contains(last) { parent.items.remove(at: last) }
+        }
+    }
+
+    private func insertItem(_ item: FilterItem, at path: [Int]) {
+        guard let last = path.last else { return }
+        updateGroup(at: Array(path.dropLast())) { parent in
+            parent.items.insert(item, at: min(last, parent.items.count))
+        }
+    }
+}
+
+let ruleDragType = NSPasteboard.PasteboardType("app.lucarne.filter-item")
+
+/// The readable and Mongo labels of the operators, and which ones a field's type offers first.
+enum OperatorLabels {
+    static func readable(_ op: FilterOperator) -> String {
+        switch op {
+        case .eq: return "="
+        case .ne: return "≠"
+        case .gt: return ">"
+        case .gte: return "≥"
+        case .lt: return "<"
+        case .lte: return "≤"
+        case .between: return String(localized: "entre")
+        case .contains: return String(localized: "contient")
+        case .startsWith: return String(localized: "commence par")
+        case .endsWith: return String(localized: "finit par")
+        case .oneOf: return String(localized: "est parmi")
+        case .noneOf: return String(localized: "n’est parmi aucun")
+        case .exists: return String(localized: "existe")
+        case .notExists: return String(localized: "n’existe pas")
+        case .isNull: return String(localized: "est null")
+        case .all: return String(localized: "contient tous")
+        case .isEmpty: return String(localized: "est vide")
+        case .type: return String(localized: "est de type")
+        }
+    }
+
+    static func title(_ op: FilterOperator) -> String {
+        FilterBuilderView.mongoLabels ? op.mongoLabel : readable(op)
+    }
+
+    /// Six to eight operators first; the rest under « Plus ».
+    static func primary(for kind: ValueKind) -> [FilterOperator] {
+        switch kind {
+        case .text: return [.eq, .ne, .contains, .startsWith, .endsWith, .oneOf, .exists]
+        case .number: return [.eq, .ne, .gt, .gte, .lt, .lte, .between, .oneOf]
+        case .date: return [.eq, .gt, .gte, .lt, .lte, .between, .exists]
+        case .objectId: return [.eq, .ne, .oneOf, .noneOf, .exists]
+        case .bool: return [.eq, .ne, .exists, .isNull]
+        case .array: return [.all, .oneOf, .isEmpty, .eq, .exists]
+        case .other: return [.eq, .ne, .gt, .gte, .lt, .lte, .oneOf, .exists]
+        }
+    }
+}
+
+// MARK: - Lines
+
+/// A line of the builder: a group's header or a rule, indented by its depth.
+class BuilderLine: NSStackView {
+    let path: [Int]
+    weak var builder: FilterBuilderView?
+    var isSelected = false {
+        didSet { layer?.backgroundColor = isSelected ? NSColor.selectedContentBackgroundColor.withAlphaComponent(0.18).cgColor : nil }
+    }
+
+    init(path: [Int], depth: Int, builder: FilterBuilderView) {
+        self.path = path
+        self.builder = builder
+        super.init(frame: .zero)
+        orientation = .horizontal
+        alignment = .centerY
+        distribution = .fill
+        spacing = 4
+        edgeInsets = NSEdgeInsets(top: 0, left: 4 + CGFloat(depth) * 20, bottom: 0, right: 4)
+        wantsLayer = true
+        layer?.cornerRadius = 4
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: FilterBuilderView.lineHeight).isActive = true
+        registerForDraggedTypes([fieldDragType, ruleDragType])
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    var isGroupLine: Bool { false }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(builder)
+        builder?.select(path)
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard builder?.canEdit == true else { return [] }
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.controlAccentColor.cgColor
+        return sender.draggingPasteboard.availableType(from: [ruleDragType]) != nil ? .move : .copy
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        layer?.borderWidth = 0
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        layer?.borderWidth = 0
+        return builder?.drop(sender, on: path, isGroup: isGroupLine) ?? false
+    }
+
+    func smallButton(_ title: String, symbol: String? = nil, tip: String, action: Selector) -> NSButton {
+        let button = symbol.map { NSButton(title: title, image: NSImage(systemSymbolName: $0, accessibilityDescription: tip) ?? NSImage(), target: self, action: action) }
+            ?? NSButton(title: title, target: self, action: action)
+        button.bezelStyle = .accessoryBarAction
+        button.controlSize = .small
+        button.font = .systemFont(ofSize: 11)
+        button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        button.toolTip = tip
+        button.setAccessibilityLabel(tip)
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        return button
+    }
+}
+
+/// `[Tous ▾] les critères suivants  + Règle  + Groupe`.
+private final class GroupHeaderLine: BuilderLine {
+    init(group: FilterGroup, path: [Int], depth: Int, builder: FilterBuilderView) {
+        super.init(path: path, depth: depth, builder: builder)
+        let kind = NSPopUpButton()
+        kind.controlSize = .small
+        kind.font = .systemFont(ofSize: 12, weight: .medium)
+        kind.addItems(withTitles: [String(localized: "Tous"), String(localized: "Au moins un"), String(localized: "Aucun")])
+        kind.selectItem(at: FilterGroup.Kind.allCases.firstIndex(of: group.kind) ?? 0)
+        kind.target = self
+        kind.action = #selector(kindChosen(_:))
+        kind.toolTip = String(localized: "Tous : $and · Au moins un : $or · Aucun : $nor")
+        let label = NSTextField(labelWithString: String(localized: "les critères suivants"))
+        label.font = .systemFont(ofSize: 12)
+        label.textColor = .secondaryLabelColor
+        let addRule = smallButton(String(localized: "Règle"), symbol: "plus", tip: String(localized: "Ajouter une règle"), action: #selector(addRuleClicked(_:)))
+        let addGroup = smallButton(String(localized: "Groupe"), symbol: "plus", tip: String(localized: "Ajouter un groupe"), action: #selector(addGroupClicked(_:)))
+        addGroup.isEnabled = path.count < 2
+        var views: [NSView] = [kind, label, addRule, addGroup, flexibleSpace()]
+        if !path.isEmpty {
+            views.append(smallButton("", symbol: "xmark", tip: String(localized: "Supprimer le groupe"), action: #selector(removeClicked(_:))))
+        }
+        views.forEach(addArrangedSubview)
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isGroupLine: Bool { true }
+
+    @objc private func kindChosen(_ sender: NSPopUpButton) {
+        builder?.setKind(FilterGroup.Kind.allCases[max(0, sender.indexOfSelectedItem)], at: path)
+    }
+
+    @objc private func addRuleClicked(_ sender: Any?) {
+        builder?.addRule(in: path)
+    }
+
+    @objc private func addGroupClicked(_ sender: Any?) {
+        builder?.addGroup(in: path)
+    }
+
+    @objc private func removeClicked(_ sender: Any?) {
+        builder?.remove(at: path)
+    }
+}
+
+/// What to do in an empty builder.
+private final class HintLine: BuilderLine {
+    init(depth: Int, builder: FilterBuilderView) {
+        super.init(path: [-1], depth: depth, builder: builder)
+        let label = NSTextField(labelWithString: String(localized: "Aucune règle : tous les documents. Ajouter une règle, ou glisser une cellule des résultats ici."))
+        label.font = .systemFont(ofSize: 11)
+        label.textColor = .tertiaryLabelColor
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        addArrangedSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isGroupLine: Bool { true }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        layer?.borderWidth = 0
+        return builder?.drop(sender, on: [], isGroup: true) ?? false
+    }
+}
+
+/// `☑ createdAt [date]  ≥  1 juin 2025 19:00  ×`.
+private final class RuleLine: BuilderLine, NSComboBoxDelegate {
+    private var rule: FilterRule
+    let fieldBox = NSComboBox()
+    private let badge = NSTextField(labelWithString: "")
+    private let opButton = NSPopUpButton(frame: .zero, pullsDown: true)
+    private var editor: RuleValueEditor
+    private var fields: [FieldInfo]
+
+    init(rule: FilterRule, path: [Int], depth: Int, fields: [FieldInfo], builder: FilterBuilderView) {
+        self.rule = rule
+        self.fields = fields
+        editor = RuleValueEditor(rule: rule, fieldKind: .other, raw: FilterBuilderView.mongoLabels)
+        super.init(path: path, depth: depth, builder: builder)
+
+        let grip = GripView(path: path)
+        let enabled = NSButton(checkboxWithTitle: "", target: self, action: #selector(enabledChanged(_:)))
+        enabled.state = rule.enabled ? .on : .off
+        enabled.toolTip = String(localized: "Activer ou désactiver la règle")
+
+        fieldBox.controlSize = .small
+        fieldBox.font = .systemFont(ofSize: 12)
+        fieldBox.completes = true
+        fieldBox.numberOfVisibleItems = 14
+        fieldBox.stringValue = rule.path
+        fieldBox.placeholderString = String(localized: "champ")
+        fieldBox.delegate = self
+        fieldBox.translatesAutoresizingMaskIntoConstraints = false
+        fieldBox.widthAnchor.constraint(equalToConstant: 170).isActive = true
+
+        badge.font = .monospacedSystemFont(ofSize: 9, weight: .medium)
+        badge.textColor = .secondaryLabelColor
+        badge.alignment = .center
+        badge.wantsLayer = true
+        badge.layer?.cornerRadius = 3
+        badge.layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.3).cgColor
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        badge.widthAnchor.constraint(equalToConstant: 34).isActive = true
+
+        opButton.controlSize = .small
+        opButton.font = .systemFont(ofSize: 12, weight: .medium)
+        opButton.bezelStyle = .accessoryBarAction
+        opButton.setContentHuggingPriority(.required, for: .horizontal)
+
+        let remove = smallButton("", symbol: "xmark", tip: String(localized: "Supprimer la règle"), action: #selector(removeClicked(_:)))
+        [grip, enabled, fieldBox, badge, opButton, editor, flexibleSpace(), remove].forEach(addArrangedSubview)
+        setFields(fields)
+        installEditor()
+        menu = lineMenu()
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private var kind: ValueKind {
+        fields.first { $0.path == rule.path }?.kind ?? .other
+    }
+
+    func setFields(_ fields: [FieldInfo]) {
+        self.fields = fields
+        fieldBox.removeAllItems()
+        fieldBox.addItems(withObjectValues: fields.map(\.path))
+        updateBadge()
+        fillOperators()
+    }
+
+    private func updateBadge() {
+        let type = fields.first { $0.path == rule.path }?.dominantType
+        badge.stringValue = type.map(Self.shortType) ?? ""
+        badge.isHidden = type == nil
+        badge.toolTip = type
+    }
+
+    private static func shortType(_ type: String) -> String {
+        switch type {
+        case "string": return "str"
+        case "objectId": return "oid"
+        case "double": return "dbl"
+        case "decimal": return "dec"
+        case "array": return "[ ]"
+        case "object": return "{ }"
+        default: return type
+        }
+    }
+
+    private func fillOperators() {
+        let menu = NSMenu()
+        menu.addItem(NSMenuItem(title: OperatorLabels.title(rule.op), action: nil, keyEquivalent: ""))
+        let primary = OperatorLabels.primary(for: kind)
+        for op in primary { menu.addItem(operatorItem(op)) }
+        let more = NSMenu()
+        for op in FilterOperator.allCases where !primary.contains(op) { more.addItem(operatorItem(op)) }
+        let moreItem = NSMenuItem(title: String(localized: "Plus"), action: nil, keyEquivalent: "")
+        moreItem.submenu = more
+        menu.addItem(.separator())
+        menu.addItem(moreItem)
+        opButton.menu = menu
+        opButton.toolTip = "\(OperatorLabels.readable(rule.op))   \(rule.op.mongoLabel)"
+    }
+
+    /// `≥   $gte`: both forms, the Mongo one quiet.
+    private func operatorItem(_ op: FilterOperator) -> NSMenuItem {
+        let item = NSMenuItem(title: OperatorLabels.readable(op), action: #selector(operatorChosen(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = op.rawValue
+        item.state = op == rule.op ? .on : .off
+        let style = NSMutableParagraphStyle()
+        style.tabStops = [NSTextTab(textAlignment: .left, location: 130)]
+        let title = NSMutableAttributedString(string: OperatorLabels.readable(op) + "\t", attributes: [.font: NSFont.menuFont(ofSize: 13), .paragraphStyle: style])
+        title.append(NSAttributedString(string: op.mongoLabel, attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
+        ]))
+        item.attributedTitle = title
+        return item
+    }
+
+    private func installEditor(raw: Bool? = nil) {
+        let next = RuleValueEditor(rule: rule, fieldKind: kind, raw: raw ?? editor.raw)
+        next.onChange = { [weak self] rule in self?.changed(rule) }
+        next.onExecute = { [weak self] in self?.builder?.onExecute?() }
+        next.onFocus = { [weak self] in
+            guard let self else { return }
+            self.builder?.select(self.path)
+        }
+        if let index = arrangedSubviews.firstIndex(of: editor) {
+            removeArrangedSubview(editor)
+            editor.removeFromSuperview()
+            insertArrangedSubview(next, at: index)
+        }
+        editor = next
+        // A rule still without value takes the one its editor shows (today's date, a type). A complete rule, as
+        // read from the filter field, is never changed by being shown.
+        if rule.values.isEmpty, next.rule != rule { changed(next.rule) }
+    }
+
+    private static func isString(_ value: MongoValue) -> Bool {
+        if case .string = value { return true }
+        return false
+    }
+
+    private func changed(_ next: FilterRule) {
+        rule = next
+        builder?.ruleChanged(next, at: path)
+    }
+
+    @objc private func enabledChanged(_ sender: NSButton) {
+        rule.enabled = sender.state == .on
+        changed(rule)
+    }
+
+    @objc private func operatorChosen(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let op = FilterOperator(rawValue: raw), op != rule.op else { return }
+        let old = rule.op
+        rule.op = op
+        // Keep what still makes sense: one value to one, a list to a list.
+        if op.arity == 0 {
+            rule.values = []
+        } else if op.arity == nil, old.arity != nil {
+            rule.values = Array(rule.values.prefix(1))
+        } else if op.arity == 2 {
+            rule.values = rule.values.count >= 1 ? [rule.values[0], rule.values.count > 1 ? rule.values[1] : rule.values[0]] : []
+        } else if op.arity == 1 {
+            rule.values = Array(rule.values.prefix(1))
+        }
+        // Text operators and `$type` take a string: another value would not show in their editor.
+        if op.isText || op == .type, !rule.values.allSatisfy(Self.isString) {
+            rule.values = []
+        }
+        changed(rule)
+        fillOperators()
+        installEditor()
+    }
+
+    func controlTextDidBeginEditing(_ obj: Notification) {
+        builder?.select(path)
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        pathChanged(fieldBox.stringValue)
+    }
+
+    func comboBoxSelectionDidChange(_ notification: Notification) {
+        guard let path = fieldBox.objectValueOfSelectedItem as? String else { return }
+        pathChanged(path)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+            builder?.onExecute?()
+            return true
+        }
+        return false
+    }
+
+    private func pathChanged(_ path: String) {
+        let trimmed = path.trimmingCharacters(in: .whitespaces)
+        guard trimmed != rule.path else { return }
+        let oldKind = kind
+        rule.path = trimmed
+        changed(rule)
+        updateBadge()
+        if kind != oldKind {
+            fillOperators()
+            if rule.values.isEmpty { installEditor() }
+        }
+    }
+
+    @objc private func removeClicked(_ sender: Any?) {
+        builder?.remove(at: path)
+    }
+
+    private func lineMenu() -> NSMenu {
+        let menu = NSMenu()
+        for (title, action) in [
+            (String(localized: "Dupliquer la règle"), #selector(duplicateClicked(_:))),
+            (String(localized: "Monter"), #selector(upClicked(_:))),
+            (String(localized: "Descendre"), #selector(downClicked(_:))),
+            (String(localized: "Supprimer la règle"), #selector(removeClicked(_:))),
+        ] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func duplicateClicked(_ sender: Any?) {
+        builder?.duplicate(at: path)
+    }
+
+    @objc private func upClicked(_ sender: Any?) {
+        builder?.moveBy(-1, at: path)
+    }
+
+    @objc private func downClicked(_ sender: Any?) {
+        builder?.moveBy(1, at: path)
+    }
+}
+
+/// The handle a rule is dragged by, to another place or another group.
+private final class GripView: NSImageView, NSDraggingSource {
+    let path: [Int]
+
+    init(path: [Int]) {
+        self.path = path
+        super.init(frame: .zero)
+        image = NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: String(localized: "Déplacer la règle"))
+        contentTintColor = .tertiaryLabelColor
+        toolTip = String(localized: "Glisser pour déplacer la règle")
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 14).isActive = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseDragged(with event: NSEvent) {
+        let item = NSPasteboardItem()
+        item.setString(path.map(String.init).joined(separator: ","), forType: ruleDragType)
+        let dragging = NSDraggingItem(pasteboardWriter: item)
+        let line = superview ?? self
+        let image = NSImage(size: line.bounds.size, flipped: false) { _ in
+            line.bitmapImageRepForCachingDisplay(in: line.bounds).map { rep in
+                line.cacheDisplay(in: line.bounds, to: rep)
+                rep.draw()
+            }
+            return true
+        }
+        dragging.setDraggingFrame(convert(line.bounds, from: line), contents: image)
+        beginDraggingSession(with: [dragging], event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .withinApplication ? .move : []
+    }
+}
+
+/// Takes the room left in a line, pushing what follows to its end.
+func flexibleSpace() -> NSView {
+    let view = NSView()
+    view.translatesAutoresizingMaskIntoConstraints = false
+    view.setContentHuggingPriority(.init(1), for: .horizontal)
+    view.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    return view
+}
+
+private final class FlippedStack: NSStackView {
+    override var isFlipped: Bool { true }
+}
