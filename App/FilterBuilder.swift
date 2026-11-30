@@ -36,6 +36,11 @@ final class FilterBuilderView: NSView {
         labels: [String(localized: "Lisibles"), String(localized: "Mongo")], trackingMode: .selectOne, target: nil, action: nil
     )
     private let footer = NSStackView()
+    /// « Libellés : Lisibles | Mongo », at the end of the top group's line.
+    private let labelsBox = NSStackView()
+    private let preview = QueryPreviewView()
+    /// The rule under the mouse, lit in the preview.
+    fileprivate private(set) var hovered: [Int]?
 
     enum Mode: Equatable {
         case rules
@@ -94,15 +99,31 @@ final class FilterBuilderView: NSView {
         let labelsTitle = NSTextField(labelWithString: String(localized: "Libellés"))
         labelsTitle.font = .systemFont(ofSize: 10)
         labelsTitle.textColor = .tertiaryLabelColor
+        labelsBox.orientation = .horizontal
+        labelsBox.spacing = 4
+        labelsBox.addArrangedSubview(labelsTitle)
+        labelsBox.addArrangedSubview(labelsControl)
         footer.orientation = .horizontal
         footer.distribution = .fill
-        for view in [flexibleSpace(), labelsTitle, labelsControl] { footer.addArrangedSubview(view) }
+        footer.addArrangedSubview(flexibleSpace())
+        footer.isHidden = true
         footer.spacing = 4
         footer.translatesAutoresizingMaskIntoConstraints = false
 
         content.addArrangedSubview(banner)
         content.addArrangedSubview(linesScroll)
+        content.addArrangedSubview(preview)
         content.addArrangedSubview(footer)
+        preview.onSelectRule = { [weak self] path in
+            guard let self else { return }
+            self.select(path)
+            self.scrollToLine(path)
+        }
+        preview.onCopy = { [weak self] format in self?.copyQuery(format) }
+        preview.onEdit = { [weak self] in
+            guard let self, let field = self.fields?.filter else { return }
+            self.window?.makeFirstResponder(field)
+        }
 
         collapsedHeight = heightAnchor.constraint(equalToConstant: 0)
         // Broken while the panel is collapsed to no height.
@@ -122,6 +143,8 @@ final class FilterBuilderView: NSView {
             linesStack.topAnchor.constraint(equalTo: linesScroll.contentView.topAnchor),
             banner.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 8),
             banner.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -8),
+            preview.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 4),
+            preview.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -4),
             footer.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 4),
             footer.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -4),
         ])
@@ -143,6 +166,53 @@ final class FilterBuilderView: NSView {
         NotificationCenter.default.addObserver(
             self, selector: #selector(filterTyped(_:)), name: NSControl.textDidChangeNotification, object: fields.filter
         )
+        for field in [fields.projection, fields.sort, fields.limit] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(optionsTyped(_:)), name: NSControl.textDidChangeNotification, object: field
+            )
+        }
+    }
+
+    /// Projection, sort or limit typed: the preview shows them at once.
+    @objc private func optionsTyped(_ notification: Notification) {
+        refreshPreview()
+    }
+
+    /// Projection, sort and limit as the preview shows them; the default limit (50) is left out.
+    private func options() -> MongoQuery {
+        guard let fields else { return MongoQuery() }
+        var query = MongoQuery()
+        query.projection = try? QueryFields.optionalObject(fields.projection.stringValue, label: "")
+        query.sort = try? QueryFields.optionalObject(fields.sort.stringValue, label: "")
+        if let limit = Int(fields.limit.stringValue.trimmingCharacters(in: .whitespaces)), limit != 50 { query.limit = limit }
+        return query
+    }
+
+    private func refreshPreview() {
+        switch mode {
+        case .rules: preview.show(group: group, options: options())
+        default: preview.show(text: fields?.filter.stringValue ?? lastText, options: options())
+        }
+        preview.highlight(selected: selected, hovered: hovered)
+    }
+
+    fileprivate func hover(_ path: [Int]?) {
+        guard hovered != path else { return }
+        hovered = path
+        preview.highlight(selected: selected, hovered: hovered)
+    }
+
+    private func scrollToLine(_ path: [Int]) {
+        for case let line as BuilderLine in linesStack.arrangedSubviews where line.path == path {
+            line.scrollToVisible(line.bounds)
+        }
+    }
+
+    /// The whole query on the clipboard, in `format`.
+    func copyQuery(_ format: QueryCopyFormat) {
+        guard let fields else { return }
+        let result = fields.copy(format, collection: context?()?.collection)
+        onStatus?(result.status, result.ok)
     }
 
     // MARK: Open and closed
@@ -203,6 +273,8 @@ final class FilterBuilderView: NSView {
         }
         if let selected, item(at: selected) == nil { self.selected = nil }
         rebuild()
+        // The projection, sort and limit of a tab or a saved query are written just after its filter.
+        DispatchQueue.main.async { [weak self] in self?.refreshPreview() }
     }
 
     // MARK: Rules to text
@@ -215,6 +287,7 @@ final class FilterBuilderView: NSView {
             lastText = text
             onChange?(text)
         }
+        if !rebuildLines { refreshPreview() }
     }
 
     // MARK: Lines
@@ -239,10 +312,11 @@ final class FilterBuilderView: NSView {
         let count = CGFloat(linesStack.arrangedSubviews.count)
         linesHeight.constant = min(max(1, count), 10) * Self.lineHeight
         updateSelection()
+        refreshPreview()
     }
 
     private func addLines(for group: FilterGroup, path: [Int], depth: Int, fields: [FieldInfo]) {
-        let header = GroupHeaderLine(group: group, path: path, depth: depth, builder: self)
+        let header = GroupHeaderLine(group: group, path: path, depth: depth, builder: self, accessory: depth == 0 ? labelsBox : nil)
         linesStack.addArrangedSubview(header)
         header.widthAnchor.constraint(equalTo: linesStack.widthAnchor).isActive = true
         if group.items.isEmpty, depth == 0 {
@@ -281,6 +355,7 @@ final class FilterBuilderView: NSView {
         for case let line as BuilderLine in linesStack.arrangedSubviews {
             line.isSelected = line.path == selected
         }
+        preview.highlight(selected: selected, hovered: hovered)
     }
 
     fileprivate func select(_ path: [Int]?) {
@@ -570,6 +645,20 @@ class BuilderLine: NSStackView {
         builder?.select(path)
     }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        builder?.hover(path)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if builder?.hovered == path { builder?.hover(nil) }
+    }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard builder?.canEdit == true else { return [] }
         layer?.borderWidth = 1
@@ -602,7 +691,7 @@ class BuilderLine: NSStackView {
 
 /// `[Tous ▾] les critères suivants  + Règle  + Groupe`.
 private final class GroupHeaderLine: BuilderLine {
-    init(group: FilterGroup, path: [Int], depth: Int, builder: FilterBuilderView) {
+    init(group: FilterGroup, path: [Int], depth: Int, builder: FilterBuilderView, accessory: NSView?) {
         super.init(path: path, depth: depth, builder: builder)
         let kind = NSPopUpButton()
         kind.controlSize = .small
@@ -619,6 +708,7 @@ private final class GroupHeaderLine: BuilderLine {
         let addGroup = smallButton(String(localized: "Groupe"), symbol: "plus", tip: String(localized: "Ajouter un groupe"), action: #selector(addGroupClicked(_:)))
         addGroup.isEnabled = path.count < 2
         var views: [NSView] = [kind, label, addRule, addGroup, flexibleSpace()]
+        if let accessory { views.append(accessory) }
         if !path.isEmpty {
             views.append(smallButton("", symbol: "xmark", tip: String(localized: "Supprimer le groupe"), action: #selector(removeClicked(_:))))
         }

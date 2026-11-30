@@ -126,7 +126,7 @@ final class QueryFields {
         }
     }
 
-    private static func optionalObject(_ text: String, label: String) throws -> MongoObject? {
+    static func optionalObject(_ text: String, label: String) throws -> MongoObject? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return nil }
         let query = try read(trimmed, label: label)
@@ -141,7 +141,8 @@ final class QueryCopyControl: NSStackView {
     private let button = KeyEquivalentButton()
     private let formats = NSPopUpButton(frame: .zero, pullsDown: true)
 
-    init() {
+    /// `keyEquivalent`: ⇧⌘C; one control of the window has it.
+    init(keyEquivalent: Bool = true) {
         super.init(frame: .zero)
         orientation = .horizontal
         spacing = 0
@@ -156,8 +157,12 @@ final class QueryCopyControl: NSStackView {
         button.symbolConfiguration = .init(pointSize: 12, weight: .medium)
         button.toolTip = tip
         button.setAccessibilityLabel(tip)
-        button.keyEquivalent = "c"
-        button.keyEquivalentModifierMask = [.command, .shift]
+        if keyEquivalent {
+            button.keyEquivalent = "c"
+            button.keyEquivalentModifierMask = [.command, .shift]
+        } else {
+            button.toolTip = String(localized: "Copier la requête")
+        }
         button.target = self
         button.action = #selector(copyClicked(_:))
 
@@ -165,9 +170,9 @@ final class QueryCopyControl: NSStackView {
         formats.showsBorderOnlyWhileMouseInside = true
         formats.toolTip = String(localized: "Format de copie")
         formats.setAccessibilityLabel(String(localized: "Format de copie"))
-        (formats.cell as? NSPopUpButtonCell)?.arrowPosition = .arrowAtCenter
-        formats.imagePosition = .noImage
-        formats.widthAnchor.constraint(equalToConstant: 22).isActive = true
+        (formats.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
+        formats.imagePosition = .imageOnly
+        formats.widthAnchor.constraint(equalToConstant: 18).isActive = true
         fillMenu()
 
         addArrangedSubview(button)
@@ -194,8 +199,11 @@ final class QueryCopyControl: NSStackView {
 
     private func fillMenu() {
         let menu = Self.formatMenu(target: self, action: #selector(formatChosen(_:)))
-        // A pull-down shows its first item as its title.
-        menu.insertItem(NSMenuItem(title: "", action: nil, keyEquivalent: ""), at: 0)
+        // A pull-down shows its first item as its title: a chevron.
+        let title = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        title.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: String(localized: "Format de copie"))?
+            .withSymbolConfiguration(.init(pointSize: 8, weight: .semibold))
+        menu.insertItem(title, at: 0)
         formats.menu = menu
     }
 

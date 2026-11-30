@@ -145,6 +145,22 @@
         }
       }
     },
+    "Aperçu de la requête" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Query preview"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aperçu de la requête"
+          }
+        }
+      }
+    },
     "Au moins un" : {
       "localizations" : {
         "en" : {
@@ -477,6 +493,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "contient tous"
+          }
+        }
+      }
+    },
+    "Copier la requête" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy the Query"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier la requête"
           }
         }
       }
@@ -1517,6 +1549,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "valeurs, séparées par des virgules"
+          }
+        }
+      }
+    },
+    "Éditer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Éditer"
+          }
+        }
+      }
+    },
+    "Éditer la requête dans le champ Filtre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit the query in the Filter field"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Éditer la requête dans le champ Filtre"
           }
         }
       }

@@ -257,7 +257,7 @@ final class JsonSheetController: NSObject, NSTextViewDelegate {
 
 private let jsonFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
 
-private let jsonStringColor = NSColor(name: nil, dynamicProvider: { appearance in
+let jsonStringColor = NSColor(name: nil, dynamicProvider: { appearance in
     if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
         return NSColor(srgbRed: 0.62, green: 0.72, blue: 0.60, alpha: 1)
     }
