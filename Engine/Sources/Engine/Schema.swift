@@ -64,6 +64,12 @@ public enum SchemaAnalysis {
         return order.compactMap { fields[$0] }
     }
 
+    /// The type most documents have, `null` only when there is no other.
+    public static func dominantType(_ types: [String: Int]) -> String? {
+        let ranked = types.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+        return ranked.first { $0.key != "null" }?.key ?? ranked.first?.key
+    }
+
     public static func typeName(_ value: Primitive) -> String {
         switch value {
         case is String: return "string"
