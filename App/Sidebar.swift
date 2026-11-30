@@ -289,6 +289,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             cell.dot.isHidden = true
             cell.count.stringValue = countBadge(for: node)
         }
+        cell.rememberColors()
         cell.setAccessibilityElement(true)
         cell.setAccessibilityRole(.row)
         cell.setAccessibilityLabel(sideAccessibilityLabel(node))
@@ -564,6 +565,25 @@ private final class TreeCell: NSTableCellView {
     let dot = NSView()
     let label = NSTextField(labelWithString: "")
     let count = NSTextField(labelWithString: "")
+    private var colors: (label: NSColor?, icon: NSColor?, count: NSColor?) = (nil, nil, nil)
+
+    /// Keeps the colors just set, then shows them, or white on the selection: a connection's color on the
+    /// selection's accent can be blue on blue.
+    func rememberColors() {
+        colors = (label.textColor, icon.contentTintColor, .tertiaryLabelColor)
+        applyColors()
+    }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { applyColors() }
+    }
+
+    private func applyColors() {
+        let selected = backgroundStyle == .emphasized
+        label.textColor = selected ? .alternateSelectedControlTextColor : colors.label
+        icon.contentTintColor = selected ? .alternateSelectedControlTextColor : colors.icon
+        count.textColor = selected ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.75) : colors.count
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
