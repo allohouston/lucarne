@@ -113,6 +113,22 @@
         }
       }
     },
+    "Ajouter (ET)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add (AND)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter (ET)"
+          }
+        }
+      }
+    },
     "Ajouter un groupe" : {
       "localizations" : {
         "en" : {
@@ -1153,6 +1169,38 @@
         }
       }
     },
+    "Le champ Filtre a déjà un filtre avancé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Filter field already holds an advanced filter"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le champ Filtre a déjà un filtre avancé"
+          }
+        }
+      }
+    },
+    "Le constructeur a déjà des règles" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The builder already has rules"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le constructeur a déjà des règles"
+          }
+        }
+      }
+    },
     "les critères suivants" : {
       "localizations" : {
         "en" : {
@@ -1361,6 +1409,22 @@
         }
       }
     },
+    "Presse-papiers illisible comme requête : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The clipboard does not read as a query: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Presse-papiers illisible comme requête : %@"
+          }
+        }
+      }
+    },
     "Raccourcis de date" : {
       "localizations" : {
         "en" : {
@@ -1377,6 +1441,54 @@
         }
       }
     },
+    "Remplacer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplacer"
+          }
+        }
+      }
+    },
+    "Remplacer le filtre par la requête collée, ou l’ajouter à celui-ci (tout doit être vrai) ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace the filter with the pasted query, or add it to the filter (all must be true)?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplacer le filtre par la requête collée, ou l’ajouter à celui-ci (tout doit être vrai) ?"
+          }
+        }
+      }
+    },
+    "Requête collée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Query pasted"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requête collée"
+          }
+        }
+      }
+    },
     "Règle" : {
       "localizations" : {
         "en" : {
@@ -1389,6 +1501,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Règle"
+          }
+        }
+      }
+    },
+    "Règle copiée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rule copied"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Règle copiée"
           }
         }
       }

@@ -3,7 +3,7 @@ import Engine
 
 /// The visual query builder, under the query form (⌘B): groups of rules, one line per rule, kept in step with
 /// the filter field. A filter it cannot show stays text: the panel says so and edits nothing.
-final class FilterBuilderView: NSView {
+final class FilterBuilderView: NSView, NSMenuItemValidation {
     /// The filter the rules write, for the filter field.
     var onChange: ((String) -> Void)?
     var onExecute: (() -> Void)?
@@ -120,6 +120,7 @@ final class FilterBuilderView: NSView {
             self.scrollToLine(path)
         }
         preview.onCopy = { [weak self] format in self?.copyQuery(format) }
+        preview.onPaste = { [weak self] in self?.paste(nil) }
         preview.onEdit = { [weak self] in
             guard let self, let field = self.fields?.filter else { return }
             self.window?.makeFirstResponder(field)
@@ -489,9 +490,128 @@ final class FilterBuilderView: NSView {
 
     override var acceptsFirstResponder: Bool { true }
 
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(paste(_:)) { return NSPasteboard.general.string(forType: .string) != nil }
+        return true
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         select(nil)
+    }
+
+    // MARK: Copy and paste
+
+    /// A selected rule: its fragment, `{ status: "active" }`; a selected group: its filter; else the whole query.
+    @objc func copy(_ sender: Any?) {
+        guard let selected, let item = item(at: selected) else { return copyQuery(.remembered) }
+        let fragment: MongoObject?
+        switch item {
+        case .rule(let rule): fragment = FilterModel.fragment(rule)
+        case .group(let group): fragment = FilterModel.encode(group)
+        }
+        guard let fragment else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(MongoQueryText.format(fragment, style: .shellCompact), forType: .string)
+        onStatus?(String(localized: "Règle copiée"), true)
+    }
+
+    /// Any form the query reader takes: on a selected rule, its rules come right after it; else the query goes
+    /// to the builder (replacing its rules or added to them), a `find(…)` spread over the four fields.
+    @objc func paste(_ sender: Any?) {
+        guard let text = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+        let query: MongoQuery
+        do {
+            query = try MongoQueryText.parse(text)
+        } catch MongoQueryText.Error.syntax(let message) {
+            onStatus?(String(localized: "Presse-papiers illisible comme requête : \(message)"), false)
+            return
+        } catch {
+            return
+        }
+        let isFind = text.hasPrefix("db.") || text.hasPrefix("find(")
+        if !isFind, mode == .rules, let selected, case .rule? = item(at: selected), let pasted = FilterModel.decode(query.filter) {
+            let items = pasted.kind == .and ? pasted.items : [.group(pasted)]
+            guard !items.isEmpty else { return }
+            for (offset, item) in items.enumerated() {
+                insertItem(item, at: selected.dropLast() + [selected.last! + 1 + offset])
+            }
+            self.selected = selected.dropLast() + [selected.last! + items.count]
+            modelChanged()
+            return
+        }
+        let pasted = FilterModel.decode(query.filter)
+        // The filter there: the rules', or the field's when the rules cannot show it (nil when it does not read).
+        let current = mode == .rules ? FilterModel.encode(group) : try? QueryFields.filterObject(fields?.filter.stringValue ?? "")
+        let hasFilter = mode == .rules ? !group.items.isEmpty : current.map { !$0.isEmpty } ?? true
+        guard hasFilter, let window else {
+            applyPasted(query, pasted: pasted, adding: nil, isFind: isFind)
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = mode == .rules
+            ? String(localized: "Le constructeur a déjà des règles") : String(localized: "Le champ Filtre a déjà un filtre avancé")
+        alert.informativeText = String(localized: "Remplacer le filtre par la requête collée, ou l’ajouter à celui-ci (tout doit être vrai) ?")
+        alert.addButton(withTitle: String(localized: "Remplacer"))
+        let canAdd = current != nil
+        if canAdd { alert.addButton(withTitle: String(localized: "Ajouter (ET)")) }
+        alert.addButton(withTitle: String(localized: "Annuler")).keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { [weak self] response in
+            switch response {
+            case .alertFirstButtonReturn:
+                self?.applyPasted(query, pasted: pasted, adding: nil, isFind: isFind)
+            case .alertSecondButtonReturn where canAdd:
+                self?.applyPasted(query, pasted: pasted, adding: current, isFind: isFind)
+            default:
+                break
+            }
+        }
+    }
+
+    /// The pasted query in place of the filter, or `adding` it to the filter `current` there (all to be true).
+    /// What the rules cannot show goes to the filter field as text, and the builder says so.
+    private func applyPasted(_ query: MongoQuery, pasted: FilterGroup?, adding current: MongoObject?, isFind: Bool) {
+        if let pasted, current == nil {
+            replaceRules(with: pasted)
+        } else if let pasted, mode == .rules {
+            replaceRules(with: Self.combined(group, pasted))
+        } else {
+            let filter = current.map { MongoObject([("$and", .array([.object($0), .object(query.filter)]))]) } ?? query.filter
+            let text = MongoQueryText.format(filter, style: .shellCompact)
+            onChange?(text)
+            load(text: text)
+        }
+        pasteOptions(query, isFind: isFind)
+    }
+
+    private func replaceRules(with pasted: FilterGroup) {
+        // The field may hold text not read yet: what is pasted replaces it on purpose.
+        lastText = fields?.filter.stringValue ?? lastText
+        mode = .rules
+        group = pasted
+        selected = nil
+        modelChanged()
+    }
+
+    /// Both: the rules there, then the pasted ones, all to be true.
+    static func combined(_ current: FilterGroup, _ pasted: FilterGroup) -> FilterGroup {
+        var root = current.kind == .and ? current : FilterGroup(kind: .and, items: [.group(current)])
+        if pasted.kind == .and {
+            root.items += pasted.items
+        } else {
+            root.items.append(.group(pasted))
+        }
+        return root
+    }
+
+    /// The projection, sort and limit of a pasted `find(…)`: a sort or projection it lacks is emptied.
+    private func pasteOptions(_ query: MongoQuery, isFind: Bool) {
+        guard let fields, isFind || query.hasOptions else { return }
+        fields.projection.stringValue = query.projection.map { MongoQueryText.format($0, style: .shellCompact) } ?? ""
+        fields.sort.stringValue = query.sort.map { MongoQueryText.format($0, style: .shellCompact) } ?? ""
+        if let limit = query.limit { fields.limit.stringValue = String(limit) }
+        refreshPreview()
+        onStatus?(String(localized: "Requête collée"), true)
     }
 
     // MARK: Drops: a cell of the results, or a line moved
