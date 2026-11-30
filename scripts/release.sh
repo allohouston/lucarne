@@ -22,7 +22,7 @@ Default flow (Developer ID):
   1. xcodebuild archive (Release)
   2. export with method developer-id
   3. notarytool submit --wait, then stapler staple on the .app
-  4. hdiutil create the .dmg, sign it, notarize it and staple it
+  4. build the laid-out .dmg (scripts/make-dmg.sh), sign it, notarize it and staple it
 
 Options:
   --appstore  App Store Connect flow instead of Developer ID: archive, then
@@ -212,14 +212,8 @@ spctl --assess --type execute --verbose "$APP_PATH"
 # --- DMG -----------------------------------------------------------------------------
 
 DMG="$OUT/$APP_NAME.dmg"
-rm -f "$DMG"
-STAGE="$TMP/dmg"
-mkdir -p "$STAGE"
-ditto "$APP_PATH" "$STAGE/$APP_NAME.app"
-ln -s /Applications "$STAGE/Applications"
-
 log "Creating $DMG"
-hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+"$ROOT/scripts/make-dmg.sh" "$APP_PATH" "$DMG"
 
 IDENTITY="$(security find-identity -v -p codesigning | awk -v team="($TEAM_ID)" '/Developer ID Application/ && index($0, team) { print $2; exit }')"
 [ -n "$IDENTITY" ] || die "no \"Developer ID Application\" certificate for team $TEAM_ID in the keychain, cannot sign the .dmg."
