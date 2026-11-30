@@ -1559,6 +1559,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         guard let pipeline = parsePipelineField() else { return }
         var params = baseParams(database: selection.database, collection: selection.collection)
         params["pipeline"] = pipeline
+        params["limit"] = currentLimit()
         remember(kind: "aggregate", database: selection.database, collection: selection.collection)
         runQuery(method: "aggregate.run", params: params, database: selection.database, collection: selection.collection, paging: false)
     }
@@ -1594,6 +1595,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         guard let pipeline = parsePipelineField() else { return }
         var params = baseParams(database: database, collection: collection)
         params["pipeline"] = pipeline
+        params["limit"] = currentLimit()
         if record { remember(kind: "aggregate", database: database, collection: collection) }
         runQuery(method: "aggregate.run", params: params, database: database, collection: collection, paging: false)
     }
@@ -1636,7 +1638,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.updatePager(shown: documents.count, paging: paging)
                     if method == "aggregate.run" {
                         self.aggregationEditor?.showResult(
-                            countText(documents.count, one: String(localized: "document"), many: String(localized: "documents")) + (documents.count >= 200 ? String(localized: " (200 au plus)") : ""),
+                            countText(documents.count, one: String(localized: "document"), many: String(localized: "documents")),
                             ok: true
                         )
                     }
@@ -2338,8 +2340,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 action: String(localized: "Ouvrir")
             ) { [weak self] text in
                 guard let self else { return }
-                guard let size = Int(text.trimmingCharacters(in: .whitespaces)), (1...200).contains(size) else {
-                    self.showStatus(String(localized: "taille de page entre 1 et 200"), ok: false)
+                guard let size = Int(text.trimmingCharacters(in: .whitespaces)), size >= 1 else {
+                    self.showStatus(String(localized: "taille de page : un nombre de documents"), ok: false)
                     return
                 }
                 self.focus(id)
@@ -3005,7 +3007,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     private func currentLimit() -> Int {
-        min(200, max(1, Int(limitField.stringValue) ?? 50))
+        max(1, Int(limitField.stringValue.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "\u{202f}", with: "")) ?? 50)
     }
 
     private func lastPageNumber(_ count: Int) -> Int {

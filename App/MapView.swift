@@ -181,7 +181,10 @@ final class GeoMapView: NSView, MKMapViewDelegate {
     /// A marker or shape was clicked: the index of its document in those shown.
     var onSelectDocument: ((Int) -> Void)?
 
-    private let map = MKMapView()
+    private let map = ZoomingMapView()
+    private let details = NSVisualEffectView()
+    private let detailsTitle = NSTextField(labelWithString: "")
+    private let detailsText = NSTextView()
     private let fieldPopup = NSPopUpButton()
     private let summary = NSTextField(labelWithString: "")
     private let empty = NSTextField(wrappingLabelWithString: "")
@@ -231,6 +234,11 @@ final class GeoMapView: NSView, MKMapViewDelegate {
         bar.translatesAutoresizingMaskIntoConstraints = false
         pill.addSubview(bar)
         addSubview(pill)
+
+        buildDetails()
+        let click = NSClickGestureRecognizer(target: self, action: #selector(mapClicked(_:)))
+        click.delaysPrimaryMouseButtonEvents = false
+        map.addGestureRecognizer(click)
 
         empty.alignment = .center
         empty.font = .systemFont(ofSize: 14, weight: .medium)
@@ -373,6 +381,132 @@ final class GeoMapView: NSView, MKMapViewDelegate {
     }
 
     func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
-        if let point = view.annotation as? DocumentPoint { onSelectDocument?(point.index) }
+        if let point = view.annotation as? DocumentPoint {
+            showDetails(point.index)
+        } else if let cluster = view.annotation as? MKClusterAnnotation {
+            // A cluster: zoom in on its documents.
+            var rect = MKMapRect.null
+            for member in cluster.memberAnnotations {
+                let point = MKMapPoint(member.coordinate)
+                rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 0, height: 0))
+            }
+            map.setVisibleMapRect(rect.insetBy(dx: -500, dy: -500), edgePadding: NSEdgeInsets(top: 60, left: 40, bottom: 40, right: 40), animated: true)
+            map.deselectAnnotation(cluster, animated: false)
+        }
+    }
+
+    // MARK: - Details
+
+    private func buildDetails() {
+        details.material = .sidebar
+        details.blendingMode = .withinWindow
+        details.state = .active
+        details.wantsLayer = true
+        details.layer?.cornerRadius = 12
+        details.translatesAutoresizingMaskIntoConstraints = false
+        details.isHidden = true
+        detailsTitle.font = .systemFont(ofSize: 15, weight: .bold)
+        detailsTitle.lineBreakMode = .byTruncatingTail
+        detailsTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let close = NSButton(image: NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: String(localized: "Fermer")) ?? NSImage(),
+                             target: self, action: #selector(closeDetails(_:)))
+        close.isBordered = false
+        close.contentTintColor = .secondaryLabelColor
+        close.keyEquivalent = "\u{1b}"
+        let header = NSStackView(views: [detailsTitle, close])
+        header.spacing = 8
+        header.translatesAutoresizingMaskIntoConstraints = false
+        detailsText.isEditable = false
+        detailsText.isSelectable = true
+        detailsText.drawsBackground = false
+        detailsText.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        detailsText.textContainerInset = NSSize(width: 4, height: 6)
+        detailsText.isVerticallyResizable = true
+        detailsText.autoresizingMask = [.width]
+        detailsText.textContainer?.widthTracksTextView = true
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.documentView = detailsText
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        details.addSubview(header)
+        details.addSubview(scroll)
+        addSubview(details)
+        NSLayoutConstraint.activate([
+            details.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            details.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
+            details.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            details.widthAnchor.constraint(equalToConstant: 360),
+            header.topAnchor.constraint(equalTo: details.topAnchor, constant: 12),
+            header.leadingAnchor.constraint(equalTo: details.leadingAnchor, constant: 14),
+            header.trailingAnchor.constraint(equalTo: details.trailingAnchor, constant: -10),
+            scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 8),
+            scroll.leadingAnchor.constraint(equalTo: details.leadingAnchor, constant: 8),
+            scroll.trailingAnchor.constraint(equalTo: details.trailingAnchor, constant: -4),
+            scroll.bottomAnchor.constraint(equalTo: details.bottomAnchor, constant: -8),
+        ])
+    }
+
+    /// The selected document, whole, beside the map.
+    private func showDetails(_ index: Int) {
+        guard documents.indices.contains(index) else { return }
+        let document = documents[index]
+        detailsTitle.stringValue = label(of: document)
+        detailsText.string = prettyJSON(document)
+        highlightJSON(detailsText)
+        detailsText.scrollToBeginningOfDocument(nil)
+        details.isHidden = false
+        onSelectDocument?(index)
+    }
+
+    @objc private func closeDetails(_ sender: Any?) {
+        details.isHidden = true
+        map.selectedAnnotations.forEach { map.deselectAnnotation($0, animated: false) }
+    }
+
+    /// A click on a line or a polygon shows its document (markers answer through their selection).
+    @objc private func mapClicked(_ gesture: NSClickGestureRecognizer) {
+        let point = gesture.location(in: map)
+        let mapPoint = MKMapPoint(map.convert(point, toCoordinateFrom: map))
+        for overlay in map.overlays.reversed() {
+            guard let renderer = map.renderer(for: overlay) as? MKOverlayPathRenderer, let path = renderer.path else { continue }
+            let local = renderer.point(for: mapPoint)
+            let hit: Bool
+            if overlay is MKPolygon {
+                hit = path.contains(local)
+            } else {
+                // A few points either side of the line, whatever the zoom.
+                let pointsPerMapPoint = map.bounds.width / max(map.visibleMapRect.size.width, 1)
+                let tolerance = 8 / max(pointsPerMapPoint, 1e-9)
+                hit = path.copy(strokingWithWidth: tolerance * 2, lineCap: .round, lineJoin: .round, miterLimit: 1).contains(local)
+            }
+            if hit {
+                if let line = overlay as? DocumentLine { return showDetails(line.index) }
+                if let polygon = overlay as? DocumentPolygon { return showDetails(polygon.index) }
+            }
+        }
+    }
+}
+
+/// A map that zooms with two-finger scrolling or the mouse wheel, around the pointer, and pans by dragging.
+final class ZoomingMapView: MKMapView {
+    override func scrollWheel(with event: NSEvent) {
+        let delta = event.scrollingDeltaY
+        guard delta != 0 else { return }
+        // Trackpads give fine deltas; a mouse wheel gives notches.
+        let factor = event.hasPreciseScrollingDeltas ? exp(-delta * 0.012) : (delta > 0 ? 0.8 : 1.25)
+        let point = convert(event.locationInWindow, from: nil)
+        let anchor = convert(point, toCoordinateFrom: self)
+        var span = region.span
+        span.latitudeDelta = min(170, max(0.0002, span.latitudeDelta * factor))
+        span.longitudeDelta = min(350, max(0.0002, span.longitudeDelta * factor))
+        let ratio = span.latitudeDelta / max(region.span.latitudeDelta, 1e-9)
+        // The coordinate under the pointer stays under it.
+        let center = CLLocationCoordinate2D(
+            latitude: anchor.latitude + (region.center.latitude - anchor.latitude) * ratio,
+            longitude: anchor.longitude + (region.center.longitude - anchor.longitude) * ratio
+        )
+        guard CLLocationCoordinate2DIsValid(center) else { return }
+        setRegion(MKCoordinateRegion(center: center, span: span), animated: false)
     }
 }

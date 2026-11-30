@@ -313,7 +313,8 @@ public final class SwiftEngine {
                 var stages = try Self.pipelineParam(params, "pipeline")
                 let writes = stages.contains { $0.keys.contains("$out") || $0.keys.contains("$merge") }
                 // $out and $merge must stay the last stage.
-                if !writes { stages.append(["$limit": Self.maxLimit]) }
+                // The limit asked for, if any: no hidden cap. $out and $merge stay the last stage.
+                if !writes, let limit = Self.number(params["limit"]), limit >= 1 { stages.append(["$limit": Int(limit.rounded(.down))]) }
                 func drain(_ session: Session) async throws -> [Document] {
                     try self.attach(running, to: session)
                     return try await AggregateBuilderPipeline(
@@ -1786,7 +1787,6 @@ public final class SwiftEngine {
     }
 
     private static let pageLimit = 50
-    private static let maxLimit = 200
 
     private static func hasObjectKeys(_ params: [String: Any], _ key: String) -> Bool {
         guard let object = params[key] as? [String: Any] else { return false }
@@ -1883,7 +1883,8 @@ public final class SwiftEngine {
 
     private static func clampLimit(_ limit: Double) -> Int {
         guard limit.isFinite, limit >= 1 else { return pageLimit }
-        return Int(min(limit.rounded(.down), Double(maxLimit)))
+        // No cap: as many documents as asked for, as Studio 3T does.
+        return Int(min(limit.rounded(.down), Double(Int32.max)))
     }
 
     private static func pipelineParam(_ params: [String: Any], _ key: String) throws -> [Document] {

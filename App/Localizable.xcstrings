@@ -11824,6 +11824,22 @@
           }
         }
       }
+    },
+    "taille de page : un nombre de documents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "page size: a number of documents"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "taille de page : un nombre de documents"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

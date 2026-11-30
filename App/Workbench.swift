@@ -281,7 +281,7 @@ let jsonStringColor = NSColor(name: nil, dynamicProvider: { appearance in
     return NSColor(srgbRed: 0.09, green: 0.34, blue: 0.20, alpha: 1)
 })
 
-private func highlightJSON(_ view: NSTextView) {
+func highlightJSON(_ view: NSTextView) {
     guard let storage = view.textStorage else { return }
     let text = storage.string as NSString
     let full = NSRange(location: 0, length: text.length)
