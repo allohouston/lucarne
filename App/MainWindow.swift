@@ -418,6 +418,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         sidebar.frame = NSRect(x: 0, y: 0, width: 240, height: 560)
         splitView.addSubview(sidebar)
         splitView.addSubview(right)
+        // Above the hugging of the stacks inside (250): at equal priority the divider snapped back after a drag.
+        // The sidebar holds a little more, so resizing the window widens the results.
+        splitView.setHoldingPriority(NSLayoutConstraint.Priority(270), forSubviewAt: 0)
+        splitView.setHoldingPriority(NSLayoutConstraint.Priority(260), forSubviewAt: 1)
 
         let content = NSView()
         let footer = ToolbarBand()
