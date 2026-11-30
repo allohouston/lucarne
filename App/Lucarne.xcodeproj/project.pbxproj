@@ -19,6 +19,12 @@
 		AA0000000000000000000046 /* TabStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000045 /* TabStrip.swift */; };
 		AA0000000000000000000048 /* PasteSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000047 /* PasteSheet.swift */; };
 		AA000000000000000000004A /* SchemaPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000049 /* SchemaPanel.swift */; };
+		AA0000000000000000000081 /* QueryFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000080 /* QueryFields.swift */; };
+		AA0000000000000000000083 /* FieldCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000082 /* FieldCatalog.swift */; };
+		AA0000000000000000000085 /* FilterValueEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000084 /* FilterValueEditor.swift */; };
+		AA0000000000000000000087 /* FilterBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000086 /* FilterBuilder.swift */; };
+		AA0000000000000000000089 /* QueryPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000088 /* QueryPreview.swift */; };
+		AA000000000000000000008B /* SortProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000008A /* SortProjection.swift */; };
 		AA0000000000000000000029 /* KnownHosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000028 /* KnownHosts.swift */; };
 		AA000000000000000000002B /* SSHFolderAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000002A /* SSHFolderAccess.swift */; };
 		AA000000000000000000002D /* WriteHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000002C /* WriteHistory.swift */; };
@@ -53,6 +59,12 @@
 		AA0000000000000000000045 /* TabStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabStrip.swift; sourceTree = "<group>"; };
 		AA0000000000000000000047 /* PasteSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteSheet.swift; sourceTree = "<group>"; };
 		AA0000000000000000000049 /* SchemaPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchemaPanel.swift; sourceTree = "<group>"; };
+		AA0000000000000000000080 /* QueryFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryFields.swift; sourceTree = "<group>"; };
+		AA0000000000000000000082 /* FieldCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldCatalog.swift; sourceTree = "<group>"; };
+		AA0000000000000000000084 /* FilterValueEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterValueEditor.swift; sourceTree = "<group>"; };
+		AA0000000000000000000086 /* FilterBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterBuilder.swift; sourceTree = "<group>"; };
+		AA0000000000000000000088 /* QueryPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryPreview.swift; sourceTree = "<group>"; };
+		AA000000000000000000008A /* SortProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SortProjection.swift; sourceTree = "<group>"; };
 		AA0000000000000000000008 /* Lucarne.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Lucarne.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA000000000000000000002E /* IndexPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexPanel.swift; sourceTree = "<group>"; };
 		AA0000000000000000000060 /* IndexSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexSheet.swift; sourceTree = "<group>"; };
@@ -95,6 +107,12 @@
 				AA0000000000000000000045 /* TabStrip.swift */,
 				AA0000000000000000000047 /* PasteSheet.swift */,
 				AA0000000000000000000049 /* SchemaPanel.swift */,
+				AA0000000000000000000080 /* QueryFields.swift */,
+				AA0000000000000000000082 /* FieldCatalog.swift */,
+				AA0000000000000000000084 /* FilterValueEditor.swift */,
+				AA0000000000000000000086 /* FilterBuilder.swift */,
+				AA0000000000000000000088 /* QueryPreview.swift */,
+				AA000000000000000000008A /* SortProjection.swift */,
 				AA0000000000000000000028 /* KnownHosts.swift */,
 				AA000000000000000000002A /* SSHFolderAccess.swift */,
 				AA000000000000000000002C /* WriteHistory.swift */,
@@ -209,6 +227,12 @@
 				AA0000000000000000000046 /* TabStrip.swift in Sources */,
 				AA0000000000000000000048 /* PasteSheet.swift in Sources */,
 				AA000000000000000000004A /* SchemaPanel.swift in Sources */,
+				AA0000000000000000000081 /* QueryFields.swift in Sources */,
+				AA0000000000000000000083 /* FieldCatalog.swift in Sources */,
+				AA0000000000000000000085 /* FilterValueEditor.swift in Sources */,
+				AA0000000000000000000087 /* FilterBuilder.swift in Sources */,
+				AA0000000000000000000089 /* QueryPreview.swift in Sources */,
+				AA000000000000000000008B /* SortProjection.swift in Sources */,
 				AA0000000000000000000029 /* KnownHosts.swift in Sources */,
 				AA000000000000000000002B /* SSHFolderAccess.swift in Sources */,
 				AA000000000000000000002D /* WriteHistory.swift in Sources */,

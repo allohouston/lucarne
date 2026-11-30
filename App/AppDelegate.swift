@@ -111,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let execute = queryMenu.addItem(withTitle: String(localized: "Exécuter"), action: #selector(MainWindowController.executeQuery(_:)), keyEquivalent: "\r")
         execute.keyEquivalentModifierMask = .command
         queryMenu.addItem(withTitle: String(localized: "Recharger"), action: #selector(MainWindowController.reloadPage(_:)), keyEquivalent: "r")
+        queryMenu.addItem(withTitle: String(localized: "Constructeur de requête"), action: #selector(MainWindowController.toggleQueryBuilder(_:)), keyEquivalent: "b")
         queryMenu.addItem(withTitle: String(localized: "Agréger"), action: #selector(MainWindowController.runAggregate(_:)), keyEquivalent: "")
         let pipelineEditor = queryMenu.addItem(
             withTitle: String(localized: "Éditeur d’agrégation…"), action: #selector(MainWindowController.showAggregationEditor(_:)), keyEquivalent: "a"

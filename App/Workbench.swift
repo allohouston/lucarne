@@ -257,7 +257,7 @@ final class JsonSheetController: NSObject, NSTextViewDelegate {
 
 private let jsonFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
 
-private let jsonStringColor = NSColor(name: nil, dynamicProvider: { appearance in
+let jsonStringColor = NSColor(name: nil, dynamicProvider: { appearance in
     if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
         return NSColor(srgbRed: 0.62, green: 0.72, blue: 0.60, alpha: 1)
     }
@@ -386,129 +386,6 @@ func compactJSON(_ value: Any) -> String {
           let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
           let text = String(data: data, encoding: .utf8) else { return "{}" }
     return text
-}
-
-final class QueryBuilderView: NSView {
-    var onChange: ((String) -> Void)?
-    private let placeholder = NSTextField(labelWithString: String(localized: "Déposer un champ"))
-    private let chips = NSStackView()
-    private var matches: [(key: String, value: Any)] = []
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.borderWidth = 1
-        layer?.borderColor = NSColor.separatorColor.cgColor
-        layer?.cornerRadius = 6
-        clipsToBounds = true
-        registerForDraggedTypes([fieldDragType])
-        translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: 34).isActive = true
-
-        placeholder.font = .systemFont(ofSize: 12, weight: .regular)
-        placeholder.textColor = .secondaryLabelColor
-        placeholder.translatesAutoresizingMaskIntoConstraints = false
-
-        chips.orientation = .horizontal
-        chips.spacing = 6
-        chips.alignment = .centerY
-        chips.translatesAutoresizingMaskIntoConstraints = false
-
-        addSubview(placeholder)
-        addSubview(chips)
-        NSLayoutConstraint.activate([
-            placeholder.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            placeholder.centerYAnchor.constraint(equalTo: centerYAnchor),
-            chips.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            chips.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
-            chips.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
-        reload()
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func load(text: String) {
-        guard let object = parseJSONObject(text), !object.isEmpty else {
-            matches = []
-            reload()
-            return
-        }
-        matches = object.keys.sorted().map { ($0, object[$0] ?? NSNull()) }
-        reload()
-    }
-
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard sender.draggingPasteboard.types?.contains(fieldDragType) == true else { return [] }
-        layer?.borderColor = NSColor.controlAccentColor.cgColor
-        return .copy
-    }
-
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        sender.draggingPasteboard.types?.contains(fieldDragType) == true ? .copy : []
-    }
-
-    override func draggingExited(_ sender: NSDraggingInfo?) {
-        layer?.borderColor = NSColor.separatorColor.cgColor
-    }
-
-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        layer?.borderColor = NSColor.separatorColor.cgColor
-        guard let drag = fieldDrag(from: sender.draggingPasteboard) else { return false }
-        if let index = matches.firstIndex(where: { $0.key == drag.key }) {
-            matches[index].value = drag.value
-        } else {
-            matches.append(drag)
-        }
-        emit()
-        return true
-    }
-
-    private func emit() {
-        var object: [String: Any] = [:]
-        for match in matches {
-            object[match.key] = match.value
-        }
-        reload()
-        onChange?(matches.isEmpty ? "{}" : compactJSON(object))
-    }
-
-    @objc private func removeChip(_ sender: NSButton) {
-        let key = sender.identifier?.rawValue ?? ""
-        matches.removeAll { $0.key == key }
-        emit()
-    }
-
-    private func reload() {
-        chips.arrangedSubviews.forEach {
-            chips.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
-        placeholder.isHidden = !matches.isEmpty
-        for match in matches {
-            let label = NSTextField(labelWithString: "\(match.key) = \(cellText(match.value, truncate: true))")
-            label.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-            label.lineBreakMode = .byTruncatingTail
-            label.preferredMaxLayoutWidth = 220
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            let remove = NSButton(title: "×", target: self, action: #selector(removeChip(_:)))
-            remove.identifier = NSUserInterfaceItemIdentifier(match.key)
-            remove.isBordered = false
-            remove.font = .systemFont(ofSize: 12, weight: .medium)
-            remove.setAccessibilityLabel(String(localized: "Retirer le filtre \(match.key)"))
-            let chip = NSStackView(views: [label, remove])
-            chip.orientation = .horizontal
-            chip.spacing = 2
-            chip.edgeInsets = NSEdgeInsets(top: 1, left: 8, bottom: 1, right: 2)
-            chip.wantsLayer = true
-            chip.layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.35).cgColor
-            chip.layer?.cornerRadius = 8
-            chips.addArrangedSubview(chip)
-        }
-    }
 }
 
 func pagerButton(_ title: String) -> NSButton {

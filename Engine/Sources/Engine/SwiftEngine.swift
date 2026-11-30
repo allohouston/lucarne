@@ -46,7 +46,7 @@ public final class SwiftEngine {
             "databases.list",
             "collections.list", "collections.stats", "collections.create", "collections.rename", "collections.drop",
             "databases.drop", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
-            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.stats", "export.metadata", "schema.analyze", "indexes.create", "indexes.modify", "indexes.drop", "indexes.hide", "explain.find",
+            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.stats", "export.metadata", "schema.analyze", "schema.sample", "indexes.create", "indexes.modify", "indexes.drop", "indexes.hide", "explain.find",
             "documents.canonical", "documents.paste", "documents.import", "journal.operations",
             "journal.documents", "journal.restore", "queries.cancel":
             return true
@@ -182,6 +182,15 @@ public final class SwiftEngine {
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
                 let filter = try Self.optionalDocument(params, "filter")
+                // The builder's live count: given up by the server past `maxTimeMS`.
+                if let maxTime = Self.number(params["maxTimeMS"]) {
+                    return try await self.reconnecting(id) { session in
+                        let reply = try await Self.command(
+                            session, database, ["count": collection, "query": filter, "maxTimeMS": max(1, Int(maxTime))], writable: false
+                        )
+                        return ["count": Int(Self.number(reply["n"]) ?? 0)]
+                    }
+                }
                 return ["count": try await self.reconnecting(id) { try await $0.cluster[database][collection].count(filter) }]
             }
         case "documents.insert":
@@ -361,6 +370,32 @@ public final class SwiftEngine {
                         ["path": field.path, "count": field.count, "types": field.types, "examples": field.examples]
                     }
                     return ["sampled": documents.count, "total": total, "fields": fields]
+                }
+            }
+        case "schema.sample":
+            // The query builder's fields: the types of each path in a random sample, quick and bounded by `maxTimeMS`.
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let size = max(1, min(Int(Self.number(params["size"]) ?? 200), 1000))
+                let maxTime = max(1, Int(Self.number(params["maxTimeMS"]) ?? 2000))
+                return try await self.reconnecting(id) { session in
+                    let reply = try await Self.command(
+                        session, database,
+                        [
+                            "aggregate": collection,
+                            "pipeline": [["$sample": ["size": size] as Document] as Document] as Document,
+                            "cursor": ["batchSize": size] as Document,
+                            "maxTimeMS": maxTime,
+                        ],
+                        writable: false
+                    )
+                    let batch = (reply["cursor"] as? Document)?["firstBatch"] as? Document
+                    let fields = SchemaAnalysis.analyze((batch?.values ?? []).compactMap { $0 as? Document })
+                    var types: [String: [String: Int]] = [:]
+                    for field in fields { types[field.path] = field.types }
+                    return ["fields": types, "order": fields.map(\.path)]
                 }
             }
         case "export.metadata":

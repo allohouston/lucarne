@@ -36,8 +36,9 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     /// A cell edited while several documents are selected: the edit, and the `_id` of every selected document.
     var onCommitSelection: ((DocumentUpdate, [Any]) -> Void)?
     var onEditError: ((String) -> Void)?
-    /// « Filtrer sur cette valeur » : the field's path and its value, Extended JSON.
-    var onFilterValue: ((String, Any) -> Void)?
+    /// « Filtrer sur cette valeur » and its kin: the field's path, its value (Extended JSON), and the builder's
+    /// operator (`eq`, `ne`, `gte`, `lte`).
+    var onFilterValue: ((String, Any, String) -> Void)?
     /// Sort the whole collection on the server: the field's path and 1 or -1.
     var onSortCollection: ((String, Int) -> Void)?
     /// A click on a header sorted the documents on screen only: the column's name.
@@ -671,7 +672,12 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         }
         if let path, let cell {
             menu.addItem(.separator())
-            localItem(String(localized: "Filtrer sur cette valeur"), #selector(filterOnValue(_:)), [path, cell] as [Any])
+            localItem(String(localized: "Filtrer sur cette valeur"), #selector(filterOnValue(_:)), [path, cell, "eq"] as [Any])
+            localItem(String(localized: "Exclure cette valeur"), #selector(filterOnValue(_:)), [path, cell, "ne"] as [Any])
+            if isOrdered(cell) {
+                localItem(String(localized: "≥ cette valeur"), #selector(filterOnValue(_:)), [path, cell, "gte"] as [Any])
+                localItem(String(localized: "≤ cette valeur"), #selector(filterOnValue(_:)), [path, cell, "lte"] as [Any])
+            }
         }
         if atTop {
             menu.addItem(.separator())
@@ -685,8 +691,16 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     @objc private func filterOnValue(_ sender: NSMenuItem) {
-        guard let pair = sender.representedObject as? [Any], pair.count == 2, let path = pair[0] as? String else { return }
-        onFilterValue?(path, pair[1])
+        guard let pair = sender.representedObject as? [Any], pair.count == 3, let path = pair[0] as? String, let op = pair[2] as? String else { return }
+        onFilterValue?(path, pair[1], op)
+    }
+
+    /// A number, a text, a date or an ObjectId: what « ≥ » and « ≤ » make sense on.
+    private func isOrdered(_ value: Any) -> Bool {
+        if let number = value as? NSNumber { return CFGetTypeID(number) != CFBooleanGetTypeID() }
+        if value is String { return true }
+        guard let wrapper = value as? [String: Any], wrapper.count == 1, let key = wrapper.keys.first else { return false }
+        return ["$date", "$oid", "$numberLong", "$numberDecimal", "$numberDouble"].contains(key)
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {

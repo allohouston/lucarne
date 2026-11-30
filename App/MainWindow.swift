@@ -50,7 +50,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var databasesByConnection: [String: [String]] = [:]
     private var suppressChrome = false
     private let filterField = queryField(String(localized: "Filtre"))
-    private let queryBuilder = QueryBuilderView()
+    private let queryBuilder = FilterBuilderView()
     private let firstPageButton = symbolButton("arrow.left.to.line", tip: String(localized: "Première page"))
     private let previousPageButton = symbolButton("arrow.left", tip: String(localized: "Page précédente"))
     private let nextPageButton = symbolButton("arrow.right", tip: String(localized: "Page suivante"))
@@ -73,6 +73,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let queryLog = QueryLog()
     private var historyMenuQueries: [SavedQuery] = []
     private let jsonSheet = JsonSheetController()
+    private lazy var queryFields = QueryFields(filter: filterField, projection: projectionField, sort: sortField, limit: limitField)
+    private let copyQueryControl = QueryCopyControl()
     private var tabs = [ResultTab()]
     private var tabIndex = 0
     private let splitView = NSSplitView()
@@ -185,6 +187,27 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             self?.filterField.stringValue = text
             self?.forgetCount()
         }
+        queryFields.onSpread = { [weak self] in
+            guard let self else { return }
+            self.queryBuilder.load(text: self.filterField.stringValue)
+            self.forgetCount()
+        }
+        queryBuilder.attach(queryFields)
+        queryBuilder.context = { [weak self] in
+            guard let self, let rpc = self.rpc, let id = self.activeId, let selection = self.selection else { return nil }
+            let favorite = self.sessions.first { $0.id == id }
+            return BuilderContext(
+                engine: rpc, connection: id, database: selection.database, collection: selection.collection,
+                isProtected: favorite?.readOnly != false || favorite?.production == true, documents: self.results.snapshot()
+            )
+        }
+        queryBuilder.onExecute = { [weak self] in self?.executeQuery(nil) }
+        queryBuilder.onStatus = { [weak self] text, ok in self?.showStatus(text, ok: ok) }
+        copyQueryControl.onCopy = { [weak self] format in
+            guard let self else { return }
+            let result = self.queryFields.copy(format, collection: self.selection?.collection)
+            self.showStatus(result.status, ok: result.ok)
+        }
         setFilter("{}")
         pageField.font = .systemFont(ofSize: 12, weight: .regular)
         pageField.stringValue = "1"
@@ -276,7 +299,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         historyPopup.toolTip = String(localized: "Requêtes récentes et enregistrées")
         historyPopup.setContentHuggingPriority(.required, for: .horizontal)
         // A form like Studio 3T's: one labelled line per part of the query.
-        let queryRow = row([formLabel(String(localized: "Requête")), filterField, executeButton, saveQueryButton, historyPopup])
+        let queryRow = row([formLabel(String(localized: "Requête")), filterField, queryBuilder.toggleButton, executeButton, copyQueryControl, saveQueryButton, historyPopup])
         let optionRow = row([
             formLabel(String(localized: "Projection")), projectionField,
             formLabel(String(localized: "Tri"), width: 28), sortField,
@@ -471,14 +494,15 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             self?.loadStats(connection: id, database: database, collections: names)
         }
         reloadSidebar()
-        results.onFilterValue = { [weak self] path, value in
-            guard let self else { return }
-            self.setFilter(compactJSON([path: value]))
+        results.onFilterValue = { [weak self] path, value, op in
+            guard let self, self.queryBuilder.addRule(path: path, value: value, op: op) else { return }
             self.executeQuery(nil)
         }
         results.onSortCollection = { [weak self] path, direction in
             guard let self, let selection = self.selection else { return }
             self.sortField.stringValue = compactJSON([path: direction])
+            // The builder's sort chips follow the field.
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: self.sortField)
             self.resetPage()
             self.runFind(database: selection.database, collection: selection.collection, record: true)
         }
@@ -2632,6 +2656,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         queryBuilder.load(text: field.stringValue)
     }
 
+    @objc func toggleQueryBuilder(_ sender: Any?) {
+        queryBuilder.toggle(sender)
+    }
+
     private func setFilter(_ text: String) {
         filterField.stringValue = text
         queryBuilder.load(text: text)
@@ -2854,6 +2882,9 @@ extension MainWindowController: NSMenuItemValidation {
             || item.action == #selector(bulkDelete(_:)) || item.action == #selector(pasteDocuments(_:))
         {
             return selection != nil && sessions.first(where: { $0.id == activeId })?.readOnly == false
+        }
+        if item.action == #selector(toggleQueryBuilder(_:)) {
+            item.state = queryBuilder.isCollapsed ? .off : .on
         }
         if item.action == #selector(showWriteHistory(_:)) {
             return activeId != nil
