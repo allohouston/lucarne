@@ -43,6 +43,8 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         scopePopup.target = self
         scopePopup.action = #selector(scopeChanged(_:))
         let refresh = NSButton(title: String(localized: "Actualiser"), target: self, action: #selector(refresh(_:)))
+        // Return refreshes; a restore, which writes, always takes a click.
+        refresh.keyEquivalent = "\r"
         refresh.bezelStyle = .rounded
         let top = NSStackView(views: [NSTextField(labelWithString: String(localized: "Afficher :")), scopePopup, refresh])
         top.orientation = .horizontal

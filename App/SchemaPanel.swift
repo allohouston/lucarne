@@ -69,6 +69,7 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
         sizePopup.addItems(withTitles: Self.sizes.map { String(localized: "\(grouped($0)) documents") })
         sizePopup.selectItem(at: 1)
         sizePopup.setAccessibilityLabel(String(localized: "Taille de l’échantillon"))
+        refreshButton.keyEquivalent = "\r"
         refreshButton.target = self
         refreshButton.action = #selector(refresh(_:))
         refreshButton.bezelStyle = .rounded

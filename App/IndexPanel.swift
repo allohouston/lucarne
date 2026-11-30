@@ -68,6 +68,8 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
             button.bezelStyle = .rounded
         }
         let refresh = NSButton(title: String(localized: "Actualiser"), target: self, action: #selector(refresh(_:)))
+        // Return creates an index: the window's main action.
+        createButton.keyEquivalent = "\r"
         refresh.bezelStyle = .rounded
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

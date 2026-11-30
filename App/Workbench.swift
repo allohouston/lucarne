@@ -195,7 +195,9 @@ final class JsonSheetController: NSObject, NSTextViewDelegate {
         panel.contentView?.addSubview(scroll)
 
         let cancel = NSButton(title: String(localized: "Annuler"), target: self, action: #selector(cancel(_:)))
-        cancel.keyEquivalent = "\u{1b}"
+        // Read only: Return closes. Editable: Return writes a new line, ⌘↩ commits.
+        cancel.keyEquivalent = commitTitle == nil ? "\r" : "\u{1b}"
+        if commitTitle == nil { cancel.title = String(localized: "Fermer") }
         cancel.frame = NSRect(x: size.width - 100, y: 12, width: 88, height: 28)
         cancel.autoresizingMask = [.minXMargin]
         panel.contentView?.addSubview(cancel)
