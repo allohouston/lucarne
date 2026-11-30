@@ -1792,6 +1792,38 @@
           }
         }
       }
+    },
+    "l’index _id ne peut pas être modifié" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the _id index cannot be changed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "l’index _id ne peut pas être modifié"
+          }
+        }
+      }
+    },
+    "index introuvable : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "index not found: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "index introuvable : %@"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

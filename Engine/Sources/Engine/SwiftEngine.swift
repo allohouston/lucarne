@@ -46,7 +46,7 @@ public final class SwiftEngine {
             "databases.list",
             "collections.list", "collections.stats", "collections.create", "collections.rename", "collections.drop",
             "databases.drop", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
-            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.stats", "export.metadata", "schema.analyze", "indexes.create", "indexes.drop", "indexes.hide", "explain.find",
+            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.stats", "export.metadata", "schema.analyze", "indexes.create", "indexes.modify", "indexes.drop", "indexes.hide", "explain.find",
             "documents.canonical", "documents.paste", "journal.operations",
             "journal.documents", "journal.restore", "queries.cancel":
             return true
@@ -414,6 +414,50 @@ public final class SwiftEngine {
                     try await Self.command(session, database, ["createIndexes": collection, "indexes": [index] as Document])
                 }
                 return ["name": index["name"] as? String ?? ""]
+            }
+        case "indexes.modify":
+            // Changes the index `name` into the definition given as for `indexes.create`. With collMod when only
+            // the TTL or hidden change; else the new index is built before the old one is dropped, so the
+            // collection is never without it. Same keys with other options cannot coexist: then drop, create.
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let name = try Self.required(params, "name")
+                guard name != "_id_" else { throw SwiftEngineError.failure(String(localized: "l’index _id ne peut pas être modifié", bundle: .module)) }
+                var index = try Self.indexSpecification(params)
+                if let newName = params["newName"] as? String, !newName.isEmpty { index["name"] = newName }
+                let (session, old) = try await self.beforeWrite(id) { session -> Document in
+                    let listed = try await Self.command(
+                        session, database, ["listIndexes": collection, "cursor": ["batchSize": 10_000] as Document], writable: false
+                    )
+                    let all = ((listed["cursor"] as? Document)?["firstBatch"] as? Document)?.values.compactMap { $0 as? Document } ?? []
+                    guard let old = all.first(where: { $0["name"] as? String == name }) else {
+                        throw SwiftEngineError.failure(String(localized: "index introuvable : \(name)", bundle: .module))
+                    }
+                    return old
+                }
+                if Self.onlyCollModChanges(old, index) {
+                    var change: Document = ["name": name]
+                    change["expireAfterSeconds"] = index["expireAfterSeconds"]
+                    change["hidden"] = index["hidden"] as? Bool ?? false
+                    _ = try await Self.once { try await Self.command(session, database, ["collMod": collection, "index": change]) }
+                    return ["mode": "collMod"]
+                }
+                func text(_ value: Primitive?) -> String { value.map { EJSON.text(fromValue: $0, canonical: true) } ?? "" }
+                if text(old["key"]) == text(index["key"]) {
+                    _ = try await Self.once { try await Self.command(session, database, ["dropIndexes": collection, "index": name]) }
+                    _ = try await Self.once {
+                        try await Self.command(session, database, ["createIndexes": collection, "indexes": [index] as Document])
+                    }
+                    return ["mode": "recreated"]
+                }
+                if index["name"] as? String == name { index["name"] = name + "_new" }
+                _ = try await Self.once {
+                    try await Self.command(session, database, ["createIndexes": collection, "indexes": [index] as Document])
+                }
+                _ = try await Self.once { try await Self.command(session, database, ["dropIndexes": collection, "index": name]) }
+                return ["mode": "replaced", "name": index["name"] as? String ?? ""]
             }
         case "indexes.drop":
             run(completion) {
@@ -1837,7 +1881,25 @@ public final class SwiftEngine {
             guard pairs.count == 1 else { throw SwiftEngineError.failure(String(localized: "un index TTL porte sur un seul champ", bundle: .module)) }
             index["expireAfterSeconds"] = Int32(seconds)
         }
+        if params["partialFilterExpression"] != nil {
+            let partial = try optionalDocument(params, "partialFilterExpression")
+            if !partial.keys.isEmpty { index["partialFilterExpression"] = partial }
+        }
+        if params["collation"] != nil {
+            let collation = try optionalDocument(params, "collation")
+            if !collation.keys.isEmpty { index["collation"] = collation }
+        }
         return index
+    }
+
+    /// Whether two index definitions differ only by what `collMod` changes in place: the TTL and hidden.
+    static func onlyCollModChanges(_ old: Document, _ new: Document) -> Bool {
+        func text(_ value: Primitive?) -> String { value.map { EJSON.text(fromValue: $0, canonical: true) } ?? "" }
+        for key in ["key", "name", "unique", "sparse", "partialFilterExpression", "collation"] where text(old[key]) != text(new[key]) {
+            return false
+        }
+        // collMod changes a TTL, it does not add or remove one.
+        return (old["expireAfterSeconds"] == nil) == (new["expireAfterSeconds"] == nil)
     }
 
     /// Runs a database command and returns its reply, an error when the server refuses it.

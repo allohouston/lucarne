@@ -13,7 +13,9 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
     private let table = NSTableView()
     private let status = NSTextField(labelWithString: "")
     private let createButton = NSButton(title: String(localized: "Créer…"), target: nil, action: nil)
+    private let modifyButton = NSButton(title: String(localized: "Modifier…"), target: nil, action: nil)
     private let hideButton = NSButton(title: String(localized: "Masquer"), target: nil, action: nil)
+    private var indexSheet: IndexSheetController?
     private let dropButton = NSButton(title: String(localized: "Supprimer…"), target: nil, action: nil)
     private var indexes: [[String: Any]] = []
     /// Bytes per index name, and use since the server started (`ops`, `since`), when the server gives them.
@@ -59,7 +61,7 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         scroll.documentView = table
 
         for (button, action) in [
-            (createButton, #selector(createIndex(_:))), (hideButton, #selector(toggleHidden(_:))), (dropButton, #selector(dropIndex(_:))),
+            (createButton, #selector(createIndex(_:))), (modifyButton, #selector(modifyIndex(_:))), (hideButton, #selector(toggleHidden(_:))), (dropButton, #selector(dropIndex(_:))),
         ] {
             button.target = self
             button.action = action
@@ -70,7 +72,7 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         status.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let bottom = NSStackView(views: [status, refresh, createButton, hideButton, dropButton])
+        let bottom = NSStackView(views: [status, refresh, createButton, modifyButton, hideButton, dropButton])
         bottom.orientation = .horizontal
 
         let content = NSStackView(views: [scroll, bottom])
@@ -118,6 +120,7 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         createButton.isEnabled = writable
         hideButton.isEnabled = writable && name != nil && name != "_id_"
         dropButton.isEnabled = hideButton.isEnabled
+        modifyButton.isEnabled = hideButton.isEnabled
         hideButton.title = selectedIndex?["hidden"] as? Bool == true ? String(localized: "Afficher") : String(localized: "Masquer")
     }
 
@@ -274,54 +277,51 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
 
     @objc private func createIndex(_ sender: Any?) {
         guard let window, !favorite.readOnly else { return }
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Créer un index")
-        alert.informativeText = String(localized: "Clés dans l’ordre de l’index : 1 croissant, -1 décroissant, ou \"text\", \"2dsphere\", \"hashed\".")
-        alert.addButton(withTitle: String(localized: "Créer"))
-        alert.addButton(withTitle: String(localized: "Annuler"))
-        let width: CGFloat = 380
-        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 132))
-        let keys = NSTextField(frame: NSRect(x: 0, y: 108, width: width, height: 24))
-        keys.placeholderString = String(localized: "{ champ: 1, autre: -1 }")
-        keys.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        keys.setAccessibilityLabel(String(localized: "Clés de l’index"))
-        let name = NSTextField(frame: NSRect(x: 0, y: 76, width: width, height: 24))
-        name.placeholderString = String(localized: "Nom (facultatif)")
-        name.setAccessibilityLabel(String(localized: "Nom de l’index"))
-        let unique = NSButton(checkboxWithTitle: String(localized: "Unique"), target: nil, action: nil)
-        unique.frame = NSRect(x: 0, y: 44, width: width, height: 22)
-        let ttlLabel = NSTextField(labelWithString: String(localized: "TTL (secondes, facultatif) :"))
-        ttlLabel.frame = NSRect(x: 0, y: 6, width: 190, height: 18)
-        let ttl = NSTextField(frame: NSRect(x: 196, y: 2, width: 120, height: 24))
-        ttl.placeholderString = "3600"
-        ttl.setAccessibilityLabel(String(localized: "Durée de vie en secondes"))
-        for view in [keys, name, unique, ttlLabel, ttl] { accessory.addSubview(view) }
-        alert.accessoryView = accessory
-        alert.window.initialFirstResponder = keys
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard let self, response == .alertFirstButtonReturn else { return }
-            var params: [String: Any] = [:]
-            do {
-                let pairs = try ShellSyntax.parsePairs(keys.stringValue)
-                guard !pairs.isEmpty else { throw QueryError(String(localized: "aucune clé")) }
-                params["keys"] = pairs.map { [$0.key, $0.value] }
-            } catch {
-                let detail = Self.syntaxMessage(error)
-                self.show(String(localized: "clés illisibles : \(detail)"), ok: false)
-                return
-            }
-            let trimmedName = name.stringValue.trimmingCharacters(in: .whitespaces)
-            if !trimmedName.isEmpty { params["name"] = trimmedName }
-            if unique.state == .on { params["unique"] = true }
-            let ttlText = ttl.stringValue.trimmingCharacters(in: .whitespaces)
-            if !ttlText.isEmpty {
-                guard let seconds = Int(ttlText), seconds >= 0 else {
-                    self.show(String(localized: "TTL invalide : un nombre de secondes est attendu"), ok: false)
-                    return
+        let sheet = IndexSheetController(rpc: rpc, favorite: favorite, database: database, collection: collection, editing: nil, parent: window)
+        indexSheet = sheet
+        sheet.start { [weak self] params in
+            self?.indexSheet = nil
+            self?.send("indexes.create", params, progress: String(localized: "création de l’index…"), done: String(localized: "index créé"))
+        }
+    }
+
+    /// The sheet of « Créer… », filled with the selected index. TTL and hidden change in place (collMod); otherwise
+    /// the new index is built before the old one is dropped.
+    @objc private func modifyIndex(_ sender: Any?) {
+        guard let window, !favorite.readOnly, let index = selectedIndex, index["name"] as? String != "_id_" else { return }
+        let sheet = IndexSheetController(rpc: rpc, favorite: favorite, database: database, collection: collection, editing: index, parent: window)
+        indexSheet = sheet
+        sheet.start { [weak self] params in
+            self?.indexSheet = nil
+            self?.sendModify(params)
+        }
+    }
+
+    private func sendModify(_ params: [String: Any]) {
+        busy = true
+        updateButtons()
+        show(String(localized: "modification de l’index…"), ok: true)
+        rpc.request(method: "indexes.modify", params: target.merging(params) { $1 }) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.busy = false
+                switch result {
+                case .success(let value):
+                    let object = value as? [String: Any]
+                    let message: String
+                    switch object?["mode"] as? String {
+                    case "collMod": message = String(localized: "index modifié sur place (collMod)")
+                    case "recreated": message = String(localized: "index recréé : mêmes clés, autres options")
+                    default: message = String(localized: "nouvel index créé, puis l’ancien supprimé")
+                    }
+                    self.show(message, ok: true)
+                    self.reload(select: (object?["name"] as? String) ?? (params["newName"] as? String))
+                    self.onChange?()
+                case .failure(let error):
+                    self.show(error.localizedDescription, ok: false)
+                    self.updateButtons()
                 }
-                params["expireAfterSeconds"] = seconds
             }
-            self.send("indexes.create", params, progress: String(localized: "création de l’index…"), done: String(localized: "index créé"))
         }
     }
 
