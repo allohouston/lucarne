@@ -143,7 +143,9 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         preview.onCopy = { [weak self] format in self?.copyQuery(format) }
         preview.onPaste = { [weak self] in self?.paste(nil) }
         preview.onEdit = { [weak self] in
-            guard let self, let field = self.fields?.filter else { return }
+            guard let self else { return }
+            if let onEditText = self.onEditText { return onEditText() }
+            guard let field = self.fields?.filter else { return }
             self.window?.makeFirstResponder(field)
         }
 
@@ -257,6 +259,9 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         guard isCollapsed else { return }
         toggle(nil)
     }
+
+    /// « Éditer » under the preview: the window opens the multi-line query editor.
+    var onEditText: (() -> Void)?
 
     /// Told when the panel opens or closes, so its place in the form can go away with it.
     var onCollapse: ((Bool) -> Void)? {

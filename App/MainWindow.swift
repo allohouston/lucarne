@@ -208,6 +208,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             )
         }
         queryBuilder.onExecute = { [weak self] in self?.executeQuery(nil) }
+        queryBuilder.onEditText = { [weak self] in self?.editQueryText(nil) }
         queryBuilder.onStatus = { [weak self] text, ok in self?.showStatus(text, ok: ok) }
         copyQueryControl.onCopy = { [weak self] format in
             guard let self else { return }
@@ -305,7 +306,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         // A form like Studio 3T's: one labelled line per part of the query.
         pipelineToggle.target = self
         pipelineToggle.action = #selector(togglePipeline(_:))
-        let queryRow = row([formLabel(String(localized: "Filtre")), filterField, queryBuilder.toggleButton, executeButton, copyQueryControl, saveQueryButton, historyPopup])
+        let expandButton = symbolButton(
+            "arrow.up.left.and.arrow.down.right", tip: String(localized: "Éditer la requête sur plusieurs lignes (⌥⌘E)"),
+            target: self, action: #selector(editQueryText(_:))
+        )
+        let queryRow = row([formLabel(String(localized: "Filtre")), filterField, expandButton, queryBuilder.toggleButton, executeButton, copyQueryControl, saveQueryButton, historyPopup])
         let optionRow = row([
             formLabel(String(localized: "Projection")), projectionField,
             formLabel(String(localized: "Tri"), width: 30), sortField,
@@ -1132,6 +1137,40 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         if !update.set.isEmpty { params["set"] = update.set }
         if !update.unset.isEmpty { params["unset"] = update.unset }
         mutate("documents.update", params)
+    }
+
+    /// The whole query, indented on several lines: filter, and projection, sort and limit when set
+    /// (as a `find(…)` chain). Applying it writes the fields back and runs the query.
+    @objc func editQueryText(_ sender: Any?) {
+        guard let window else { return }
+        let body: String
+        do {
+            var query = try queryFields.query()
+            if query.limit == 50 { query.limit = nil }
+            body = MongoQueryText.format(query, style: .shell)
+        } catch {
+            // Not readable as it stands: edit the text as written.
+            body = filterField.stringValue
+        }
+        jsonSheet.show(
+            on: window, title: String(localized: "Requête"), body: body, commitTitle: String(localized: "Appliquer et exécuter"),
+            accepts: { text in
+                do {
+                    _ = try MongoQueryText.parse(text)
+                    return nil
+                } catch MongoQueryText.Error.syntax(let message) {
+                    return String(localized: "requête illisible : \(message)")
+                } catch {
+                    return error.localizedDescription
+                }
+            }
+        ) { [weak self] text in
+            guard let self, let query = try? MongoQueryText.parse(text) else { return }
+            self.queryFields.write(query)
+            self.queryBuilder.load(text: self.filterField.stringValue)
+            self.forgetCount()
+            self.executeQuery(nil)
+        }
     }
 
     @objc private func togglePipeline(_ sender: Any?) {

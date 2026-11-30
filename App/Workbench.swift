@@ -470,6 +470,11 @@ func queryField(_ placeholder: String) -> NSTextField {
     field.placeholderString = placeholder
     field.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
     field.controlSize = .large
+    // One line that scrolls sideways: a long query must not wrap inside the field.
+    field.cell?.usesSingleLineMode = true
+    field.cell?.isScrollable = true
+    field.cell?.wraps = false
+    field.lineBreakMode = .byClipping
     field.translatesAutoresizingMaskIntoConstraints = false
     return field
 }

@@ -11392,6 +11392,70 @@
           }
         }
       }
+    },
+    "Éditer la requête sur plusieurs lignes (⌥⌘E)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit the query on several lines (⌥⌘E)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Éditer la requête sur plusieurs lignes (⌥⌘E)"
+          }
+        }
+      }
+    },
+    "Appliquer et exécuter" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply and Run"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appliquer et exécuter"
+          }
+        }
+      }
+    },
+    "requête illisible : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable query: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "requête illisible : %@"
+          }
+        }
+      }
+    },
+    "Éditer la requête…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Query…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Éditer la requête…"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
