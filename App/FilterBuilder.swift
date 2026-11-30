@@ -500,6 +500,47 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         select(nil)
     }
 
+    // MARK: From the results
+
+    /// « Filtrer sur cette valeur », « Exclure… », « ≥… », « ≤… »: a rule on `path`, added to the filter (all to be
+    /// true); a rule of the top group on the same field and operator gets the new value instead. Opens the panel.
+    /// False when the filter does not read: nothing is changed.
+    @discardableResult
+    func addRule(path: String, value: Any, op raw: String) -> Bool {
+        open()
+        if let field = fields?.filter, field.stringValue != lastText { load(text: field.stringValue) }
+        let value = MongoValue(any: value)
+        let op = FilterOperator(rawValue: raw) ?? .eq
+        let rule = op == .eq && value == .null ? FilterRule(path: path, op: .isNull) : FilterRule(path: path, op: op, values: [value])
+        switch mode {
+        case .rules:
+            if group.kind != .and { group = FilterGroup(kind: .and, items: [.group(group)]) }
+            let same = group.items.firstIndex {
+                if case .rule(let existing) = $0 { return existing.path == path && existing.op == rule.op }
+                return false
+            }
+            if let same {
+                group.items[same] = .rule(rule)
+                selected = [same]
+            } else {
+                group.items.append(.rule(rule))
+                selected = [group.items.count - 1]
+            }
+            modelChanged()
+            return true
+        case .advanced:
+            // The filter stays as written, the rule added beside it.
+            guard let current = try? QueryFields.filterObject(lastText), let fragment = FilterModel.fragment(rule) else { return false }
+            let text = MongoQueryText.format(MongoObject([("$and", .array([.object(current), .object(fragment)]))]), style: .shellCompact)
+            onChange?(text)
+            load(text: text)
+            return true
+        case .unreadable(let message):
+            onStatus?(String(localized: "filtre invalide : \(message)"), false)
+            return false
+        }
+    }
+
     // MARK: Copy and paste
 
     /// A selected rule: its fragment, `{ status: "active" }`; a selected group: its filter; else the whole query.

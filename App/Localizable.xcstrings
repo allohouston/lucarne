@@ -929,6 +929,22 @@
         }
       }
     },
+    "Exclure cette valeur" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exclude This Value"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exclure cette valeur"
+          }
+        }
+      }
+    },
     "existe" : {
       "localizations" : {
         "en" : {
@@ -9085,6 +9101,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vue table"
+          }
+        }
+      }
+    },
+    "≤ cette valeur" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "≤ This Value"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "≤ cette valeur"
+          }
+        }
+      }
+    },
+    "≥ cette valeur" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "≥ This Value"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "≥ cette valeur"
           }
         }
       }

@@ -494,9 +494,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             self?.loadStats(connection: id, database: database, collections: names)
         }
         reloadSidebar()
-        results.onFilterValue = { [weak self] path, value in
-            guard let self else { return }
-            self.setFilter(compactJSON([path: value]))
+        results.onFilterValue = { [weak self] path, value, op in
+            guard let self, self.queryBuilder.addRule(path: path, value: value, op: op) else { return }
             self.executeQuery(nil)
         }
         results.onOpenValue = { [weak self] id, path, value in
