@@ -476,6 +476,17 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             self.setFilter(compactJSON([path: value]))
             self.executeQuery(nil)
         }
+        results.onSortCollection = { [weak self] path, direction in
+            guard let self, let selection = self.selection else { return }
+            self.sortField.stringValue = compactJSON([path: direction])
+            self.resetPage()
+            self.runFind(database: selection.database, collection: selection.collection, record: true)
+        }
+        results.onLocalSort = { [weak self] column in
+            self?.showStatus(
+                String(localized: "« \(column) » trié sur les documents affichés · ⌥-clic sur l’en-tête pour trier toute la collection"), ok: true
+            )
+        }
         results.onOpenValue = { [weak self] id, path, value in
             self?.editValue(id: id, path: path, value: value)
         }

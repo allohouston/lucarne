@@ -36,6 +36,10 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     var onEditError: ((String) -> Void)?
     /// « Filtrer sur cette valeur » : the field's path and its value, Extended JSON.
     var onFilterValue: ((String, Any) -> Void)?
+    /// Sort the whole collection on the server: the field's path and 1 or -1.
+    var onSortCollection: ((String, Int) -> Void)?
+    /// A click on a header sorted the documents on screen only: the column's name.
+    var onLocalSort: ((String) -> Void)?
     var rootTitle = String(localized: "Documents")
     private let table = DragTable()
     private let crumbBar = NSStackView()
@@ -56,6 +60,8 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     private var drill: [String] = []
     /// The expanded columns of each level above the current drill, restored when going back up.
     private var drillExpanded: [Set<[String]>] = []
+    /// The rows on screen sorted on a column (click on its header): only what is loaded, not the collection.
+    private var localSort: (path: [String], documentID: Bool, ascending: Bool)?
     private var expanded: [Set<[String]>] = [[]]
     private var edits: [String: String] = [:]
     private var keepNavigation = false
@@ -213,6 +219,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         if !keepDrill {
             drill = []
             drillExpanded = []
+            localSort = nil
         }
         let drillLevel = expanded.first ?? []
         self.documents = documents
@@ -404,6 +411,8 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
+        // Editing ends by itself when the table rebuilds under it: the row and column it names are gone.
+        guard !buildingColumns else { return }
         guard let field = notification.object as? NSTextField,
               let raw = field.identifier?.rawValue else { return }
         let parts = raw.split(separator: "\u{1e}", maxSplits: 1).map(String.init)
@@ -411,7 +420,9 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
               lines.indices.contains(row), columns.indices.contains(index),
               let target = editTarget(lines[row], columns[index]) else { return }
         let original = cellText(target.value, truncate: false)
-        if NSApp.currentEvent?.keyCode == 53 {
+        // Escape cancels. Only a key event has a keyCode: editing also ends when the table reloads under it
+        // (a query's answer), and reading keyCode on that event raises an exception.
+        if let event = NSApp.currentEvent, event.type == .keyDown || event.type == .keyUp, event.keyCode == 53 {
             edits.removeValue(forKey: raw)
             field.stringValue = displayText(target.value)
             return
@@ -540,6 +551,18 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
                 cell: column.flatMap { value(lines[row], $0) },
                 path: column.flatMap { trail.isEmpty && !$0.isIndex && !$0.isDocumentID ? (lines[row].base + $0.path).joined(separator: ".") : nil }
             )
+        }
+        if menu === headerMenu, let index = modelColumn(view), let path = serverSortPath(columns[index]) {
+            for (title, direction) in [
+                (String(localized: "Trier toute la collection par « \(path) », croissant"), 1),
+                (String(localized: "Trier toute la collection par « \(path) », décroissant"), -1),
+            ] {
+                let item = NSMenuItem(title: title, action: #selector(sortCollectionClicked(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = [path, direction] as [Any]
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
         }
         if menu === headerMenu, trail.isEmpty, drill.isEmpty, layoutKey != nil {
             addLayoutItems(to: menu, view: view)
@@ -754,7 +777,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     // MARK: Modèle affiché
 
     private func rebuild() {
-        lines = makeLines()
+        lines = sortedLines(makeLines())
         columns = makeColumns()
         edits = [:]
         table.pressedColumn = -1
@@ -772,11 +795,71 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             tableColumn.width = fittingWidth(column, lines: lines.prefix(50), limit: 320)
             tableColumn.minWidth = column.isIndex ? 40 : 60
             tableColumn.isHidden = column.id != "_id" && layout?.hidden.contains(column.id) == true
+            if !column.isIndex {
+                tableColumn.sortDescriptorPrototype = NSSortDescriptor(key: String(index), ascending: true)
+            }
             table.addTableColumn(tableColumn)
+        }
+        // The header shows the sort of the rows on screen, when its column is still there.
+        if let localSort, let index = columns.firstIndex(where: { $0.path == localSort.path && $0.isDocumentID == localSort.documentID && !$0.residual }) {
+            table.sortDescriptors = [NSSortDescriptor(key: String(index), ascending: localSort.ascending)]
+        } else {
+            table.sortDescriptors = []
         }
         table.reloadData()
         updateCrumbs()
         onSelection?(0)
+    }
+
+    // MARK: Tri
+
+    /// A click on a header sorts the rows on screen; with ⌥, the whole collection on the server.
+    func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+        guard !buildingColumns, let descriptor = tableView.sortDescriptors.first, let key = descriptor.key,
+              let index = Int(key), columns.indices.contains(index) else { return }
+        let column = columns[index]
+        if NSEvent.modifierFlags.contains(.option), let path = serverSortPath(column) {
+            sortCollection(path, descriptor.ascending ? 1 : -1)
+            return
+        }
+        localSort = (column.path, column.isDocumentID, descriptor.ascending)
+        lines = sortedLines(lines)
+        edits = [:]
+        table.reloadData()
+        onLocalSort?(column.id)
+    }
+
+    private func sortedLines(_ unsorted: [Line]) -> [Line] {
+        guard let localSort else { return unsorted }
+        let column = Column(path: localSort.path, id: "", isDocumentID: localSort.documentID)
+        let keyed = unsorted.enumerated().map { (offset: $0.offset, line: $0.element, key: sortKey(value($0.element, column))) }
+        return keyed.sorted { a, b in
+            let order = compareSortKeys(a.key, b.key)
+            if order == .orderedSame { return a.offset < b.offset }
+            return localSort.ascending ? order == .orderedAscending : order == .orderedDescending
+        }.map(\.line)
+    }
+
+    /// The path the server sorts on for this column: the field from the top of the document.
+    private func serverSortPath(_ column: Column) -> String? {
+        guard trail.isEmpty, layoutKey != nil, !column.isIndex, !column.residual else { return nil }
+        let parts = column.isDocumentID ? ["_id"] : drill + column.path
+        guard !parts.isEmpty, !parts.contains(where: { $0.isEmpty || $0.hasPrefix("$") }) else { return nil }
+        return parts.joined(separator: ".")
+    }
+
+    private func sortCollection(_ path: String, _ direction: Int) {
+        localSort = nil
+        buildingColumns = true
+        table.sortDescriptors = []
+        buildingColumns = false
+        onSortCollection?(path, direction)
+    }
+
+    @objc private func sortCollectionClicked(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? [Any], pair.count == 2,
+              let path = pair[0] as? String, let direction = pair[1] as? Int else { return }
+        sortCollection(path, direction)
     }
 
     // MARK: Largeur et disposition des colonnes
@@ -1001,6 +1084,55 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             if let symbol = valueSymbol(value(line, column)) { return symbol }
         }
         return "square"
+    }
+}
+
+/// What a cell sorts by: missing and null first, then booleans, numbers, dates, text, and the rest by its text.
+private enum SortKey {
+    case missing
+    case flag(Bool)
+    case number(Double)
+    case date(String)
+    case text(String)
+
+    var rank: Int {
+        switch self {
+        case .missing: return 0
+        case .flag: return 1
+        case .number: return 2
+        case .date: return 3
+        case .text: return 4
+        }
+    }
+}
+
+private func sortKey(_ value: Any?) -> SortKey {
+    if value == nil || value is NSNull { return .missing }
+    if let flag = boolValue(value) { return .flag(flag) }
+    if let number = value as? NSNumber { return .number(number.doubleValue) }
+    if let object = value as? [String: Any], object.count == 1,
+       let text = (object["$numberLong"] ?? object["$numberDecimal"] ?? object["$numberDouble"] ?? object["$numberInt"]) as? String,
+       let number = Double(text) {
+        return .number(number)
+    }
+    if let date = dateText(value) { return .date(date) }
+    if let text = value as? String { return .text(text) }
+    return .text(cellText(value, truncate: false))
+}
+
+private func compareSortKeys(_ a: SortKey, _ b: SortKey) -> ComparisonResult {
+    if a.rank != b.rank { return a.rank < b.rank ? .orderedAscending : .orderedDescending }
+    switch (a, b) {
+    case (.flag(let x), .flag(let y)):
+        return x == y ? .orderedSame : (!x ? .orderedAscending : .orderedDescending)
+    case (.number(let x), .number(let y)):
+        return x == y ? .orderedSame : (x < y ? .orderedAscending : .orderedDescending)
+    case (.date(let x), .date(let y)):
+        return x == y ? .orderedSame : (x < y ? .orderedAscending : .orderedDescending)
+    case (.text(let x), .text(let y)):
+        return x.localizedStandardCompare(y)
+    default:
+        return .orderedSame
     }
 }
 

@@ -8336,6 +8336,54 @@
           }
         }
       }
+    },
+    "Trier toute la collection par « %@ », croissant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sort the whole collection by “%@”, ascending"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trier toute la collection par « %@ », croissant"
+          }
+        }
+      }
+    },
+    "Trier toute la collection par « %@ », décroissant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sort the whole collection by “%@”, descending"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trier toute la collection par « %@ », décroissant"
+          }
+        }
+      }
+    },
+    "« %@ » trié sur les documents affichés · ⌥-clic sur l’en-tête pour trier toute la collection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” sorted on the documents shown · ⌥-click the header to sort the whole collection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » trié sur les documents affichés · ⌥-clic sur l’en-tête pour trier toute la collection"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
