@@ -280,10 +280,12 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             cell.dot.isHidden = true
             cell.count.stringValue = node.children.map { "\($0.count)" } ?? ""
         case .collection:
+            // In its connection's color, like the connection's name; plain when the connection has none.
+            let own = favoriteColor(roots.first { $0.id == node.connectionId }?.color)
             cell.label.font = .systemFont(ofSize: 12, weight: .regular)
-            cell.label.textColor = .labelColor
+            cell.label.textColor = own ?? .labelColor
             cell.icon.image = symbol("tablecells", pointSize: 12)
-            cell.icon.contentTintColor = .secondaryLabelColor
+            cell.icon.contentTintColor = own ?? .secondaryLabelColor
             cell.dot.isHidden = true
             cell.count.stringValue = countBadge(for: node)
         }
