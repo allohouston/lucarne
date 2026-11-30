@@ -1055,17 +1055,65 @@ private func pin(_ child: NSView, to parent: NSView) {
     ])
 }
 
-/// The columns of `documents`: `_id` first, then `name`, then the documents' own field order (`order`, as
-/// stored in MongoDB), then any field it does not know, alphabetically.
+/// The columns of `documents`, by role, then in the documents' own field order (`order`, as stored in
+/// MongoDB) within a role, then alphabetically for fields that order does not know:
+/// `_id`, `name`, the other naming fields, plain values, large values (objects, arrays, long texts, images),
+/// tracking fields (`createdAt`, `updatedBy`…), fields in few documents, technical fields (`__v`, `_x`).
 func columnKeys(in documents: [[String: Any]], order: [String] = []) -> [String] {
     var keys = Set<String>()
+    var present: [String: Int] = [:]
+    var large: [String: Int] = [:]
     for document in documents {
         keys.formUnion(document.keys)
+        for (key, value) in document {
+            present[key, default: 0] += 1
+            if isLargeValue(value) { large[key, default: 0] += 1 }
+        }
     }
     var ordered = order.filter { keys.contains($0) }
     ordered += keys.subtracting(ordered).sorted()
-    let leading = ["_id", "name"].filter { keys.contains($0) }
-    return leading + ordered.filter { !leading.contains($0) }
+    let position = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($1, $0) })
+    func rank(_ key: String) -> (Int, Int) {
+        if key == "_id" { return (0, 0) }
+        if key == "name" { return (1, 0) }
+        if let naming = namingFields.firstIndex(of: key) { return (2, naming) }
+        if key == "__v" || key == "_class" || key.hasPrefix("_") { return (7, 0) }
+        if let tracking = trackingRank(key) { return (5, tracking) }
+        let count = present[key] ?? 0
+        if documents.count >= 10, count * 10 < documents.count { return (6, 0) }
+        if count > 0, (large[key] ?? 0) * 2 > count { return (4, 0) }
+        return (3, 0)
+    }
+    return ordered.sorted { a, b in
+        let ra = rank(a), rb = rank(b)
+        if ra != rb { return ra < rb }
+        return position[a]! < position[b]!
+    }
+}
+
+/// Fields that name a document, right after `name`, in this order.
+private let namingFields = ["title", "label", "slug", "email", "code", "type", "status"]
+
+/// `createdAt`, `createdBy`, `updatedAt`, `updatedByName`, `deletedAt`…: created, then updated, then deleted,
+/// and within each the date before the author. Nil for any other field (`deleted` alone is a flag).
+private func trackingRank(_ key: String) -> Int? {
+    let events = [("created", 0), ("updated", 1), ("modified", 1), ("deleted", 2)]
+    let details = ["At", "Date", "On", "By", "ById", "ByName"]
+    for (prefix, event) in events where key.hasPrefix(prefix) {
+        let rest = String(key.dropFirst(prefix.count))
+        if let detail = details.firstIndex(of: rest) {
+            return event * 10 + detail
+        }
+    }
+    return nil
+}
+
+/// A value that takes room without saying much in a cell: an object, an array, a long text, an image or
+/// binary data.
+private func isLargeValue(_ value: Any) -> Bool {
+    if let text = value as? String { return text.count > 200 || text.hasPrefix("data:") }
+    if let object = value as? [String: Any], object["$binary"] != nil { return true }
+    return !isScalar(value)
 }
 
 func isScalar(_ value: Any?) -> Bool {
