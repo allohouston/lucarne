@@ -49,6 +49,7 @@ enum SideAction {
     case refreshDatabases, editConnection, reconnect, disconnect
     case createCollection, dropDatabase
     case open, openInTab, showIndexes, renameCollection, dropCollection
+    case exportCollection, exportDatabase
 }
 
 final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
@@ -522,6 +523,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             refresh.representedObject = node
             menu.addItem(refresh)
             add(String(localized: "Nouvelle collection…"), .createCollection, enabled: writable)
+            add(String(localized: "Exporter la base…"), .exportDatabase)
             copy(String(localized: "Copier le nom"), node.name)
             menu.addItem(.separator())
             add(String(localized: "Supprimer la base…"), .dropDatabase, enabled: writable)
@@ -531,6 +533,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             add(String(localized: "Ouvrir"), .open)
             add(String(localized: "Ouvrir dans un nouvel onglet"), .openInTab)
             add(String(localized: "Index…"), .showIndexes)
+            add(String(localized: "Exporter…"), .exportCollection)
             menu.addItem(.separator())
             copy(String(localized: "Copier le nom"), node.name)
             copy(String(localized: "Copier « db.getCollection(…) »"), "db.getSiblingDB(\(Self.quoted(node.database ?? ""))).getCollection(\(Self.quoted(node.name)))")

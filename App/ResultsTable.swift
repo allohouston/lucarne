@@ -548,6 +548,9 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             menu.addItem(.separator())
             windowItem(String(localized: "Copier le document"), #selector(MainWindowController.copyDocuments(_:)))
             addPasteItem(to: menu)
+            let export = NSMenuItem(title: String(localized: "Exporter la sélection…"), action: #selector(MainWindowController.exportDocuments(_:)), keyEquivalent: "")
+            export.tag = MainWindowController.exportSelectionTag
+            menu.addItem(export)
         }
         if let cell, !(cell is NSNull) || path != nil {
             localItem(String(localized: "Copier la valeur"), #selector(copyCellValue(_:)), cell)

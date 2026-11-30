@@ -1555,24 +1555,53 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             showStatus(String(localized: "aucune collection"), ok: false)
             return
         }
-        guard exporter == nil else {
-            showStatus(String(localized: "un export est déjà en cours"), ok: false)
-            return
-        }
+        guard let favorite = sessions.first(where: { $0.id == id }) else { return }
         guard let filter = parseFilter() else { return }
         let projection = optionalJSON(projectionField.stringValue, label: String(localized: "projection"))
         let sort = optionalJSON(sortField.stringValue, label: String(localized: "tri"))
         guard projection.ok, sort.ok else { return }
-        let request = ExportRequest(
-            connection: id, database: selection.database, collection: selection.collection,
-            filter: filter, filterText: filterField.stringValue, projection: projection.value, sort: sort.value,
-            shown: results.snapshot()
+        var source = ExportSource(
+            favorite: favorite, database: selection.database, collections: [selection.collection], wholeDatabase: false
         )
-        let exporter = ExportController(rpc: rpc, request: request, parent: window)
+        source.filter = filter
+        source.filterText = filterField.stringValue
+        source.projection = projection.value
+        source.sort = sort.value
+        source.selectedIds = results.isSteppedInto ? [] : results.selectedDocuments().compactMap { $0["_id"] }
+        source.preferSelection = (sender as? NSMenuItem)?.tag == Self.exportSelectionTag
+        startExport(source, rpc: rpc, window: window)
+    }
+
+    /// The tag of « Exporter la sélection… »: the export opens on the selected documents.
+    static let exportSelectionTag = 7301
+
+    private func startExport(_ source: ExportSource, rpc: AppEngine, window: NSWindow) {
+        guard exporter == nil else {
+            showStatus(String(localized: "un export est déjà en cours"), ok: false)
+            return
+        }
+        let exporter = ExportController(rpc: rpc, source: source, parent: window)
         self.exporter = exporter
         exporter.start { [weak self] message, ok in
             self?.exporter = nil
             if let message { self?.showStatus(message, ok: ok) }
+        }
+    }
+
+    /// Export from the sidebar: a whole collection, or the collections of a database (listed first if needed).
+    private func exportFromSidebar(connection id: String, database: String, collection: String?) {
+        guard let rpc, let window, let favorite = sessions.first(where: { $0.id == id }) else { return }
+        if let collection {
+            startExport(ExportSource(favorite: favorite, database: database, collections: [collection], wholeDatabase: false), rpc: rpc, window: window)
+            return
+        }
+        loadCollections(connection: id, database: database) { [weak self] names in
+            guard let self, let names else { return }
+            guard !names.isEmpty else {
+                self.showStatus(String(localized: "aucune collection à exporter"), ok: false)
+                return
+            }
+            self.startExport(ExportSource(favorite: favorite, database: database, collections: names, wholeDatabase: true), rpc: rpc, window: window)
         }
     }
 
@@ -1904,6 +1933,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             browseCollection(database: database, collection: node.name)
         case .openInTab:
             openCollectionTab(connection: id, database: database, collection: node.name)
+        case .exportCollection:
+            exportFromSidebar(connection: id, database: database, collection: node.name)
+        case .exportDatabase:
+            exportFromSidebar(connection: id, database: node.name, collection: nil)
         case .showIndexes:
             guard let rpc, let favorite = sessions.first(where: { $0.id == id }) else { return }
             showIndexPanel(rpc: rpc, favorite: favorite, database: database, collection: node.name)
