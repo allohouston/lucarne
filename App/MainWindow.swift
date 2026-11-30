@@ -878,7 +878,21 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 guard let self else { return }
                 switch result {
                 case .success:
-                    if self.store.contains(favorite.id) {
+                    if let stored = self.store.favorites.first(where: { $0.id == favorite.id }) {
+                        // It worked: the changes made in the connection window are kept, without « Enregistrer ».
+                        // What the app stored meanwhile (password flag, key and certificate access) stays.
+                        var saved = favorite
+                        saved.hasPassword = stored.hasPassword
+                        if var tunnel = saved.ssh, tunnel.identityBookmark == nil {
+                            tunnel.identityFile = tunnel.identityFile ?? stored.ssh?.identityFile
+                            tunnel.identityBookmark = stored.ssh?.identityBookmark
+                            saved.ssh = tunnel
+                        }
+                        if saved.caBookmark == nil { saved.caBookmark = stored.caBookmark }
+                        if saved != stored {
+                            try? self.store.upsert(saved, makeLast: false)
+                            self.reloadSidebar()
+                        }
                         try? self.store.markLast(favorite.id)
                     }
                     guard self.sessions.contains(where: { $0.id == requested }) else {

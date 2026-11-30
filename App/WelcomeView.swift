@@ -305,17 +305,7 @@ private final class RecentConnectionRow: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    /// The host of the URI, without the credentials, and the SSH host when the connection goes through a tunnel.
-    static func detail(of favorite: Favorite) -> String {
-        // By hand: URLComponents rejects the host lists of replica sets (`h1:27017,h2:27017`).
-        var rest = Substring(favorite.uri)
-        if let scheme = rest.range(of: "://") { rest = rest[scheme.upperBound...] }
-        rest = rest.prefix { $0 != "/" && $0 != "?" }
-        if let at = rest.lastIndex(of: "@") { rest = rest[rest.index(after: at)...] }
-        let host = String(rest)
-        guard let ssh = favorite.ssh, !ssh.host.isEmpty else { return host }
-        return String(localized: "\(host) via \(ssh.host)")
-    }
+    static func detail(of favorite: Favorite) -> String { favoriteSummary(favorite) }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -343,4 +333,16 @@ private final class RecentConnectionRow: NSView {
         onClick()
         return true
     }
+}
+
+/// The host of the URI, without the credentials, and the SSH host when the connection goes through a tunnel.
+func favoriteSummary(_ favorite: Favorite) -> String {
+    // By hand: URLComponents rejects the host lists of replica sets (`h1:27017,h2:27017`).
+    var rest = Substring(favorite.uri)
+    if let scheme = rest.range(of: "://") { rest = rest[scheme.upperBound...] }
+    rest = rest.prefix { $0 != "/" && $0 != "?" }
+    if let at = rest.lastIndex(of: "@") { rest = rest[rest.index(after: at)...] }
+    let host = String(rest)
+    guard let ssh = favorite.ssh, !ssh.host.isEmpty else { return host }
+    return String(localized: "\(host) via \(ssh.host)")
 }
