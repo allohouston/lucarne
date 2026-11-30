@@ -164,3 +164,93 @@ final class ExportTests: XCTestCase {
         }
     }
 }
+
+final class ExportFormatTests: XCTestCase {
+    private let sample: Document = [
+        "_id": ObjectId("64b7f0c2a1b2c3d4e5f60718")!,
+        "n": Int32(7),
+        "big": 9_007_199_254_740_993,
+        "at": Date(timeIntervalSince1970: 1_700_000_000),
+        "ok": true,
+        "name": "A & <B>\u{1}",
+        "address": ["city": "Lyon"] as Document,
+    ]
+
+    func testJSONLinesWritesOneDocumentPerLine() {
+        var exporter = DocumentExporter(format: .jsonLines(canonical: false))
+        let text = exporter.header + exporter.row(sample) + exporter.row(sample) + exporter.footer
+        XCTAssertEqual(text.split(separator: "\n").count, 2)
+        XCTAssertTrue(text.hasPrefix("{\"_id\":{\"$oid\":\"64b7f0c2a1b2c3d4e5f60718\"}"))
+    }
+
+    func testCSVSemicolonQuotesOnlyWhatItMust() {
+        var exporter = DocumentExporter(format: .csv(fields: ["n", "address.city", "name"], separator: ";"))
+        XCTAssertEqual(exporter.header, "n;address.city;name\r\n")
+        XCTAssertEqual(DocumentExporter.csvCell("a;b", ";"), "\"a;b\"")
+        XCTAssertEqual(DocumentExporter.csvCell("a,b", ";"), "a,b")
+        XCTAssertEqual(DocumentExporter.csvCell("a\r\nb"), "\"a\r\nb\"")
+        XCTAssertTrue(exporter.row(sample).hasPrefix("7;Lyon;"))
+    }
+
+    func testFieldPathsFollowTheDocumentsAndFlattenSubdocuments() {
+        let other: Document = ["extra": 1, "_id": 2]
+        XCTAssertEqual(DocumentExporter.fieldPaths([sample, other]), ["_id", "n", "big", "at", "ok", "name", "address.city", "extra"])
+    }
+
+    func testXLSXCellsKeepTheirTypes() {
+        var exporter = DocumentExporter(format: .xlsx(fields: ["n", "big", "at", "ok", "name"]))
+        XCTAssertTrue(exporter.header.contains("<c r=\"A1\" t=\"inlineStr\" s=\"2\">"))
+        let row = exporter.row(sample)
+        XCTAssertTrue(row.hasPrefix("<row r=\"2\"><c r=\"A2\"><v>7</v></c>"))
+        XCTAssertTrue(row.contains("<c r=\"B2\" t=\"inlineStr\"><is><t xml:space=\"preserve\">9007199254740993</t>"))
+        XCTAssertTrue(row.contains("<c r=\"C2\" s=\"1\"><v>45244.92592592592</v></c>") || row.contains("<c r=\"C2\" s=\"1\"><v>45244.9259259259"))
+        XCTAssertTrue(row.contains("<c r=\"D2\" t=\"b\"><v>1</v></c>"))
+        XCTAssertTrue(row.contains("A &amp; &lt;B&gt;</t>"))
+        XCTAssertEqual(XLSXSheet.columnName(0), "A")
+        XCTAssertEqual(XLSXSheet.columnName(25), "Z")
+        XCTAssertEqual(XLSXSheet.columnName(26), "AA")
+        XCTAssertEqual(XLSXSheet.columnName(701), "ZZ")
+        XCTAssertEqual(XLSXPackage.sheetNames(["a/b", "A:B", "x".padding(toLength: 40, withPad: "x", startingAt: 0)]), ["ab", "AB (2)", String(repeating: "x", count: 31)])
+    }
+
+    func testXLSXPackageIsAValidZip() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var exporter = DocumentExporter(format: .xlsx(fields: ["_id", "n", "at", "name"]))
+        let rows = directory.appendingPathComponent("rows.xml")
+        try Data((exporter.header + exporter.row(sample) + exporter.row(sample)).utf8).write(to: rows)
+        let book = directory.appendingPathComponent("book.xlsx")
+        try XLSXPackage.write(sheets: [.init(name: "export", rows: rows)], to: book)
+        if let keep = ProcessInfo.processInfo.environment["LUCARNE_XLSX_OUT"] {
+            try? FileManager.default.removeItem(atPath: keep)
+            try FileManager.default.copyItem(at: book, to: URL(fileURLWithPath: keep))
+        }
+        let unzip = Process()
+        unzip.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        unzip.arguments = ["-tq", book.path]
+        unzip.standardOutput = FileHandle.nullDevice
+        try unzip.run()
+        unzip.waitUntilExit()
+        XCTAssertEqual(unzip.terminationStatus, 0)
+    }
+
+    func testGzipFileWriterRoundTrips() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gz")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let text = String(repeating: "lucarne ", count: 50_000)
+        let writer = try GzipFileWriter(url: url)
+        try writer.write(Data(text.utf8))
+        try writer.close()
+        let gunzip = Process()
+        gunzip.executableURL = URL(fileURLWithPath: "/usr/bin/gunzip")
+        gunzip.arguments = ["-c", url.path]
+        let pipe = Pipe()
+        gunzip.standardOutput = pipe
+        try gunzip.run()
+        let output = pipe.fileHandleForReading.readDataToEndOfFile()
+        gunzip.waitUntilExit()
+        XCTAssertEqual(gunzip.terminationStatus, 0)
+        XCTAssertEqual(String(data: output, encoding: .utf8), text)
+    }
+}

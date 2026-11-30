@@ -46,7 +46,7 @@ public final class SwiftEngine {
             "databases.list",
             "collections.list", "collections.stats", "collections.create", "collections.rename", "collections.drop",
             "databases.drop", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
-            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.stats", "indexes.create", "indexes.drop", "indexes.hide", "explain.find",
+            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.stats", "export.metadata", "indexes.create", "indexes.drop", "indexes.hide", "explain.find",
             "documents.canonical", "documents.paste", "journal.operations",
             "journal.documents", "journal.restore", "queries.cancel":
             return true
@@ -336,6 +336,37 @@ public final class SwiftEngine {
                 let batch = (indexes["cursor"] as? Document)?["firstBatch"] as? Document
                 return ["indexes": (batch?.values ?? []).compactMap { ($0 as? Document).map(Self.indexObject(from:)) }]
             }
+        case "export.metadata":
+            // The `.metadata.json` of a mongodump folder: the collection's options and indexes, for mongorestore.
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                return try await self.reconnecting(id) { session in
+                    let listed = try await Self.command(
+                        session, database, ["listCollections": 1, "filter": ["name": collection] as Document], writable: false
+                    )
+                    let info = (((listed["cursor"] as? Document)?["firstBatch"] as? Document)?.values.first) as? Document
+                    let indexes = try await Self.command(
+                        session, database, ["listIndexes": collection, "cursor": ["batchSize": 10_000] as Document], writable: false
+                    )
+                    var specs = Document(isArray: true)
+                    for case var index as Document in ((indexes["cursor"] as? Document)?["firstBatch"] as? Document)?.values ?? [] {
+                        index["ns"] = nil
+                        specs.append(index)
+                    }
+                    var metadata: Document = [
+                        "indexes": specs,
+                        "collectionName": collection,
+                        "type": info?["type"] as? String ?? "collection",
+                    ]
+                    metadata["options"] = (info?["options"] as? Document) ?? Document()
+                    if let uuid = (info?["info"] as? Document)?["uuid"] as? Binary, uuid.data.count == 16 {
+                        metadata["uuid"] = uuid.data.map { String(format: "%02x", $0) }.joined()
+                    }
+                    return ["text": EJSON.text(from: metadata, canonical: true)]
+                }
+            }
         case "indexes.stats":
             run(completion) {
                 let id = try Self.required(params, "connection")
@@ -620,7 +651,7 @@ public final class SwiftEngine {
             let id = try Self.required(params, "connection")
             let database = try Self.required(params, "database")
             let collection = try Self.required(params, "collection")
-            var exporter = try DocumentExporter(params: params)
+            var params = params
             var filter = try Self.optionalDocument(params, "filter")
             if let tag = running.tag { filter["$comment"] = tag }
             let projection = params["projection"] != nil ? try Self.optionalDocument(params, "projection") : nil
@@ -628,14 +659,30 @@ public final class SwiftEngine {
             // Not `reconnecting`: running it again after part of the file was written would write those documents twice.
             let session = try await self.ready(id)
             try self.attach(running, to: session)
-            var query = session.cluster[database][collection].find(filter).batchSize(1000)
-            if let projection { query = query.project(projection) }
-            if let sort { query = query.sort(sort) }
+            func find() -> FindQueryBuilder {
+                var query = session.cluster[database][collection].find(filter).batchSize(1000)
+                if let projection { query = query.project(projection) }
+                if let sort { query = query.sort(sort) }
+                return query
+            }
+            // CSV and Excel without chosen columns: the fields of the first thousand documents.
+            var fields = (params["fields"] as? [Any])?.compactMap { $0 as? String } ?? []
+            if DocumentExporter.needsFields(params), fields.isEmpty {
+                fields = DocumentExporter.fieldPaths(try await find().limit(1000).drain())
+                if fields.isEmpty { fields = ["_id"] }
+                params["fields"] = fields
+            }
+            var exporter = try DocumentExporter(params: params)
             var buffer = Data(exporter.header.utf8)
             var count = 0
-            for try await document in query {
+            var truncated = false
+            for try await document in find() {
                 try Task.checkCancellation()
-                buffer.append(contentsOf: exporter.row(document).utf8)
+                if exporter.isFull {
+                    truncated = true
+                    break
+                }
+                buffer.append(exporter.rowData(document))
                 count += 1
                 if buffer.count >= 1 << 20 {
                     try write(buffer)
@@ -646,7 +693,7 @@ public final class SwiftEngine {
             buffer.append(contentsOf: exporter.footer.utf8)
             try write(buffer)
             onProgress(count)
-            return ["exported": count]
+            return ["exported": count, "fields": fields, "truncated": truncated]
         }
     }
 
