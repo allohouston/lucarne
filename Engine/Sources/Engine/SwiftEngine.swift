@@ -174,7 +174,7 @@ public final class SwiftEngine {
                         .limit(Self.clampLimit(Self.number(params["limit"]) ?? Double(Self.pageLimit)))
                         .drain()
                 }
-                return ["documents": documents.map(EJSON.object(from:))]
+                return ["documents": documents.map(EJSON.object(from:)), "fields": Self.fieldOrder(documents)]
             }
         case "documents.count":
             run(completion) {
@@ -321,7 +321,7 @@ public final class SwiftEngine {
                 } else {
                     documents = try await self.reconnecting(id, drain)
                 }
-                return ["documents": documents.map(EJSON.object(from:))]
+                return ["documents": documents.map(EJSON.object(from:)), "fields": Self.fieldOrder(documents)]
             }
         case "indexes.list":
             run(completion) {
@@ -1554,6 +1554,19 @@ public final class SwiftEngine {
             throw SwiftEngineError.failure(String(localized: "\(key) invalide", bundle: .module))
         }
         return seconds
+    }
+
+    /// The top-level keys of `documents` in the order they first appear. The relaxed objects sent beside it
+    /// are dictionaries and forget that order; the results table shows its columns in it.
+    static func fieldOrder(_ documents: [Document]) -> [String] {
+        var seen = Set<String>()
+        var order: [String] = []
+        for document in documents {
+            for key in document.keys where seen.insert(key).inserted {
+                order.append(key)
+            }
+        }
+        return order
     }
 
     private static func clampSkip(_ skip: Double) -> Int {

@@ -6,6 +6,8 @@ struct ResultTab {
     var database: String?
     var collection: String?
     var documents: [[String: Any]] = []
+    /// The documents' field order, for the columns.
+    var fields: [String] = []
     var filter = "{}"
     var projection = ""
     var sort = ""

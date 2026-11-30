@@ -1350,9 +1350,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 switch result {
                 case .success(let value):
                     let documents = documentList(value)
+                    let fields = fieldList(value)
                     self.results.rootTitle = collection
-                    self.results.show(documents: documents)
-                    self.rememberTab(documents: documents, title: collection)
+                    self.results.show(documents: documents, fields: fields)
+                    self.rememberTab(documents: documents, fields: fields, title: collection)
                     self.updatePager(shown: documents.count, paging: paging)
                     if method == "aggregate.run" {
                         self.aggregationEditor?.showResult(
@@ -2161,12 +2162,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         tabs[tabIndex].database = selection?.database
         tabs[tabIndex].collection = selection?.collection
         tabs[tabIndex].documents = results.snapshot()
+        tabs[tabIndex].fields = results.fields
         tabs[tabIndex].page = page
     }
 
-    private func rememberTab(documents: [[String: Any]], title: String) {
+    private func rememberTab(documents: [[String: Any]], fields: [String], title: String) {
         guard tabs.indices.contains(tabIndex) else { return }
         tabs[tabIndex].documents = documents
+        tabs[tabIndex].fields = fields
         tabs[tabIndex].title = title
         tabs[tabIndex].connectionId = activeId
         tabs[tabIndex].database = selection?.database
@@ -2207,7 +2210,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         forgetCount()
         results.rootTitle = tab.collection ?? tab.title
         syncViewMode()
-        results.show(documents: tab.documents)
+        results.show(documents: tab.documents, fields: tab.fields)
         updatePager(shown: tab.documents.count, paging: tab.database != nil)
         reloadTabs()
         reloadHistory()
@@ -2553,6 +2556,11 @@ func stringList(_ value: Any) -> [String] {
 func intValue(_ value: Any?) -> Int? {
     guard let number = value as? NSNumber else { return nil }
     return Int(number.int64Value)
+}
+
+/// The documents' top-level field order, sent by the engine beside the documents.
+func fieldList(_ value: Any) -> [String] {
+    ((value as? [String: Any])?["fields"] as? [Any])?.compactMap { $0 as? String } ?? []
 }
 
 func documentList(_ value: Any) -> [[String: Any]] {

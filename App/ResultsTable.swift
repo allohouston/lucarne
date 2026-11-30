@@ -44,6 +44,8 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     private let treeMenu = NSMenu()
     private var boolTarget: (row: Int, column: Int)?
     private var documents: [[String: Any]] = []
+    /// The top-level fields in the documents' own order, as the engine read them.
+    private(set) var fields: [String] = []
     private var lines: [Line] = []
     private var columns: [Column] = []
     private var trail: [Crumb] = []
@@ -160,7 +162,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     private func reloadTree() {
-        treeSource.roots = documents.enumerated().map { TreeNode(label: documentLabel($0.element), value: $0.element, root: $0.offset) }
+        treeSource.roots = documents.enumerated().map {
+            let node = TreeNode(label: documentLabel($0.element), value: $0.element, root: $0.offset)
+            node.order = fields
+            return node
+        }
         outline.reloadData()
         if let only = treeSource.roots.first, treeSource.roots.count == 1 { outline.expandItem(only) }
     }
@@ -179,13 +185,14 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         keepNavigation = true
     }
 
-    func show(documents: [[String: Any]]) {
+    func show(documents: [[String: Any]], fields: [String] = []) {
         let saved = keepNavigation
             ? (trail: trail, expanded: expanded, id: trail.isEmpty || !self.documents.indices.contains(trailRow)
                 ? nil : cellText(self.documents[trailRow]["_id"], truncate: false))
             : nil
         keepNavigation = false
         self.documents = documents
+        self.fields = fields
         trail = []
         trailRow = 0
         expanded = [[]]
@@ -350,7 +357,10 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         cell.field.isEditable = editTarget(line, column) != nil && isInlineEditable(cellValue)
         cell.field.isSelectable = true
         cell.field.identifier = NSUserInterfaceItemIdentifier(editKey)
-        cell.icon.image = valueSymbol(cellValue).flatMap { typeIcon($0, pointSize: 10) }
+        // The header carries the column's type; a cell keeps its icon only when it opens (object, array).
+        cell.setIcon(isContainer(cellValue) ? valueSymbol(cellValue).flatMap { typeIcon($0, pointSize: 10) } : nil)
+        let empty = cellValue == nil || cellValue is NSNull
+        cell.field.textColor = empty ? .tertiaryLabelColor : (isContainer(cellValue) ? .secondaryLabelColor : .labelColor)
         let spoken = cell.field.stringValue
         cell.setAccessibilityElement(true)
         cell.setAccessibilityRole(.cell)
@@ -689,7 +699,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         if lines.contains(where: { $0.index != nil }) {
             result.append(Column(path: ["#"], id: "#", isIndex: true))
         }
-        let keys = lines.contains(where: { $0.wrapped }) ? ["valeur"] : columnKeys(in: lines.map(\.fields))
+        let keys = lines.contains(where: { $0.wrapped }) ? ["valeur"] : columnKeys(in: lines.map(\.fields), order: trail.isEmpty ? fields : [])
         for key in keys { appendColumns(path: [key], parent: nil, into: &result) }
         return result
     }
@@ -814,6 +824,8 @@ private final class TreeNode {
     let label: String
     let value: Any?
     let root: Int
+    /// The documents' field order, on a document's own node only.
+    var order: [String] = []
 
     init(label: String, value: Any?, root: Int) {
         self.label = label
@@ -823,7 +835,7 @@ private final class TreeNode {
 
     lazy var children: [TreeNode] = {
         if isSubdocument(value), let object = value as? [String: Any] {
-            return columnKeys(in: [object]).map { TreeNode(label: $0, value: object[$0], root: root) }
+            return columnKeys(in: [object], order: order).map { TreeNode(label: $0, value: object[$0], root: root) }
         }
         if let array = value as? [Any] {
             return array.enumerated().map { TreeNode(label: "[\($0.offset)]", value: $0.element, root: root) }
@@ -896,17 +908,17 @@ private final class TreeSource: NSObject, NSOutlineViewDataSource, NSOutlineView
             return cell
         }()
         cell.field.isSelectable = true
-        cell.icon.image = nil
+        cell.setIcon(nil)
         switch id {
         case "field":
             cell.field.stringValue = node.label
-            cell.icon.image = valueSymbol(node.value).flatMap { typeIcon($0, pointSize: 10) }
+            cell.setIcon(valueSymbol(node.value).flatMap { typeIcon($0, pointSize: 10) })
         case "value":
             cell.field.stringValue = node.valueText
         default:
             cell.field.stringValue = node.typeText
         }
-        cell.field.font = id == "type" ? .systemFont(ofSize: 11) : .monospacedSystemFont(ofSize: 12, weight: .regular)
+        cell.field.font = id == "type" ? .systemFont(ofSize: 11) : resultFont
         cell.field.textColor = id == "type" ? .secondaryLabelColor : .labelColor
         let spoken = "\(node.label), \(node.valueText), \(node.typeText)"
         cell.setAccessibilityElement(true)
@@ -922,9 +934,22 @@ private final class TreeSource: NSObject, NSOutlineViewDataSource, NSOutlineView
     }
 }
 
+/// The text of the results: the system's sans-serif, easier to read than a code font, with digits of equal
+/// width so that numbers and dates line up from row to row.
+let resultFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+
 private final class ResultCell: NSTableCellView {
     let icon = NSImageView()
     let field = NSTextField()
+    private var iconWidth: NSLayoutConstraint!
+    private var iconGap: NSLayoutConstraint!
+
+    /// No image: the text starts at the cell's edge instead of after an empty slot.
+    func setIcon(_ image: NSImage?) {
+        icon.image = image
+        iconWidth.constant = image == nil ? 0 : 11
+        iconGap.constant = image == nil ? 0 : 4
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -933,19 +958,21 @@ private final class ResultCell: NSTableCellView {
         icon.translatesAutoresizingMaskIntoConstraints = false
         field.isBordered = false
         field.drawsBackground = false
-        field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        field.font = resultFont
         field.lineBreakMode = .byTruncatingTail
         field.translatesAutoresizingMaskIntoConstraints = false
         addSubview(icon)
         addSubview(field)
         textField = field
         icon.setAccessibilityElement(false)
+        iconWidth = icon.widthAnchor.constraint(equalToConstant: 11)
+        iconGap = field.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 4)
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 11),
+            iconWidth,
             icon.heightAnchor.constraint(equalToConstant: 11),
-            field.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 4),
+            iconGap,
             field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             field.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
@@ -1028,17 +1055,17 @@ private func pin(_ child: NSView, to parent: NSView) {
     ])
 }
 
-func columnKeys(in documents: [[String: Any]]) -> [String] {
+/// The columns of `documents`: `_id` first, then `name`, then the documents' own field order (`order`, as
+/// stored in MongoDB), then any field it does not know, alphabetically.
+func columnKeys(in documents: [[String: Any]], order: [String] = []) -> [String] {
     var keys = Set<String>()
     for document in documents {
         keys.formUnion(document.keys)
     }
-    var ordered = keys.sorted()
-    if let index = ordered.firstIndex(of: "_id") {
-        ordered.remove(at: index)
-        ordered.insert("_id", at: 0)
-    }
-    return ordered
+    var ordered = order.filter { keys.contains($0) }
+    ordered += keys.subtracting(ordered).sorted()
+    let leading = ["_id", "name"].filter { keys.contains($0) }
+    return leading + ordered.filter { !leading.contains($0) }
 }
 
 func isScalar(_ value: Any?) -> Bool {
