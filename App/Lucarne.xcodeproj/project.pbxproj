@@ -32,6 +32,7 @@
 		AA000000000000000000002F /* IndexPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000002E /* IndexPanel.swift */; };
 		AA0000000000000000000061 /* IndexSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000060 /* IndexSheet.swift */; };
 		AA0000000000000000000063 /* Import.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000062 /* Import.swift */; };
+		AA0000000000000000000065 /* MapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000064 /* MapView.swift */; };
 		AA0000000000000000000031 /* ExplainPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000030 /* ExplainPanel.swift */; };
 		AA0000000000000000000033 /* AggregationEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000032 /* AggregationEditor.swift */; };
 		AA0000000000000000000035 /* Export.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000034 /* Export.swift */; };
@@ -69,6 +70,7 @@
 		AA000000000000000000002E /* IndexPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexPanel.swift; sourceTree = "<group>"; };
 		AA0000000000000000000060 /* IndexSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexSheet.swift; sourceTree = "<group>"; };
 		AA0000000000000000000062 /* Import.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Import.swift; sourceTree = "<group>"; };
+		AA0000000000000000000064 /* MapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000030 /* ExplainPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExplainPanel.swift; sourceTree = "<group>"; };
 		AA0000000000000000000032 /* AggregationEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggregationEditor.swift; sourceTree = "<group>"; };
 		AA0000000000000000000034 /* Export.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Export.swift; sourceTree = "<group>"; };
@@ -128,6 +130,7 @@
 				AA000000000000000000002E /* IndexPanel.swift */,
 				AA0000000000000000000060 /* IndexSheet.swift */,
 				AA0000000000000000000062 /* Import.swift */,
+				AA0000000000000000000064 /* MapView.swift */,
 				AA0000000000000000000012 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -246,6 +249,7 @@
 				AA000000000000000000002F /* IndexPanel.swift in Sources */,
 				AA0000000000000000000061 /* IndexSheet.swift in Sources */,
 				AA0000000000000000000063 /* Import.swift in Sources */,
+				AA0000000000000000000065 /* MapView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

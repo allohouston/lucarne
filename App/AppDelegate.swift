@@ -152,6 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         documentMenu.addItem(.separator())
         documentMenu.addItem(withTitle: String(localized: "Vue table"), action: #selector(MainWindowController.showTableView(_:)), keyEquivalent: "1")
         documentMenu.addItem(withTitle: String(localized: "Vue arbre"), action: #selector(MainWindowController.showTreeView(_:)), keyEquivalent: "2")
+        documentMenu.addItem(withTitle: String(localized: "Vue carte"), action: #selector(MainWindowController.showMapView(_:)), keyEquivalent: "3")
         documentMenu.addItem(.separator())
         documentMenu.addItem(withTitle: String(localized: "Historique des écritures…"), action: #selector(MainWindowController.showWriteHistory(_:)), keyEquivalent: "")
         documentItem.submenu = documentMenu

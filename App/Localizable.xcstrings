@@ -11712,6 +11712,118 @@
           }
         }
       }
+    },
+    "Carte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Map"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte"
+          }
+        }
+      }
+    },
+    "Afficher les documents en table (⌘1), en arbre (⌘2) ou sur une carte (⌘3)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the documents as a table (⌘1), a tree (⌘2) or on a map (⌘3)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les documents en table (⌘1), en arbre (⌘2) ou sur une carte (⌘3)"
+          }
+        }
+      }
+    },
+    "Vue carte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Map View"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vue carte"
+          }
+        }
+      }
+    },
+    "Champ géométrique affiché" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geometry field shown"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Champ géométrique affiché"
+          }
+        }
+      }
+    },
+    "Champ :" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Field:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Champ :"
+          }
+        }
+      }
+    },
+    "Aucune géométrie dans ces documents.\nLa carte lit le GeoJSON (Point, LineString, Polygon…), le WKT (POINT(…)…) et les paires { X, Y } ou { lng, lat }." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No geometry in these documents.\nThe map reads GeoJSON (Point, LineString, Polygon…), WKT (POINT(…)…) and { X, Y } or { lng, lat } pairs."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune géométrie dans ces documents.\nLa carte lit le GeoJSON (Point, LineString, Polygon…), le WKT (POINT(…)…) et les paires { X, Y } ou { lng, lat }."
+          }
+        }
+      }
+    },
+    "%lld / %lld documents placés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld / %2$lld documents placed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld documents placés"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

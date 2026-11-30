@@ -57,7 +57,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let lastPageButton = symbolButton("arrow.right.to.line", tip: String(localized: "Dernière page"))
     private let pageField = queryField(String(localized: "Page"))
     private let rangeLabel = NSTextField(labelWithString: "")
-    private let viewModeControl = NSSegmentedControl(labels: [String(localized: "Table"), String(localized: "Arbre")], trackingMode: .selectOne, target: nil, action: nil)
+    private let viewModeControl = NSSegmentedControl(
+        labels: [String(localized: "Table"), String(localized: "Arbre"), String(localized: "Carte")], trackingMode: .selectOne, target: nil, action: nil
+    )
+    private let mapView = GeoMapView()
     private let selectionLabel = NSTextField(labelWithString: "")
     private let countButton = NSButton(title: String(localized: "Compter"), target: nil, action: nil)
     private var page = 1
@@ -358,7 +361,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         viewModeControl.setImage(NSImage(systemSymbolName: "list.bullet.indent", accessibilityDescription: nil), forSegment: 1)
         viewModeControl.setImageScaling(.scaleProportionallyDown, forSegment: 0)
         viewModeControl.setImageScaling(.scaleProportionallyDown, forSegment: 1)
-        viewModeControl.toolTip = String(localized: "Afficher les documents en table (⌘1) ou en arbre (⌘2)")
+        viewModeControl.setImage(NSImage(systemSymbolName: "map", accessibilityDescription: nil), forSegment: 2)
+        viewModeControl.setImageScaling(.scaleProportionallyDown, forSegment: 2)
+        viewModeControl.toolTip = String(localized: "Afficher les documents en table (⌘1), en arbre (⌘2) ou sur une carte (⌘3)")
+        mapView.translatesAutoresizingMaskIntoConstraints = false
+        mapView.isHidden = true
         viewModeControl.setAccessibilityLabel(String(localized: "Affichage des documents"))
         viewModeControl.translatesAutoresizingMaskIntoConstraints = false
         viewModeControl.setContentHuggingPriority(.required, for: .horizontal)
@@ -378,6 +385,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         right.addSubview(actionRow)
         right.addSubview(viewModeControl)
         right.addSubview(results)
+        right.addSubview(mapView)
         welcome.translatesAutoresizingMaskIntoConstraints = false
         right.addSubview(welcome)
         NSLayoutConstraint.activate([
@@ -420,6 +428,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             results.leadingAnchor.constraint(equalTo: right.leadingAnchor),
             results.trailingAnchor.constraint(equalTo: right.trailingAnchor),
             results.bottomAnchor.constraint(equalTo: right.bottomAnchor),
+            mapView.topAnchor.constraint(equalTo: resultsBar.bottomAnchor),
+            mapView.leadingAnchor.constraint(equalTo: right.leadingAnchor),
+            mapView.trailingAnchor.constraint(equalTo: right.trailingAnchor),
+            mapView.bottomAnchor.constraint(equalTo: right.bottomAnchor),
             welcome.topAnchor.constraint(equalTo: right.topAnchor),
             welcome.bottomAnchor.constraint(equalTo: right.bottomAnchor),
             welcome.leadingAnchor.constraint(equalTo: right.leadingAnchor),
@@ -1210,27 +1222,46 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     @objc private func viewModeChanged(_ sender: NSSegmentedControl) {
-        setTreeMode(sender.selectedSegment == 1)
+        setViewMode(sender.selectedSegment)
     }
 
     @objc func showTableView(_ sender: Any?) {
-        setTreeMode(false)
+        setViewMode(0)
     }
 
     @objc func showTreeView(_ sender: Any?) {
-        setTreeMode(true)
+        setViewMode(1)
     }
 
-    private func setTreeMode(_ tree: Bool) {
+    @objc func showMapView(_ sender: Any?) {
+        setViewMode(2)
+    }
+
+    /// 0 the table, 1 the tree, 2 the map; kept per tab.
+    private func setViewMode(_ mode: Int) {
         guard tabs.indices.contains(tabIndex) else { return }
-        tabs[tabIndex].tree = tree
+        tabs[tabIndex].tree = mode == 1
+        tabs[tabIndex].map = mode == 2
         syncViewMode()
     }
 
+    private var viewMode: Int {
+        guard tabs.indices.contains(tabIndex) else { return 0 }
+        return tabs[tabIndex].map ? 2 : (tabs[tabIndex].tree ? 1 : 0)
+    }
+
     private func syncViewMode() {
-        let tree = tabs.indices.contains(tabIndex) && tabs[tabIndex].tree
-        viewModeControl.selectedSegment = tree ? 1 : 0
-        results.showsTree = tree
+        let mode = viewMode
+        viewModeControl.selectedSegment = mode
+        results.showsTree = mode == 1
+        mapView.isHidden = mode != 2
+        refreshMap()
+    }
+
+    /// The map follows the documents on screen while it is shown.
+    private func refreshMap() {
+        guard !mapView.isHidden else { return }
+        mapView.show(documents: results.snapshot())
     }
 
     @objc func newResultTab(_ sender: Any?) {
@@ -1491,6 +1522,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.results.append(documents: documents, fields: fieldList(value))
                     let all = self.results.snapshot()
                     self.rememberTab(documents: all, fields: self.results.fields, title: selection.collection)
+                    self.refreshMap()
                     self.updatePager(shown: all.count, paging: true, lastBatch: documents.count)
                     self.showStatus(
                         countText(documents.count, one: String(localized: "document de plus"), many: String(localized: "documents de plus")),
@@ -1600,6 +1632,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                         layout: method == "documents.find" ? Self.layoutKey(id, database, collection) : nil
                     )
                     self.rememberTab(documents: documents, fields: fields, title: collection)
+                    self.refreshMap()
                     self.updatePager(shown: documents.count, paging: paging)
                     if method == "aggregate.run" {
                         self.aggregationEditor?.showResult(
@@ -3128,10 +3161,9 @@ extension MainWindowController: NSMenuItemValidation {
         if item.action == #selector(showWriteHistory(_:)) {
             return activeId != nil
         }
-        if item.action == #selector(showTableView(_:)) || item.action == #selector(showTreeView(_:)) {
-            let tree = tabs.indices.contains(tabIndex) && tabs[tabIndex].tree
-            item.state = (item.action == #selector(showTreeView(_:))) == tree ? .on : .off
-        }
+        if item.action == #selector(showTableView(_:)) { item.state = viewMode == 0 ? .on : .off }
+        if item.action == #selector(showTreeView(_:)) { item.state = viewMode == 1 ? .on : .off }
+        if item.action == #selector(showMapView(_:)) { item.state = viewMode == 2 ? .on : .off }
         return true
     }
 }

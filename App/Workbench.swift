@@ -15,6 +15,8 @@ struct ResultTab {
     var pipeline = ""
     var page = 1
     var tree = false
+    /// The documents shown on a map instead of the table or the tree.
+    var map = false
     /// Opened by a double-click in the sidebar: a single click on another collection never replaces it.
     var pinned = false
 }
