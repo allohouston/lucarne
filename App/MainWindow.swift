@@ -73,6 +73,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let queryLog = QueryLog()
     private var historyMenuQueries: [SavedQuery] = []
     private let jsonSheet = JsonSheetController()
+    private lazy var queryFields = QueryFields(filter: filterField, projection: projectionField, sort: sortField, limit: limitField)
+    private let copyQueryControl = QueryCopyControl()
     private var tabs = [ResultTab()]
     private var tabIndex = 0
     private let splitView = NSSplitView()
@@ -185,6 +187,16 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             self?.filterField.stringValue = text
             self?.forgetCount()
         }
+        queryFields.onSpread = { [weak self] in
+            guard let self else { return }
+            self.queryBuilder.load(text: self.filterField.stringValue)
+            self.forgetCount()
+        }
+        copyQueryControl.onCopy = { [weak self] format in
+            guard let self else { return }
+            let result = self.queryFields.copy(format, collection: self.selection?.collection)
+            self.showStatus(result.status, ok: result.ok)
+        }
         setFilter("{}")
         pageField.font = .systemFont(ofSize: 12, weight: .regular)
         pageField.stringValue = "1"
@@ -276,7 +288,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         historyPopup.toolTip = String(localized: "Requêtes récentes et enregistrées")
         historyPopup.setContentHuggingPriority(.required, for: .horizontal)
         // A form like Studio 3T's: one labelled line per part of the query.
-        let queryRow = row([formLabel(String(localized: "Requête")), filterField, executeButton, saveQueryButton, historyPopup])
+        let queryRow = row([formLabel(String(localized: "Requête")), filterField, executeButton, copyQueryControl, saveQueryButton, historyPopup])
         let optionRow = row([
             formLabel(String(localized: "Projection")), projectionField,
             formLabel(String(localized: "Tri"), width: 28), sortField,

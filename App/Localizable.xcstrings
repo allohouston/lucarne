@@ -49,6 +49,22 @@
         }
       }
     },
+    "%@ invalide : un objet { … } attendu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invalid %@: an object { … } is expected"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ invalide : un objet { … } attendu"
+          }
+        }
+      }
+    },
     "%@ via %@" : {
       "localizations" : {
         "en" : {
@@ -161,6 +177,22 @@
         }
       }
     },
+    "Commande mongosh" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mongosh command"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commande mongosh"
+          }
+        }
+      }
+    },
     "Connexion de PRODUCTION." : {
       "localizations" : {
         "en" : {
@@ -205,6 +237,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connexions récentes"
+          }
+        }
+      }
+    },
+    "Copier la requête (⇧⌘C)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy the query (⇧⌘C)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier la requête (⇧⌘C)"
           }
         }
       }
@@ -289,6 +337,22 @@
         }
       }
     },
+    "Copié · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied · %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copié · %@"
+          }
+        }
+      }
+    },
     "Couper" : {
       "localizations" : {
         "en" : {
@@ -365,6 +429,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dupliquer le document…"
+          }
+        }
+      }
+    },
+    "Extended JSON" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Extended JSON"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Extended JSON"
+          }
+        }
+      }
+    },
+    "filtre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "filter"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "filtre"
+          }
+        }
+      }
+    },
+    "Filtre seul" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter only"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filtre seul"
+          }
+        }
+      }
+    },
+    "Format de copie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy format"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Format de copie"
+          }
+        }
+      }
+    },
+    "Ligne compacte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compact line"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligne compacte"
           }
         }
       }
