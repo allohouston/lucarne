@@ -1255,6 +1255,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         viewModeControl.selectedSegment = mode
         results.showsTree = mode == 1
         mapView.isHidden = mode != 2
+        // Hidden under the map: otherwise a drag on the map reached the table and started dragging a cell.
+        results.isHidden = mode == 2
         refreshMap()
     }
 

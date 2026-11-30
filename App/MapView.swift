@@ -210,6 +210,8 @@ final class GeoMapView: NSView, MKMapViewDelegate {
         map.showsCompass = true
         map.showsScale = true
         map.translatesAutoresizingMaskIntoConstraints = false
+        map.isScrollEnabled = true
+        map.isZoomEnabled = true
         addSubview(map)
 
         fieldPopup.controlSize = .small
