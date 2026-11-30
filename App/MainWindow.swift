@@ -1234,6 +1234,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     @objc func showMapView(_ sender: Any?) {
+        guard mapAvailable else { return }
         setViewMode(2)
     }
 
@@ -1250,7 +1251,27 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         return tabs[tabIndex].map ? 2 : (tabs[tabIndex].tree ? 1 : 0)
     }
 
+    /// Whether the documents on screen hold a geometry the map can place: else the map is not offered.
+    private var mapAvailable = false
+
+    private func updateMapAvailability() {
+        mapAvailable = !GeoReader.fields(in: results.snapshot()).isEmpty
+        let count = mapAvailable ? 3 : 2
+        guard viewModeControl.segmentCount != count else { return }
+        viewModeControl.segmentCount = count
+        if mapAvailable {
+            viewModeControl.setLabel(String(localized: "Carte"), forSegment: 2)
+            viewModeControl.setImage(NSImage(systemSymbolName: "map", accessibilityDescription: nil), forSegment: 2)
+            viewModeControl.setImageScaling(.scaleProportionallyDown, forSegment: 2)
+        }
+    }
+
     private func syncViewMode() {
+        updateMapAvailability()
+        // No geometry in these documents: back to the table, the tab remembering nothing of the map.
+        if !mapAvailable, tabs.indices.contains(tabIndex), tabs[tabIndex].map {
+            tabs[tabIndex].map = false
+        }
         let mode = viewMode
         viewModeControl.selectedSegment = mode
         results.showsTree = mode == 1
@@ -1260,8 +1281,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         refreshMap()
     }
 
-    /// The map follows the documents on screen while it is shown.
+    /// The map follows the documents on screen while it is shown; it goes away when they have no geometry.
     private func refreshMap() {
+        let wasAvailable = mapAvailable
+        updateMapAvailability()
+        if wasAvailable != mapAvailable || (!mapAvailable && !mapView.isHidden) {
+            syncViewMode()
+            return
+        }
         guard !mapView.isHidden else { return }
         mapView.show(documents: results.snapshot())
     }
@@ -3167,7 +3194,10 @@ extension MainWindowController: NSMenuItemValidation {
         }
         if item.action == #selector(showTableView(_:)) { item.state = viewMode == 0 ? .on : .off }
         if item.action == #selector(showTreeView(_:)) { item.state = viewMode == 1 ? .on : .off }
-        if item.action == #selector(showMapView(_:)) { item.state = viewMode == 2 ? .on : .off }
+        if item.action == #selector(showMapView(_:)) {
+            item.state = viewMode == 2 ? .on : .off
+            return mapAvailable
+        }
         return true
     }
 }
