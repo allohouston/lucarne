@@ -11248,6 +11248,118 @@
           }
         }
       }
+    },
+    "Une fenêtre claire sur vos bases MongoDB." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A clear window onto your MongoDB databases."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une fenêtre claire sur vos bases MongoDB."
+          }
+        }
+      }
+    },
+    "Requêtes sans JSON" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Queries without JSON"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requêtes sans JSON"
+          }
+        }
+      }
+    },
+    "Tunnels SSH" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH tunnels"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tunnels SSH"
+          }
+        }
+      }
+    },
+    "Écritures annulables" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undoable writes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écritures annulables"
+          }
+        }
+      }
+    },
+    "Import et export" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import and export"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import et export"
+          }
+        }
+      }
+    },
+    "Reprendre là où vous en étiez" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick up where you left off"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reprendre là où vous en étiez"
+          }
+        }
+      }
+    },
+    "Créez une première connexion (MongoDB local proposé par défaut), ou importez vos connexions Studio 3T et Compass." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a first connection (local MongoDB suggested by default), or import your Studio 3T and Compass connections."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créez une première connexion (MongoDB local proposé par défaut), ou importez vos connexions Studio 3T et Compass."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
