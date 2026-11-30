@@ -68,7 +68,12 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     private var expanded: [Set<[String]>] = [[]]
     private var edits: [String: String] = [:]
     private var keepNavigation = false
-    private let tableScroll = NSScrollView()
+    private let tableScroll = OverscrollView()
+    /// The table was pulled past its last row: the window may load what comes next and `append` it.
+    var onReachEnd: (() -> Void)? {
+        get { tableScroll.onPull }
+        set { tableScroll.onPull = newValue }
+    }
     private let treeScroll = NSScrollView()
     private let outline = NSOutlineView()
     private let treeSource = TreeSource()
@@ -242,6 +247,28 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         }
         rebuild()
         reloadTree()
+    }
+
+    /// More documents of the same query, after those on screen (scrolling past the end). The navigation, sort and
+    /// columns stay; new fields add their columns.
+    func append(documents more: [[String: Any]], fields moreFields: [String]) {
+        guard !more.isEmpty else { return }
+        documents.append(contentsOf: more)
+        for field in moreFields where !fields.contains(field) { fields.append(field) }
+        treeSource.roots.append(contentsOf: more.enumerated().map {
+            let node = TreeNode(label: documentLabel($0.element), value: $0.element, root: documents.count - more.count + $0.offset)
+            node.order = fields
+            return node
+        })
+        outline.reloadData()
+        let before = columns.map(\.id)
+        let fresh = sortedLines(makeLines())
+        lines = fresh
+        if makeColumns().map(\.id) == before {
+            table.reloadData()
+        } else {
+            rebuild()
+        }
     }
 
     func refresh() {
@@ -1741,4 +1768,32 @@ private func dateInstant(_ raw: Any?) -> Date? {
 
 private func parseISO(_ text: String) -> Date? {
     isoWithFraction.date(from: text) ?? isoPlain.date(from: text)
+}
+
+/// A scroll view that tells when it is pulled on past its end: the elastic overscroll at the bottom, held a moment.
+final class OverscrollView: NSScrollView {
+    var onPull: (() -> Void)?
+    private var pulled: CGFloat = 0
+    private var fired = false
+
+    override func scrollWheel(with event: NSEvent) {
+        super.scrollWheel(with: event)
+        if event.phase == .began || event.phase == .mayBegin {
+            pulled = 0
+            fired = false
+        }
+        guard let document = documentView else { return }
+        let visible = contentView.documentVisibleRect
+        let atBottom = visible.maxY >= document.bounds.height - 2 && document.bounds.height > visible.height
+        guard atBottom else {
+            pulled = 0
+            return
+        }
+        // A negative delta scrolls towards the end of the document, whatever the trackpad's direction setting.
+        if event.scrollingDeltaY < 0 { pulled -= event.scrollingDeltaY }
+        if !fired, pulled > 60 {
+            fired = true
+            onPull?()
+        }
+    }
 }

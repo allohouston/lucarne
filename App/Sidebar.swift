@@ -440,6 +440,13 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         }
     }
 
+    /// The average size of a document of this collection, in bytes, once its figures are in.
+    func averageDocumentSize(connection: String, database: String, collection: String) -> Double? {
+        let key = SideNode(kind: .collection, id: collection, name: collection, connectionId: connection, database: database).key
+        guard let figures = stats[key], let count = figures["count"], count > 0, let size = figures["size"] else { return nil }
+        return size / count
+    }
+
     /// The document count beside a collection, short (12 k, 3,4 M) once its figures are in.
     private func countBadge(for node: SideNode) -> String {
         guard let count = stats[node.key]?["count"] else { return "" }

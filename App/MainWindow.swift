@@ -62,6 +62,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let countButton = NSButton(title: String(localized: "Compter"), target: nil, action: nil)
     private var page = 1
     private var knownCount: Int?
+    /// Where the documents on screen start when scrolling past the end added some: the next page goes on from there.
+    private var pageStart: Int?
+    private var loadingMore = false
+    private var browseToken = 0
     private var pagingEnabled = false
     private let projectionField = queryField(String(localized: "Projection"))
     private let sortField = queryField(String(localized: "Tri"))
@@ -546,6 +550,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         results.onCommit = { [weak self] update in
             self?.write(update)
         }
+        results.onReachEnd = { [weak self] in self?.loadMore() }
         results.onCommitSelection = { [weak self] update, ids in
             self?.offerSelectionWrite(update, ids: ids)
         }
@@ -1399,7 +1404,29 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
-    private func browseCollection(database: String, collection: String, pageSize: Int = 50) {
+    private func browseCollection(database: String, collection: String, pageSize: Int? = nil) {
+        guard let pageSize else {
+            // Heavy documents (podcasts, images…): fewer of them per page, so the first page comes quickly.
+            // The collection is the current one at once; only its reading waits for the figures.
+            selection = (database, collection)
+            // The previous collection's rows go away: nothing on screen may be edited against the new one.
+            results.show(documents: [], fields: [])
+            updatePager(shown: 0, paging: false)
+            browseToken += 1
+            let token = browseToken
+            let connection = activeId
+            adaptivePageSize(database: database, collection: collection) { [weak self] size, average in
+                guard let self, self.browseToken == token, self.activeId == connection,
+                      self.selection?.database == database, self.selection?.collection == collection else { return }
+                if size < 50, let average {
+                    let weight = ByteCountFormatter.string(fromByteCount: Int64(average), countStyle: .file)
+                    self.statusAfterReload = String(localized: "pages de \(size) documents : \(weight) par document en moyenne · faites défiler pour la suite")
+                }
+                self.browseCollection(database: database, collection: collection, pageSize: size)
+            }
+            return
+        }
+        browseToken += 1
         setFilter("{}")
         projectionField.stringValue = ""
         sortField.stringValue = ""
@@ -1407,6 +1434,71 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         pipelineField.stringValue = ""
         resetPage()
         runFind(database: database, collection: collection, record: false)
+    }
+
+    /// A page of about 2 MB: between 5 and 50 documents, from the collection's average document size.
+    private func adaptivePageSize(database: String, collection: String, done: @escaping (Int, Double?) -> Void) {
+        func size(_ average: Double?) -> Int {
+            guard let average, average > 0 else { return 50 }
+            return max(5, min(50, Int(2_000_000 / average)))
+        }
+        guard let id = activeId else { return done(50, nil) }
+        if let average = sidebar.averageDocumentSize(connection: id, database: database, collection: collection) {
+            return done(size(average), average)
+        }
+        guard let rpc else { return done(50, nil) }
+        rpc.request(method: "collections.stats", params: ["connection": id, "database": database, "collections": [collection]]) { result in
+            let figures = ((try? result.get()) as? [String: Any])?["stats"] as? [String: [String: Double]]
+            let entry = figures?[collection]
+            let average = entry.flatMap { entry -> Double? in
+                guard let count = entry["count"], count > 0, let bytes = entry["size"] else { return nil }
+                return bytes / count
+            }
+            DispatchQueue.main.async { done(size(average), average) }
+        }
+    }
+
+    /// The table was pulled past its end: the next documents of the same query, added below those on screen.
+    private func loadMore() {
+        guard pagingEnabled, !loadingMore, nextPageButton.isEnabled, let rpc, let id = activeId, let selection,
+              let filter = parseFilter() else { return }
+        let projection = optionalJSON(projectionField.stringValue, label: String(localized: "projection"))
+        let sort = optionalJSON(sortField.stringValue, label: String(localized: "tri"))
+        guard projection.ok, sort.ok else { return }
+        let limit = currentLimit()
+        let loaded = results.snapshot().count
+        let start = pageStart ?? (page - 1) * limit
+        var params = baseParams(database: selection.database, collection: selection.collection)
+        params["limit"] = limit
+        params["skip"] = start + loaded
+        params["filter"] = filter
+        if let value = projection.value { params["projection"] = value }
+        if let value = sort.value { params["sort"] = value }
+        loadingMore = true
+        let token = findToken
+        let started = Date()
+        showStatus(String(localized: "chargement de la suite…"), ok: true)
+        rpc.request(method: "documents.find", params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.loadingMore = false
+                guard self.findToken == token, self.activeId == id else { return }
+                switch result {
+                case .success(let value):
+                    let documents = documentList(value)
+                    self.results.append(documents: documents, fields: fieldList(value))
+                    let all = self.results.snapshot()
+                    self.rememberTab(documents: all, fields: self.results.fields, title: selection.collection)
+                    self.updatePager(shown: all.count, paging: true, lastBatch: documents.count)
+                    self.showStatus(
+                        countText(documents.count, one: String(localized: "document de plus"), many: String(localized: "documents de plus")),
+                        ok: true, elapsed: Date().timeIntervalSince(started)
+                    )
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, ok: false)
+                }
+            }
+        }
     }
 
     private func runFind(database: String, collection: String, record: Bool) {
@@ -1417,7 +1509,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         let limit = currentLimit()
         var params = baseParams(database: database, collection: collection)
         params["limit"] = limit
-        params["skip"] = (page - 1) * limit
+        params["skip"] = pageStart ?? (page - 1) * limit
         params["filter"] = filter
         if let value = projection.value { params["projection"] = value }
         if let value = sort.value { params["sort"] = value }
@@ -2220,7 +2312,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             }
         case .openAggregation:
             focus(id)
-            browseCollection(database: database, collection: node.name)
+            browseCollection(database: database, collection: node.name, pageSize: 50)
             showAggregationEditor(nil)
         case .duplicateCollection:
             askName(
@@ -2245,7 +2337,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             }
             // The bulk delete of the whole collection: count, journal, and the production confirmation.
             focus(id)
-            browseCollection(database: database, collection: node.name)
+            // At once (no adaptive page size): the bulk delete below must target this collection.
+            browseCollection(database: database, collection: node.name, pageSize: 50)
             startBulk(update: false)
         case .refreshCollection:
             sidebar.reloadDatabase(connection: id, database: database)
@@ -2800,25 +2893,32 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     @objc func showFirstPage(_ sender: Any?) {
-        guard pagingEnabled, page > 1 else { return }
+        guard pagingEnabled, page > 1 || pageStart != nil else { return }
         page = 1
+        pageStart = nil
         rerunPage()
     }
 
     @objc func showPreviousPage(_ sender: Any?) {
         guard pagingEnabled, page > 1 else { return }
         page -= 1
+        pageStart = nil
         rerunPage()
     }
 
     @objc func showNextPage(_ sender: Any?) {
         guard nextPageButton.isEnabled else { return }
-        page += 1
+        // After the documents on screen, including those added by scrolling.
+        let limit = currentLimit()
+        let next = (pageStart ?? (page - 1) * limit) + results.snapshot().count
+        pageStart = next % limit == 0 ? nil : next
+        page = next / limit + 1
         rerunPage()
     }
 
     @objc func showLastPage(_ sender: Any?) {
         guard lastPageButton.isEnabled else { return }
+        pageStart = nil
         if let knownCount {
             page = lastPageNumber(knownCount)
             rerunPage()
@@ -2840,6 +2940,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             next = min(next, lastPageNumber(knownCount))
         }
         page = next
+        pageStart = nil
         rerunPage()
     }
 
@@ -2859,6 +2960,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func resetPage() {
         page = 1
+        pageStart = nil
         forgetCount()
     }
 
@@ -2877,11 +2979,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         return max(1, (count + limit - 1) / limit)
     }
 
-    private func updatePager(shown: Int, paging: Bool) {
+    private func updatePager(shown: Int, paging: Bool, lastBatch: Int? = nil) {
         pagingEnabled = paging
         let limit = currentLimit()
-        let start = shown == 0 ? 0 : (paging ? (page - 1) * limit + 1 : 1)
-        let end = (paging ? (page - 1) * limit : 0) + shown
+        let first = pageStart ?? (page - 1) * limit
+        let start = shown == 0 ? 0 : (paging ? first + 1 : 1)
+        let end = (paging ? first : 0) + shown
         if shown == 0 {
             rangeLabel.stringValue = String(localized: "Aucun document")
         } else if let knownCount, paging {
@@ -2892,7 +2995,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
         pageField.stringValue = paging ? "\(page)" : "1"
         pageField.isEnabled = paging && selection != nil
-        let more = paging && (knownCount.map { end < $0 } ?? (shown >= limit && limit > 0))
+        let more = paging && (knownCount.map { end < $0 } ?? ((lastBatch ?? shown) >= limit && limit > 0))
         firstPageButton.isEnabled = paging && page > 1
         previousPageButton.isEnabled = paging && page > 1
         nextPageButton.isEnabled = more

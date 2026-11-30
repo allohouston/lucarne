@@ -11632,6 +11632,70 @@
           }
         }
       }
+    },
+    "pages de %lld documents : %@ par document en moyenne · faites défiler pour la suite" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pages of %1$lld documents: %2$@ per document on average · scroll for more"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pages de %lld documents : %@ par document en moyenne · faites défiler pour la suite"
+          }
+        }
+      }
+    },
+    "chargement de la suite…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "loading more…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chargement de la suite…"
+          }
+        }
+      }
+    },
+    "document de plus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "more document"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document de plus"
+          }
+        }
+      }
+    },
+    "documents de plus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "more documents"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "documents de plus"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
