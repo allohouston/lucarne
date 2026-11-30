@@ -493,6 +493,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         results.onCommit = { [weak self] update in
             self?.write(update)
         }
+        results.onCommitSelection = { [weak self] update, ids in
+            self?.offerSelectionWrite(update, ids: ids)
+        }
         results.onEditError = { [weak self] message in
             self?.showStatus(message, ok: false)
         }
@@ -1716,6 +1719,60 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
                     self.offerReconnect(after: error, on: id)
                 }
+            }
+        }
+    }
+
+    /// « Modifier la sélection… » : the bulk update sheet, on the selected documents instead of the filter.
+    @objc func editSelection(_ sender: Any?) {
+        let ids = results.isSteppedInto ? [] : results.selectedDocuments().compactMap { $0["_id"] }
+        guard !ids.isEmpty else {
+            showStatus(String(localized: "aucune ligne"), ok: false)
+            return
+        }
+        guard sessions.first(where: { $0.id == activeId })?.readOnly == false else {
+            showStatus(String(localized: "connexion en lecture seule"), ok: false)
+            return
+        }
+        presentBulk(
+            update: true, filter: ["_id": ["$in": ids]], filterText: "", count: ids.count, text: "{ $set: {  } }", problem: nil, selected: true
+        )
+    }
+
+    /// A cell edited with several documents selected: the value for all of them (one journaled updateMany),
+    /// or for the edited document only.
+    private func offerSelectionWrite(_ update: DocumentUpdate, ids: [Any]) {
+        guard let window else { return }
+        let alert = NSAlert()
+        let change = update.set.map { "\($0.key) = \(compactJSON($0.value))" }.sorted().joined(separator: ", ")
+        let selectedText = countText(ids.count, one: String(localized: "document sélectionné"), many: String(localized: "documents sélectionnés"))
+        alert.messageText = String(localized: "Appliquer à tous les \(selectedText) ?")
+        alert.informativeText = String(localized: "\(change)\nLes documents sont enregistrés dans le journal avant l’écriture : l’opération s’annule depuis l’historique des écritures.")
+        alert.addButton(withTitle: String(localized: "Appliquer aux \(ids.count) documents"))
+        alert.addButton(withTitle: String(localized: "Seulement ce document"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            switch response {
+            case .alertFirstButtonReturn:
+                let filter: [String: Any] = ["_id": ["$in": ids]]
+                if self.sessions.first(where: { $0.id == self.activeId })?.production == true {
+                    // Production: the bulk sheet and its database name.
+                    DispatchQueue.main.async {
+                        self.presentBulk(
+                            update: true, filter: filter, filterText: "", count: ids.count,
+                            text: "{ $set: \(compactJSON(update.set)) }", problem: nil, selected: true
+                        )
+                    }
+                } else if var params = self.contextParams() {
+                    params["filter"] = filter
+                    params["update"] = ["$set": update.set]
+                    self.sendBulk(update: true, params)
+                }
+            case .alertSecondButtonReturn:
+                self.write(update)
+            default:
+                self.results.refresh()
             }
         }
     }

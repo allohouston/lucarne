@@ -33,6 +33,8 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     var onOpenValue: ((Any, String, Any?) -> Void)?
     var onSelection: ((Int) -> Void)?
     var onCommit: ((DocumentUpdate) -> Void)?
+    /// A cell edited while several documents are selected: the edit, and the `_id` of every selected document.
+    var onCommitSelection: ((DocumentUpdate, [Any]) -> Void)?
     var onEditError: ((String) -> Void)?
     /// « Filtrer sur cette valeur » : the field's path and its value, Extended JSON.
     var onFilterValue: ((String, Any) -> Void)?
@@ -441,7 +443,14 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             let returned = (notification.userInfo?["NSTextMovement"] as? Int) == NSTextMovement.return.rawValue
             if returned, let id = documents[lines[row].root]["_id"] {
                 edits.removeValue(forKey: raw)
-                onCommit?(DocumentUpdate(id: id, set: [target.path: value], unset: [:]))
+                let update = DocumentUpdate(id: id, set: [target.path: value], unset: [:])
+                // Several documents selected, the edited row among them: the same value may go to all of them.
+                let ids = trail.isEmpty && table.selectedRowIndexes.contains(row) ? selectedDocuments().compactMap { $0["_id"] } : []
+                if ids.count > 1, let onCommitSelection {
+                    onCommitSelection(update, ids)
+                } else {
+                    onCommit?(update)
+                }
             } else {
                 edits[raw] = field.stringValue
             }
@@ -640,6 +649,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         let atTop = !isSteppedInto
         if atTop {
             windowItem(String(localized: "Modifier le document (JSON)…"), #selector(MainWindowController.editDocument(_:)))
+            if selectedDocumentCount > 1 {
+                windowItem(
+                    String(localized: "Modifier les \(selectedDocumentCount) documents sélectionnés…"), #selector(MainWindowController.editSelection(_:))
+                )
+            }
             windowItem(String(localized: "Dupliquer le document…"), #selector(MainWindowController.duplicateDocument(_:)))
             menu.addItem(.separator())
             windowItem(String(localized: "Copier le document"), #selector(MainWindowController.copyDocuments(_:)))
