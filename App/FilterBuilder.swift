@@ -281,6 +281,12 @@ final class FilterBuilderView: NSView {
 
     /// A change made in the builder: the filter field gets the rules' filter.
     private func modelChanged(rebuildLines: Bool = true) {
+        guard mode == .rules else { return rebuild() }
+        // Text typed in the filter field and not read yet wins over an edit made on the rules it replaces.
+        if let field = fields?.filter, field.stringValue != lastText {
+            load(text: field.stringValue)
+            return
+        }
         if rebuildLines { rebuild() }
         let text = MongoQueryText.format(FilterModel.encode(group), style: .shellCompact)
         if text != lastText {
@@ -304,15 +310,26 @@ final class FilterBuilderView: NSView {
             banner.stringValue = String(localized: "Filtre illisible, modifiable en texte uniquement : \(message)")
             banner.isHidden = false
         }
-        linesScroll.isHidden = mode != .rules
+        // An advanced filter has no rules to show. While the text does not read (typing, say), the last rules
+        // stay, dimmed and read-only, so the panel does not jump at each pause.
+        linesScroll.isHidden = mode == .advanced
         fieldCache = currentFields()
-        if mode == .rules {
+        if mode != .advanced {
             addLines(for: group, path: [], depth: 0, fields: fieldCache)
         }
+        linesStack.alphaValue = mode == .rules ? 1 : 0.45
+        if mode != .rules { Self.disableControls(in: linesStack) }
         let count = CGFloat(linesStack.arrangedSubviews.count)
         linesHeight.constant = min(max(1, count), 10) * Self.lineHeight
         updateSelection()
         refreshPreview()
+    }
+
+    private static func disableControls(in view: NSView) {
+        for subview in view.subviews {
+            (subview as? NSControl)?.isEnabled = false
+            disableControls(in: subview)
+        }
     }
 
     private func addLines(for group: FilterGroup, path: [Int], depth: Int, fields: [FieldInfo]) {
@@ -367,6 +384,7 @@ final class FilterBuilderView: NSView {
     // MARK: Edits
 
     fileprivate func ruleChanged(_ rule: FilterRule, at path: [Int]) {
+        guard canEdit else { return }
         update(at: path) { $0 = .rule(rule) }
         selected = path
         modelChanged(rebuildLines: false)
@@ -374,6 +392,7 @@ final class FilterBuilderView: NSView {
     }
 
     fileprivate func setKind(_ kind: FilterGroup.Kind, at path: [Int]) {
+        guard canEdit else { return }
         updateGroup(at: path) { $0.kind = kind }
         modelChanged()
     }
@@ -404,14 +423,14 @@ final class FilterBuilderView: NSView {
     }
 
     fileprivate func remove(at path: [Int]) {
-        guard !path.isEmpty else { return }
+        guard canEdit, !path.isEmpty else { return }
         removeItem(at: path)
         selected = nil
         modelChanged()
     }
 
     fileprivate func duplicate(at path: [Int]) {
-        guard let item = item(at: path) else { return }
+        guard canEdit, let item = item(at: path) else { return }
         insertItem(item, at: path.dropLast() + [path.last! + 1])
         selected = path.dropLast() + [path.last! + 1]
         modelChanged()
@@ -419,7 +438,7 @@ final class FilterBuilderView: NSView {
 
     /// Moves the item at `source` to `target` (a position among its new siblings); a group never goes into itself.
     fileprivate func move(from source: [Int], to target: [Int]) {
-        guard source != target, !target.starts(with: source), let item = item(at: source) else { return }
+        guard canEdit, source != target, !target.starts(with: source), let item = item(at: source) else { return }
         if case .group = item, target.count > 2 { return }
         var destination = target
         // Taking the item out shifts the later siblings on its way.
