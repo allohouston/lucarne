@@ -303,7 +303,8 @@ public final class SwiftEngine {
                 let collection = try Self.required(params, "collection")
                 var stages = try Self.pipelineParam(params, "pipeline")
                 let writes = stages.contains { $0.keys.contains("$out") || $0.keys.contains("$merge") }
-                stages.append(["$limit": Self.maxLimit])
+                // $out and $merge must stay the last stage.
+                if !writes { stages.append(["$limit": Self.maxLimit]) }
                 func drain(_ session: Session) async throws -> [Document] {
                     try self.attach(running, to: session)
                     return try await AggregateBuilderPipeline(

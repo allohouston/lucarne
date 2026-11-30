@@ -50,6 +50,9 @@ enum SideAction {
     case createCollection, dropDatabase
     case open, openInTab, showIndexes, renameCollection, dropCollection
     case exportCollection, exportDatabase, analyzeSchema
+    case collectionStats, openWithPageSize, openAggregation, duplicateCollection, emptyCollection
+    case refreshCollection, refreshAll, disconnectOthers, disconnectAll
+    case setColor(String?)
 }
 
 final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
@@ -513,10 +516,25 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         switch node.kind {
         case .connection:
             add(String(localized: "Rafraîchir les bases"), .refreshDatabases)
+            add(String(localized: "Tout rafraîchir"), .refreshAll)
             add(String(localized: "Modifier la connexion…"), .editConnection)
+            let colors = NSMenu()
+            for preset in favoriteColorPresets {
+                let item = NSMenuItem(title: preset.title, action: #selector(menuAction(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = MenuTarget(action: .setColor(preset.hex), node: node)
+                item.state = node.color == preset.hex ? .on : .off
+                if let color = favoriteColor(preset.hex) { item.image = Self.swatch(color) }
+                colors.addItem(item)
+            }
+            let colorItem = NSMenuItem(title: String(localized: "Couleur"), action: nil, keyEquivalent: "")
+            colorItem.submenu = colors
+            menu.addItem(colorItem)
             menu.addItem(.separator())
             add(String(localized: "Reconnecter"), .reconnect)
             add(String(localized: "Déconnecter"), .disconnect)
+            add(String(localized: "Déconnecter les autres"), .disconnectOthers, enabled: roots.count > 1)
+            add(String(localized: "Tout déconnecter"), .disconnectAll)
         case .database:
             let refresh = NSMenuItem(title: String(localized: "Rafraîchir les collections"), action: #selector(refreshClicked(_:)), keyEquivalent: "")
             refresh.target = self
@@ -532,14 +550,21 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         case .collection:
             add(String(localized: "Ouvrir"), .open)
             add(String(localized: "Ouvrir dans un nouvel onglet"), .openInTab)
+            add(String(localized: "Ouvrir avec une taille de page…"), .openWithPageSize)
+            add(String(localized: "Ouvrir l’éditeur d’agrégation"), .openAggregation)
+            menu.addItem(.separator())
+            add(String(localized: "Statistiques de la collection…"), .collectionStats)
             add(String(localized: "Index…"), .showIndexes)
             add(String(localized: "Analyser le schéma…"), .analyzeSchema)
             add(String(localized: "Exporter…"), .exportCollection)
+            add(String(localized: "Rafraîchir"), .refreshCollection)
             menu.addItem(.separator())
             copy(String(localized: "Copier le nom"), node.name)
             copy(String(localized: "Copier « db.getCollection(…) »"), "db.getSiblingDB(\(Self.quoted(node.database ?? ""))).getCollection(\(Self.quoted(node.name)))")
             menu.addItem(.separator())
             add(String(localized: "Renommer…"), .renameCollection, enabled: writable)
+            add(String(localized: "Dupliquer la collection…"), .duplicateCollection, enabled: writable)
+            add(String(localized: "Vider la collection…"), .emptyCollection, enabled: writable)
             add(String(localized: "Supprimer la collection…"), .dropCollection, enabled: writable)
             menu.addItem(.separator())
             add(String(localized: "Déconnecter « \(connectionName) »"), .disconnect)
@@ -560,6 +585,15 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             note.isEnabled = false
             menu.addItem(.separator())
             menu.addItem(note)
+        }
+    }
+
+    /// A small round color sample for the color menu.
+    private static func swatch(_ color: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
+            color.setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
+            return true
         }
     }
 

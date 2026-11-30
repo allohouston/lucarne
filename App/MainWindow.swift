@@ -550,7 +550,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     @objc func closeSession(_ sender: Any?) {
-        guard let rpc, let id = activeId else { return }
+        guard let id = activeId else { return }
+        disconnect(id)
+    }
+
+    private func disconnect(_ id: String) {
+        guard let rpc else { return }
         rpc.request(method: "connections.disconnect", params: ["connection": id]) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -1261,11 +1266,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
-    private func browseCollection(database: String, collection: String) {
+    private func browseCollection(database: String, collection: String, pageSize: Int = 50) {
         setFilter("{}")
         projectionField.stringValue = ""
         sortField.stringValue = ""
-        limitField.stringValue = "50"
+        limitField.stringValue = String(pageSize)
         pipelineField.stringValue = ""
         resetPage()
         runFind(database: database, collection: collection, record: false)
@@ -1984,6 +1989,70 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.sidebar.reloadDatabase(connection: id, database: database)
                 }
             }
+        case .collectionStats:
+            showCollectionStats(connection: id, database: database, collection: node.name)
+        case .openWithPageSize:
+            askName(
+                String(localized: "Ouvrir « \(node.name) » avec une taille de page"), initial: String(currentLimit()),
+                action: String(localized: "Ouvrir")
+            ) { [weak self] text in
+                guard let self else { return }
+                guard let size = Int(text.trimmingCharacters(in: .whitespaces)), (1...200).contains(size) else {
+                    self.showStatus(String(localized: "taille de page entre 1 et 200"), ok: false)
+                    return
+                }
+                self.focus(id)
+                self.browseCollection(database: database, collection: node.name, pageSize: size)
+            }
+        case .openAggregation:
+            focus(id)
+            browseCollection(database: database, collection: node.name)
+            showAggregationEditor(nil)
+        case .duplicateCollection:
+            askName(
+                String(localized: "Dupliquer « \(node.name) » dans « \(database) »"), initial: "\(node.name)_copie",
+                action: String(localized: "Dupliquer")
+            ) { [weak self] name in
+                guard name != node.name else { return }
+                self?.showStatus(String(localized: "copie de « \(node.name) »…"), ok: true)
+                // $out writes the documents into the new collection; the indexes stay on the original.
+                self?.adminWrite(
+                    "aggregate.run",
+                    ["connection": id, "database": database, "collection": node.name, "pipeline": [["$match": [String: Any]()], ["$out": name]]],
+                    done: String(localized: "collection dupliquée dans « \(name) » (sans ses index)")
+                ) {
+                    self?.sidebar.reloadDatabase(connection: id, database: database)
+                }
+            }
+        case .emptyCollection:
+            // The bulk delete of the whole collection: count, journal, and the production confirmation.
+            focus(id)
+            browseCollection(database: database, collection: node.name)
+            startBulk(update: false)
+        case .refreshCollection:
+            sidebar.reloadDatabase(connection: id, database: database)
+            if activeId == id, selection?.database == database, selection?.collection == node.name {
+                runFind(database: database, collection: node.name, record: false)
+            }
+        case .refreshAll:
+            for session in sessions {
+                databasesByConnection[session.id] = nil
+            }
+            reloadSidebar()
+            sessions.forEach { listDatabases($0.id) }
+        case .disconnectOthers:
+            sessions.filter { $0.id != id }.forEach { disconnect($0.id) }
+        case .disconnectAll:
+            sessions.forEach { disconnect($0.id) }
+        case .setColor(let hex):
+            guard var favorite = store.favorites.first(where: { $0.id == id }) else { return }
+            favorite.color = hex
+            do {
+                try store.upsert(favorite, makeLast: false)
+            } catch {
+                showStatus(error.localizedDescription, ok: false)
+            }
+            reloadSidebar()
         case .dropCollection:
             confirmByTyping(
                 String(localized: "Supprimer la collection « \(node.name) » ?"),
@@ -1999,6 +2068,28 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                         self.clearResults()
                     }
                     self.sidebar.reloadDatabase(connection: id, database: database)
+                }
+            }
+        }
+    }
+
+    /// « Statistiques de la collection… » : the figures of `collStats`, read only.
+    private func showCollectionStats(connection id: String, database: String, collection: String) {
+        guard let rpc else { return }
+        rpc.request(method: "collections.stats", params: ["connection": id, "database": database, "collections": [collection]]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, let window = self.window else { return }
+                switch result {
+                case .success(let value):
+                    let figures = ((value as? [String: Any])?["stats"] as? [String: [String: Double]])?[collection] ?? [:]
+                    let alert = NSAlert()
+                    alert.messageText = String(localized: "Statistiques de « \(database).\(collection) »")
+                    alert.informativeText = SidebarView.statsText(name: collection, figures)
+                        .split(separator: "\n").dropFirst().joined(separator: "\n")
+                    alert.addButton(withTitle: String(localized: "OK"))
+                    alert.beginSheetModal(for: window)
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, ok: false)
                 }
             }
         }
