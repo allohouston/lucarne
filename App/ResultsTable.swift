@@ -37,6 +37,8 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     /// « Filtrer sur cette valeur » and its kin: the field's path, its value (Extended JSON), and the builder's
     /// operator (`eq`, `ne`, `gte`, `lte`).
     var onFilterValue: ((String, Any, String) -> Void)?
+    /// A click on a column header, at the top level: the column's path, to sort on.
+    var onSortColumn: ((String) -> Void)?
     var rootTitle = String(localized: "Documents")
     private let table = DragTable()
     private let crumbBar = NSStackView()
@@ -346,6 +348,12 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         onSelection?(table.selectedRowIndexes.count)
+    }
+
+    func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
+        guard trail.isEmpty, drill.isEmpty, let view = tableView.tableColumns.firstIndex(of: tableColumn),
+              let index = modelColumn(view), !columns[index].isIndex, !columns[index].residual else { return }
+        onSortColumn?(columns[index].path.joined(separator: "."))
     }
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {

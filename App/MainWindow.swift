@@ -498,6 +498,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             guard let self, self.queryBuilder.addRule(path: path, value: value, op: op) else { return }
             self.executeQuery(nil)
         }
+        results.onSortColumn = { [weak self] path in
+            self?.queryBuilder.toggleSort(path)
+            self?.executeQuery(nil)
+        }
         results.onOpenValue = { [weak self] id, path, value in
             self?.editValue(id: id, path: path, value: value)
         }

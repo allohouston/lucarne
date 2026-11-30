@@ -39,6 +39,7 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
     /// « Libellés : Lisibles | Mongo », at the end of the top group's line.
     private let labelsBox = NSStackView()
     private let preview = QueryPreviewView()
+    private let sortBar = SortProjectionBar()
     /// The rule under the mouse, lit in the preview.
     fileprivate private(set) var hovered: [Int]?
 
@@ -105,8 +106,10 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         labelsBox.addArrangedSubview(labelsControl)
         footer.orientation = .horizontal
         footer.distribution = .fill
+        footer.addArrangedSubview(sortBar)
         footer.addArrangedSubview(flexibleSpace())
-        footer.isHidden = true
+        sortBar.fieldList = { [weak self] in self?.currentFields() ?? [] }
+        sortBar.onChange = { [weak self] in self?.refreshPreview() }
         footer.spacing = 4
         footer.translatesAutoresizingMaskIntoConstraints = false
 
@@ -167,6 +170,7 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         NotificationCenter.default.addObserver(
             self, selector: #selector(filterTyped(_:)), name: NSControl.textDidChangeNotification, object: fields.filter
         )
+        sortBar.attach(fields)
         for field in [fields.projection, fields.sort, fields.limit] {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(optionsTyped(_:)), name: NSControl.textDidChangeNotification, object: field
@@ -177,6 +181,12 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
     /// Projection, sort or limit typed: the preview shows them at once.
     @objc private func optionsTyped(_ notification: Notification) {
         refreshPreview()
+        sortBar.refresh()
+    }
+
+    /// A click on a column header of the results: that field sorts first, or its order flips.
+    func toggleSort(_ path: String) {
+        sortBar.toggleSort(path)
     }
 
     /// Projection, sort and limit as the preview shows them; the default limit (50) is left out.
@@ -275,7 +285,10 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         if let selected, item(at: selected) == nil { self.selected = nil }
         rebuild()
         // The projection, sort and limit of a tab or a saved query are written just after its filter.
-        DispatchQueue.main.async { [weak self] in self?.refreshPreview() }
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshPreview()
+            self?.sortBar.refresh()
+        }
     }
 
     // MARK: Rules to text

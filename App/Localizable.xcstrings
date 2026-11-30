@@ -241,6 +241,38 @@
         }
       }
     },
+    "avancé, en texte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "advanced, as text"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "avancé, en texte"
+          }
+        }
+      }
+    },
+    "avancée, en texte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "advanced, as text"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "avancée, en texte"
+          }
+        }
+      }
+    },
     "base « %@ » supprimée" : {
       "localizations" : {
         "en" : {
@@ -285,6 +317,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Changer le type"
+          }
+        }
+      }
+    },
+    "Choisir les champs affichés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the fields shown"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir les champs affichés"
           }
         }
       }
@@ -657,6 +705,22 @@
         }
       }
     },
+    "Croissant : cliquer pour inverser, glisser pour changer l’ordre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ascending: click to flip, drag to reorder"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Croissant : cliquer pour inverser, glisser pour changer l’ordre"
+          }
+        }
+      }
+    },
     "Descendre" : {
       "localizations" : {
         "en" : {
@@ -797,6 +861,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dupliquer le document…"
+          }
+        }
+      }
+    },
+    "Décroissant : cliquer pour inverser, glisser pour changer l’ordre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descending: click to flip, drag to reorder"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Décroissant : cliquer pour inverser, glisser pour changer l’ordre"
           }
         }
       }
@@ -1313,6 +1393,38 @@
         }
       }
     },
+    "Masquer…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer…"
+          }
+        }
+      }
+    },
+    "masqués" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hidden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "masqués"
+          }
+        }
+      }
+    },
     "Mongo" : {
       "localizations" : {
         "en" : {
@@ -1441,6 +1553,22 @@
         }
       }
     },
+    "Projection avancée : modifiable en texte uniquement, dans le champ Projection." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Advanced projection: editable as text only, in the Projection field."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projection avancée : modifiable en texte uniquement, dans le champ Projection."
+          }
+        }
+      }
+    },
     "Raccourcis de date" : {
       "localizations" : {
         "en" : {
@@ -1501,6 +1629,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Requête collée"
+          }
+        }
+      }
+    },
+    "Retirer du tri" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from the Sort"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer du tri"
           }
         }
       }
@@ -1645,6 +1789,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tous : $and · Au moins un : $or · Aucun : $nor"
+          }
+        }
+      }
+    },
+    "tous les champs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "all fields"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tous les champs"
+          }
+        }
+      }
+    },
+    "tous sauf _id" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "all but _id"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tous sauf _id"
+          }
+        }
+      }
+    },
+    "Tout masquer sauf…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide all but…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout masquer sauf…"
+          }
+        }
+      }
+    },
+    "Trier sur un champ" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sort on a field"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trier sur un champ"
           }
         }
       }
