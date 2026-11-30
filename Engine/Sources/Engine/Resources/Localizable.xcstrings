@@ -1744,6 +1744,54 @@
           }
         }
       }
+    },
+    "la cible est la collection source" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the target is the source collection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "la cible est la collection source"
+          }
+        }
+      }
+    },
+    "copie interrompue après %lld documents écrits : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copy stopped after %1$lld documents written: %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copie interrompue après %lld documents écrits : %@"
+          }
+        }
+      }
+    },
+    "copie interrompue après %lld documents insérés : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copy stopped after %1$lld documents inserted: %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copie interrompue après %lld documents insérés : %@"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

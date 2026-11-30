@@ -1594,7 +1594,25 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             showStatus(String(localized: "un export est déjà en cours"), ok: false)
             return
         }
+        var source = source
+        source.targets = sessions.map { session in store.favorites.first { $0.id == session.id } ?? session }
+            .map { favorite in
+                var favorite = favorite
+                favorite.readOnly = sessions.first { $0.id == favorite.id }?.readOnly ?? favorite.readOnly
+                return favorite
+            }
+        source.knownDatabases = databasesByConnection
         let exporter = ExportController(rpc: rpc, source: source, parent: window)
+        exporter.onCopied = { [weak self] connection, database in
+            guard let self else { return }
+            if self.databasesByConnection[connection]?.contains(database) == false {
+                self.databasesByConnection[connection] = nil
+                self.reloadSidebar()
+                self.listDatabases(connection)
+            } else {
+                self.sidebar.reloadDatabase(connection: connection, database: database)
+            }
+        }
         self.exporter = exporter
         exporter.start { [weak self] message, ok in
             self?.exporter = nil

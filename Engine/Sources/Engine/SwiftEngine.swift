@@ -724,6 +724,101 @@ public final class SwiftEngine {
         }
     }
 
+    /// Copies the documents a filter matches (the whole collection with `{}`) into another collection, maybe on another
+    /// connection, in batches of 500, never holding them all. `params`: the source as for `documents.find`
+    /// (`connection`, `database`, `collection`, `filter`), the target (`targetConnection`, `targetDatabase`,
+    /// `targetCollection`), `mode` for the `_id` already in the target (`skip` keeps them, `replace` overwrites them,
+    /// journaled first as a paste), and `indexes` to create the source's indexes on the target. `onProgress` gets the
+    /// count read so far. Cancelled with `queries.cancel` and the `requestId`.
+    /// The answer is `["copied": n, "inserted": n, "replaced": n, "skipped": n, "indexes": n]`.
+    public func copyCollection(
+        params: [String: Any],
+        onProgress: @escaping (Int) -> Void,
+        completion: @escaping (Result<Any, Error>) -> Void
+    ) {
+        runQuery(params, completion) { running in
+            let id = try Self.required(params, "connection")
+            let database = try Self.required(params, "database")
+            let collection = try Self.required(params, "collection")
+            let targetId = try Self.required(params, "targetConnection")
+            let targetDatabase = try Self.required(params, "targetDatabase")
+            let targetName = try Self.required(params, "targetCollection")
+            let replace = params["mode"] as? String == "replace"
+            guard id != targetId || database != targetDatabase || collection != targetName else {
+                throw SwiftEngineError.failure(String(localized: "la cible est la collection source", bundle: .module))
+            }
+            var filter = try Self.optionalDocument(params, "filter")
+            if let tag = running.tag { filter["$comment"] = tag }
+            // Not `reconnecting` around the loop: running it again would copy the first batches twice.
+            let source = try await self.ready(id)
+            try self.attach(running, to: source)
+            let (target, _) = try await self.beforeWrite(targetId) { _ in }
+            var read = 0, inserted = 0, replaced = 0, skipped = 0
+            var batch: [Document] = []
+            func flush() async throws {
+                guard !batch.isEmpty else { return }
+                defer { batch.removeAll(keepingCapacity: true) }
+                let byId: Document = ["_id": ["$in": Self.idArray(batch)] as Document]
+                if replace {
+                    let (entry, _) = try await self.journalMany("paste", target, targetId, targetDatabase, targetName, byId, ["overrideJournalLimit": true])
+                    let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
+                        try await Self.upsertImages(batch, target, targetDatabase, targetName)
+                    }
+                    inserted += reply.upserted
+                    replaced += reply.restored - reply.upserted
+                    if let failure = reply.failure {
+                        throw SwiftEngineError.failure(
+                            String(localized: "copie interrompue après \(inserted + replaced) documents écrits : \(failure)", bundle: .module)
+                        )
+                    }
+                } else {
+                    let taken = try await target.cluster[targetDatabase][targetName].find(byId).project(["_id": 1]).drain().compactMap { $0["_id"] }
+                    let takenKeys = Set(taken.map { EJSON.text(fromValue: $0, canonical: true) })
+                    let fresh = batch.filter { !takenKeys.contains(EJSON.text(fromValue: $0["_id"] ?? Null(), canonical: true)) }
+                    skipped += batch.count - fresh.count
+                    guard !fresh.isEmpty else { return }
+                    let reply = try await Self.once { try await target.cluster[targetDatabase][targetName].insertMany(fresh) }
+                    inserted += reply.insertCount
+                    if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
+                        throw SwiftEngineError.failure(
+                            String(localized: "copie interrompue après \(inserted) documents insérés : \(Self.writeError(reply.writeErrors))", bundle: .module)
+                        )
+                    }
+                }
+                onProgress(read)
+            }
+            for try await document in source.cluster[database][collection].find(filter).batchSize(1000) {
+                try Task.checkCancellation()
+                batch.append(document)
+                read += 1
+                if batch.count == 500 { try await flush() }
+            }
+            try await flush()
+            onProgress(read)
+            var created = 0
+            if params["indexes"] as? Bool == true {
+                let listed = try await Self.command(
+                    source, database, ["listIndexes": collection, "cursor": ["batchSize": 10_000] as Document], writable: false
+                )
+                var indexes = Document(isArray: true)
+                for case let index as Document in ((listed["cursor"] as? Document)?["firstBatch"] as? Document)?.values ?? [] {
+                    guard index["name"] as? String != "_id_" else { continue }
+                    var copy = index
+                    copy["v"] = nil
+                    copy["ns"] = nil
+                    indexes.append(copy)
+                    created += 1
+                }
+                if created > 0 {
+                    _ = try await Self.once {
+                        try await Self.command(target, targetDatabase, ["createIndexes": targetName, "indexes": indexes])
+                    }
+                }
+            }
+            return ["copied": read, "inserted": inserted, "replaced": replaced, "skipped": skipped, "indexes": created]
+        }
+    }
+
     /// Records the session a query runs on, to kill it there; a query cancelled before this is not sent.
     private func attach(_ query: RunningQuery, to session: Session) throws {
         lock.withLock { query.session = session }

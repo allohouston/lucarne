@@ -16,10 +16,13 @@ struct ExportSource {
     var sort: OrderedObject?
     var selectedIds: [Any] = []
     var preferSelection = false
+    /// The open connections a copy can write to, and the databases already listed for each.
+    var targets: [Favorite] = []
+    var knownDatabases: [String: [String]] = [:]
 }
 
 enum ExportFormat: Int, CaseIterable {
-    case csv, xlsx, json, jsonLines, bson
+    case csv, xlsx, json, jsonLines, bson, collection
 
     var title: String {
         switch self {
@@ -28,6 +31,7 @@ enum ExportFormat: Int, CaseIterable {
         case .json: return "JSON"
         case .jsonLines: return "JSON Lines"
         case .bson: return String(localized: "BSON (mongodump)")
+        case .collection: return String(localized: "Vers une autre collection")
         }
     }
 
@@ -38,6 +42,7 @@ enum ExportFormat: Int, CaseIterable {
         case .json: return String(localized: "Un tableau JSON de documents, en Extended JSON.")
         case .jsonLines: return String(localized: "Un document par ligne, comme mongoexport : le dump brut, facile à relire ou à réimporter.")
         case .bson: return String(localized: "Le format de mongodump, sans perte : rechargeable par mongorestore, index compris.")
+        case .collection: return String(localized: "Copie les documents, avec leurs types, dans une collection de cette connexion ou d’une autre, index compris si on le demande.")
         }
     }
 
@@ -48,6 +53,7 @@ enum ExportFormat: Int, CaseIterable {
         case .json: return "json"
         case .jsonLines: return "jsonl"
         case .bson: return "bson"
+        case .collection: return ""
         }
     }
 
@@ -58,6 +64,7 @@ enum ExportFormat: Int, CaseIterable {
         case .json: return "json"
         case .jsonLines: return "jsonl"
         case .bson: return "bson"
+        case .collection: return ""
         }
     }
 }
@@ -79,6 +86,14 @@ final class ExportController: NSObject {
     private let typesPopup = NSPopUpButton()
     private let gzipBox = NSButton(checkboxWithTitle: String(localized: "Compresser (--gzip)"), target: nil, action: nil)
     private let optionsRow = NSStackView()
+    private let copyOptions = NSStackView()
+    private let targetPopup = NSPopUpButton()
+    private let targetDatabase = NSComboBox()
+    private let targetCollection = NSTextField()
+    private let existingPopup = NSPopUpButton()
+    private let indexesBox = NSButton(checkboxWithTitle: String(localized: "Copier les index"), target: nil, action: nil)
+    /// After a copy: the target connection and database, to list its collections again.
+    var onCopied: ((String, String) -> Void)?
     private let exportButton = NSButton(title: String(localized: "Exporter…"), target: nil, action: nil)
 
     private var progressWindow: NSWindow?
@@ -133,6 +148,7 @@ final class ExportController: NSObject {
         optionsRow.spacing = 8
         optionsRow.alignment = .centerY
         rows.append(optionsRow)
+        rows.append(copyChoice())
 
         let cancel = NSButton(title: String(localized: "Annuler"), target: self, action: #selector(cancelSheet(_:)))
         cancel.keyEquivalent = "\u{1b}"
@@ -177,6 +193,60 @@ final class ExportController: NSObject {
         window.setContentSize(content.fittingSize)
         sheet = window
         parent.beginSheet(window)
+    }
+
+    /// The target of « Vers une autre collection » : connection, database, collection, and what to do with the
+    /// `_id` already there.
+    private func copyChoice() -> NSView {
+        func label(_ text: String) -> NSTextField {
+            let field = NSTextField(labelWithString: text)
+            field.font = .systemFont(ofSize: 12)
+            field.alignment = .right
+            field.widthAnchor.constraint(equalToConstant: 130).isActive = true
+            return field
+        }
+        func row(_ title: String, _ control: NSView) -> NSStackView {
+            let stack = NSStackView(views: [label(title), control])
+            stack.spacing = 8
+            stack.alignment = .centerY
+            return stack
+        }
+        let targets = source.targets.isEmpty ? [source.favorite] : source.targets
+        targetPopup.removeAllItems()
+        for favorite in targets {
+            targetPopup.addItem(withTitle: favorite.production ? "\(favorite.name) · PROD" : favorite.name)
+            targetPopup.lastItem?.representedObject = favorite.id
+        }
+        targetPopup.selectItem(at: targets.firstIndex { $0.id == source.favorite.id } ?? 0)
+        targetPopup.target = self
+        targetPopup.action = #selector(targetChanged(_:))
+        targetDatabase.stringValue = source.database
+        targetDatabase.completes = true
+        targetDatabase.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        targetCollection.stringValue = "\(source.collections.first ?? "")_copie"
+        targetCollection.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        existingPopup.addItems(withTitles: [String(localized: "Les garder, ne pas copier ceux-là"), String(localized: "Les remplacer (journalisé)")])
+        indexesBox.state = .on
+        var views: [NSView] = [row(String(localized: "Connexion :"), targetPopup), row(String(localized: "Base :"), targetDatabase)]
+        if !source.wholeDatabase { views.append(row(String(localized: "Collection :"), targetCollection)) }
+        views.append(row(String(localized: "_id déjà présents :"), existingPopup))
+        views.append(row("", indexesBox))
+        copyOptions.setViews(views, in: .top)
+        copyOptions.orientation = .vertical
+        copyOptions.alignment = .leading
+        copyOptions.spacing = 6
+        targetChanged(nil)
+        return copyOptions
+    }
+
+    private var targetFavorite: Favorite? {
+        let id = targetPopup.selectedItem?.representedObject as? String
+        return (source.targets.isEmpty ? [source.favorite] : source.targets).first { $0.id == id }
+    }
+
+    @objc private func targetChanged(_ sender: Any?) {
+        targetDatabase.removeAllItems()
+        targetDatabase.addItems(withObjectValues: source.knownDatabases[targetFavorite?.id ?? ""] ?? [])
     }
 
     private func sectionLabel(_ text: String) -> NSTextField {
@@ -372,6 +442,15 @@ final class ExportController: NSObject {
             optionsRow.addArrangedSubview(gzipBox)
         case .xlsx:
             optionsRow.addArrangedSubview(label(String(localized: "Colonnes détectées sur les 1 000 premiers documents de chaque collection.")))
+        case .collection:
+            break
+        }
+        optionsRow.isHidden = format == .collection
+        copyOptions.isHidden = format != .collection
+        exportButton.title = format == .collection ? String(localized: "Copier") : String(localized: "Exporter…")
+        if let content = sheet?.contentView {
+            content.layoutSubtreeIfNeeded()
+            sheet?.setContentSize(content.fittingSize)
         }
         if format == .csv {
             optionsRow.addArrangedSubview(label(String(localized: "Colonnes détectées sur les 1 000 premiers documents.")))
@@ -412,6 +491,10 @@ final class ExportController: NSObject {
             separator: [",", ";", "\t"][max(0, separatorPopup.indexOfSelectedItem)],
             canonical: typesPopup.indexOfSelectedItem == 1, gzip: gzipBox.state == .on
         )
+        if format == .collection {
+            confirmCopy(plan)
+            return
+        }
         closeSheet()
         DispatchQueue.main.async { self.chooseDestination(plan) }
     }
@@ -419,6 +502,152 @@ final class ExportController: NSObject {
     private func closeSheet() {
         if let sheet { parent?.endSheet(sheet) }
         sheet = nil
+    }
+
+    // MARK: - Copy to another collection
+
+    private struct CopyTarget {
+        var favorite: Favorite
+        var database: String
+        /// One collection: its new name. A whole database keeps the names.
+        var collection: String?
+        var replace: Bool
+        var indexes: Bool
+    }
+
+    private func confirmCopy(_ plan: Plan) {
+        guard let favorite = targetFavorite else { return }
+        let database = targetDatabase.stringValue.trimmingCharacters(in: .whitespaces)
+        let collection = targetCollection.stringValue.trimmingCharacters(in: .whitespaces)
+        let target = CopyTarget(
+            favorite: favorite, database: database, collection: source.wholeDatabase ? nil : collection,
+            replace: existingPopup.indexOfSelectedItem == 1, indexes: indexesBox.state == .on
+        )
+        let sameDatabase = favorite.id == source.favorite.id && database == source.database
+        let problem: String? = if favorite.readOnly {
+            String(localized: "« \(favorite.name) » est en lecture seule.")
+        } else if database.isEmpty || (!source.wholeDatabase && collection.isEmpty) {
+            String(localized: "Indiquez la base et la collection cibles.")
+        } else if sameDatabase && (source.wholeDatabase || collection == source.collections.first) {
+            String(localized: "La cible est la source : choisissez une autre base ou un autre nom.")
+        } else {
+            nil
+        }
+        if let problem, let sheet {
+            let alert = NSAlert()
+            alert.messageText = problem
+            alert.beginSheetModal(for: sheet)
+            return
+        }
+        closeSheet()
+        guard favorite.production, let parent else {
+            DispatchQueue.main.async { self.runCopy(plan, target) }
+            return
+        }
+        // Writing into production: the database name typed, as for any other bulk write there.
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Copier vers la production « \(favorite.name) » ?")
+        alert.informativeText = String(localized: "Tapez le nom de la base (\(database)) pour confirmer.")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.placeholderString = database
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: String(localized: "Copier"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        alert.beginSheetModal(for: parent) { [weak self] response in
+            guard let self else { return }
+            guard response == .alertFirstButtonReturn, field.stringValue == database else { return self.finish(nil, ok: true) }
+            DispatchQueue.main.async { self.runCopy(plan, target) }
+        }
+    }
+
+    private func runCopy(_ plan: Plan, _ target: CopyTarget) {
+        showProgress()
+        let started = Date()
+        var inserted = 0, replaced = 0, skipped = 0, indexes = 0
+        func next(_ position: Int) {
+            guard !cancelled else { return finish(String(localized: "copie annulée"), ok: true) }
+            guard position < plan.collections.count else {
+                onCopied?(target.favorite.id, target.database)
+                let seconds = String(format: "%.1f", Date().timeIntervalSince(started))
+                let written = countText(inserted + replaced, one: String(localized: "document copié"), many: String(localized: "documents copiés"))
+                let place = target.collection.map { "\(target.database).\($0)" } ?? target.database
+                var message = String(localized: "\(written) vers \(target.favorite.name) › \(place) · \(seconds) s")
+                if skipped > 0 { message += String(localized: ", \(grouped(skipped)) déjà présents gardés") }
+                if replaced > 0 { message += String(localized: ", \(grouped(replaced)) remplacés") }
+                if indexes > 0 { message += String(localized: ", \(indexes) index") }
+                return finish(message, ok: true)
+            }
+            let collection = plan.collections[position]
+            let name = target.collection ?? collection
+            progressTitle.stringValue = plan.collections.count > 1
+                ? String(localized: "\(collection) · \(position + 1) / \(plan.collections.count)")
+                : String(localized: "Copie vers \(target.database).\(name)")
+            var params: [String: Any] = [
+                "connection": source.favorite.id, "database": source.database, "collection": collection,
+                "targetConnection": target.favorite.id, "targetDatabase": target.database, "targetCollection": name,
+                "mode": target.replace ? "replace" : "skip", "indexes": target.indexes,
+            ]
+            if !source.wholeDatabase {
+                switch plan.scope {
+                case .selection: params["filter"] = ["_id": ["$in": source.selectedIds]]
+                case .filter: params["filter"] = source.filter
+                case .collection: break
+                }
+            }
+            progressBar.isIndeterminate = true
+            progressBar.startAnimation(nil)
+            progressLabel.stringValue = String(localized: "comptage…")
+            var countParams = params
+            ["targetConnection", "targetDatabase", "targetCollection", "mode", "indexes"].forEach { countParams[$0] = nil }
+            rpc.request(method: "documents.count", params: countParams) { [weak self] result in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    guard !self.cancelled else { return self.finish(String(localized: "copie annulée"), ok: true) }
+                    let expected = (try? result.get()).flatMap { intValue(($0 as? [String: Any])?["count"]) }
+                    if let expected {
+                        self.progressBar.isIndeterminate = false
+                        self.progressBar.maxValue = Double(max(expected, 1))
+                        self.progressBar.doubleValue = 0
+                    }
+                    let requestId = UUID().uuidString
+                    self.requestId = requestId
+                    params["requestId"] = requestId
+                    self.rpc.copyCollection(
+                        params: params,
+                        onProgress: { [weak self] read in
+                            DispatchQueue.main.async {
+                                guard let self else { return }
+                                self.progressBar.doubleValue = Double(read)
+                                self.progressLabel.stringValue = expected.map { String(localized: "\(grouped(read)) / \(grouped($0)) documents") }
+                                    ?? countText(read, one: String(localized: "document"), many: String(localized: "documents"))
+                            }
+                        },
+                        completion: { result in
+                            DispatchQueue.main.async {
+                                switch result {
+                                case .success(let value):
+                                    let object = value as? [String: Any]
+                                    inserted += intValue(object?["inserted"]) ?? 0
+                                    replaced += intValue(object?["replaced"]) ?? 0
+                                    skipped += intValue(object?["skipped"]) ?? 0
+                                    indexes += intValue(object?["indexes"]) ?? 0
+                                    next(position + 1)
+                                case .failure(let error):
+                                    self.onCopied?(target.favorite.id, target.database)
+                                    self.finish(
+                                        self.cancelled ? String(localized: "copie annulée") : String(localized: "copie interrompue : \(error.localizedDescription)"),
+                                        ok: self.cancelled
+                                    )
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        next(0)
     }
 
     // MARK: - Destination

@@ -76,6 +76,15 @@ final class AppEngine {
         swift.export(params: params, write: write, onProgress: onProgress, completion: completion)
     }
 
+    /// Copies a collection, or what a filter matches, into another one; cancelled like an export.
+    func copyCollection(
+        params: [String: Any],
+        onProgress: @escaping (Int) -> Void,
+        completion: @escaping (Result<Any, Error>) -> Void
+    ) {
+        swift.copyCollection(params: params, onProgress: onProgress, completion: completion)
+    }
+
     /// `SwiftEngine` never reads the disk: pass it the text of `~/.ssh/config` and the content of
     /// the key files, chosen like ssh does (the favorite's key, then the IdentityFile entries).
     /// Under the sandbox the real `~/.ssh` is only readable through the folder the user granted.
