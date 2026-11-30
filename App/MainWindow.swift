@@ -31,6 +31,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var rpc: AppEngine?
     private var sessions: [Favorite] = []
     private var bulkProductionGate: BulkProductionGate?
+    private var pasteSheet: PasteSheet?
     private var writeHistory: WriteHistoryController?
     private var indexPanel: IndexPanelController?
     private var explainPanel: ExplainPanelController?
@@ -485,7 +486,6 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         content.layoutSubtreeIfNeeded()
         let sidebarWidth = UserDefaults.standard.object(forKey: WorkbenchDefaults.sidebarWidth) as? Double ?? 240
         splitView.setPosition(CGFloat(sidebarWidth), ofDividerAt: 0)
-        restoreWorkbenchState()
     }
 
     @available(*, unavailable)
@@ -544,12 +544,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         rpc.request(method: "connections.disconnect", params: ["connection": id]) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.storeFields()
                 self.sessions.removeAll { $0.id == id }
                 self.databasesByConnection[id] = nil
                 if self.activeId == id {
                     self.activeId = self.sessions.last?.id
                     self.findToken += 1
-                    self.clearResults()
                 }
                 self.dropTabs(of: id)
                 self.reloadSidebar()
@@ -775,6 +775,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
         let params = built.params
         let access = built.access
+        // The tab on screen keeps its query and results: it belongs to the connection shown until now.
+        storeFields()
         if let index = sessions.firstIndex(where: { $0.id == favorite.id }) {
             sessions[index] = favorite
         } else {
@@ -782,8 +784,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
         activeId = favorite.id
         findToken += 1
-        clearResults()
         databasesByConnection[favorite.id] = nil
+        showTab(of: favorite.id)
         reloadSidebar()
         showStatus(String(localized: "connexion…"), ok: true)
         let requested = favorite.id
@@ -803,13 +805,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     }
                     self.listDatabases(requested)
                 case .failure(let error):
+                    self.storeFields()
                     self.sessions.removeAll { $0.id == requested }
                     self.databasesByConnection[requested] = nil
                     if self.activeId == requested {
                         self.activeId = self.sessions.last?.id
                         self.findToken += 1
-                        self.clearResults()
                     }
+                    self.dropTabs(of: requested)
                     self.reloadSidebar()
                     self.showStatus(error.localizedDescription, ok: false)
                     if case .hostKeyChanged(let message)? = error as? SwiftEngineError {
@@ -824,15 +827,28 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     private func reloadSidebar() {
+        syncSessionLooks()
         sidebar.show(
             sessions: sessions.map { session in store.favorites.first { $0.id == session.id } ?? session },
             activeId: activeId,
             databases: databasesByConnection
         )
+        reloadTabs()
         closeSessionButton.isEnabled = activeId != nil
         welcome.isHidden = !sessions.isEmpty
         welcome.update(hasFavorites: !store.favorites.isEmpty, recent: store.recentFavorites())
         applyChrome()
+    }
+
+    /// An open connection edited in the connection manager shows its new name, color and production mark
+    /// at once, in the tabs and the window as in the sidebar. Read-only stays as connected: the engine holds it.
+    private func syncSessionLooks() {
+        for index in sessions.indices {
+            guard let saved = store.favorites.first(where: { $0.id == sessions[index].id }) else { continue }
+            sessions[index].name = saved.name
+            sessions[index].color = saved.color
+            sessions[index].production = saved.production
+        }
     }
 
     private func focus(_ id: String) {
@@ -841,9 +857,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             applyChrome()
             return
         }
+        storeFields()
         activeId = id
         findToken += 1
-        clearResults()
+        showTab(of: id)
         reloadSidebar()
         if databasesByConnection[id] == nil {
             listDatabases(id)
@@ -873,8 +890,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         if favorite.readOnly { connectionTitle += String(localized: " · lecture seule") }
         if favorite.production { connectionTitle += " · PROD" }
         connectionLabel.stringValue = connectionTitle
-        connectionLabel.textColor = connectionAccent(favorite)
-        colorBar.layer?.backgroundColor = connectionAccent(favorite).cgColor
+        connectionLabel.textColor = connectionTextColor(favorite.color)
+        colorBar.layer?.backgroundColor = (favoriteColor(favorite.color) ?? .clear).cgColor
         window?.title = favorite.name
         window?.subtitle = [
             favorite.production ? "PROD" : nil, favorite.readOnly ? String(localized: "lecture seule") : nil,
@@ -973,45 +990,23 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         namespace: (database: String, collection: String),
         window: NSWindow
     ) {
-        let alert = NSAlert()
-        let pasteCount = countText(count, one: String(localized: "document"), many: String(localized: "documents"))
-        let pasteTarget = "\(namespace.database).\(namespace.collection)"
-        alert.messageText = String(localized: "Coller \(pasteCount) dans \(pasteTarget) ?")
-        var lines = [String(localized: "Connexion : \(favorite.name)")]
-        if existing > 0 {
-            let existingCount = countText(existing, one: String(localized: "document a"), many: String(localized: "documents ont"))
-            lines.append(String(localized: "\(existingCount) un _id déjà présent dans la collection."))
-            lines.append(String(localized: "Ignorer les garde tels quels ; Remplacer les écrase, après les avoir enregistrés dans le journal."))
-            alert.addButton(withTitle: String(localized: "Ignorer les existants"))
-            alert.addButton(withTitle: String(localized: "Remplacer les existants"))
-        } else {
-            alert.addButton(withTitle: String(localized: "Insérer"))
-        }
-        alert.addButton(withTitle: String(localized: "Annuler"))
-        if favorite.production { lines.append(String(localized: "Production : saisissez le nom exact de la base de données pour confirmer.")) }
-        alert.informativeText = lines.joined(separator: "\n")
-        var field: NSTextField?
-        if favorite.production {
-            let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
-            input.placeholderString = namespace.database
-            input.setAccessibilityLabel(String(localized: "Nom de la base de données"))
-            alert.accessoryView = input
-            alert.window.initialFirstResponder = input
-            let writing = existing > 0 ? Array(alert.buttons.prefix(2)) : [alert.buttons[0]]
-            bulkProductionGate = BulkProductionGate(expected: namespace.database, confirmButtons: writing)
-            input.delegate = bulkProductionGate
-            field = input
-        }
-        alert.beginSheetModal(for: window) { [weak self] response in
+        let shown = store.favorites.first { $0.id == favorite.id }.map { saved -> Favorite in
+            var look = favorite
+            look.name = saved.name
+            look.color = saved.color
+            look.production = saved.production || favorite.production
+            return look
+        } ?? favorite
+        let sheet = PasteSheet(
+            count: count, existing: existing, favorite: shown, database: namespace.database, collection: namespace.collection
+        )
+        pasteSheet = sheet
+        sheet.present(on: window) { [weak self] mode in
             guard let self else { return }
-            self.bulkProductionGate = nil
-            if favorite.production, field?.stringValue != namespace.database { return }
+            self.pasteSheet = nil
+            guard let mode else { return }
             var params = params
-            switch (response, existing > 0) {
-            case (.alertFirstButtonReturn, _): params["mode"] = "skip"
-            case (.alertSecondButtonReturn, true): params["mode"] = "replace"
-            default: return
-            }
+            params["mode"] = mode
             self.sendPaste(params)
         }
     }
@@ -1122,6 +1117,23 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         tab.connectionId = connection
         tabs.append(tab)
         tabIndex = tabs.count - 1
+        showCurrentTab()
+    }
+
+    /// Shows a tab of `connection`, which the caller has made active: its first tab, else the current tab
+    /// while it belongs to no connection, else a new one. The tabs of the other connections stay as they are.
+    private func showTab(of connection: String) {
+        if let index = tabs.firstIndex(where: { $0.connectionId == connection }) {
+            tabIndex = index
+        } else if tabs.indices.contains(tabIndex), tabs[tabIndex].connectionId == nil {
+            tabs[tabIndex].connectionId = connection
+        } else {
+            var tab = ResultTab(title: String(localized: "Requête \(tabs.count + 1)"))
+            tab.connectionId = connection
+            tabs.append(tab)
+            tabIndex = tabs.count - 1
+        }
+        selectionLabel.stringValue = ""
         showCurrentTab()
     }
 
@@ -2112,12 +2124,19 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
+    /// Empties the current tab (its collection or database was dropped); the other tabs stay as they are.
     private func clearResults() {
         selection = nil
         reloadButton.isEnabled = false
         results.show(documents: [])
-        tabs = [ResultTab()]
-        tabIndex = 0
+        if tabs.indices.contains(tabIndex) {
+            var blank = ResultTab()
+            blank.connectionId = tabs[tabIndex].connectionId
+            tabs[tabIndex] = blank
+        } else {
+            tabs = [ResultTab()]
+            tabIndex = 0
+        }
         syncViewMode()
         setFilter("{}")
         projectionField.stringValue = ""
@@ -2448,54 +2467,16 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         return button
     }
 
+    /// Only the sidebar's width outlives the window: tabs last as long as their connection, and a new
+    /// session starts from a blank tab.
     func persistWorkbenchState() {
-        storeFields()
         if splitView.subviews.count >= 2 {
             let width = splitView.subviews[0].frame.width
             UserDefaults.standard.set(Double(width), forKey: WorkbenchDefaults.sidebarWidth)
         }
-        let stored = tabs.map { tab in
-            StoredTab(
-                title: tab.title,
-                connectionId: tab.connectionId,
-                database: tab.database,
-                collection: tab.collection,
-                filter: tab.filter,
-                projection: tab.projection,
-                sort: tab.sort,
-                limit: tab.limit,
-                pipeline: tab.pipeline,
-                page: tab.page,
-                tree: tab.tree
-            )
-        }
-        if let data = try? JSONEncoder().encode(stored) {
-            UserDefaults.standard.set(data, forKey: WorkbenchDefaults.tabs)
-        }
-        UserDefaults.standard.set(tabIndex, forKey: WorkbenchDefaults.tabIndex)
-    }
-
-    private func restoreWorkbenchState() {
-        guard let data = UserDefaults.standard.data(forKey: WorkbenchDefaults.tabs),
-              let stored = try? JSONDecoder().decode([StoredTab].self, from: data),
-              !stored.isEmpty else { return }
-        tabs = stored.map { entry in
-            var tab = ResultTab(title: entry.title)
-            tab.connectionId = entry.connectionId
-            tab.database = entry.database
-            tab.collection = entry.collection
-            tab.filter = entry.filter
-            tab.projection = entry.projection
-            tab.sort = entry.sort
-            tab.limit = entry.limit
-            tab.pipeline = entry.pipeline
-            tab.page = entry.page
-            tab.tree = entry.tree ?? false
-            return tab
-        }
-        let savedIndex = UserDefaults.standard.integer(forKey: WorkbenchDefaults.tabIndex)
-        tabIndex = tabs.indices.contains(savedIndex) ? savedIndex : 0
-        showCurrentTab()
+        // Tabs saved by earlier versions.
+        UserDefaults.standard.removeObject(forKey: WorkbenchDefaults.tabs)
+        UserDefaults.standard.removeObject(forKey: WorkbenchDefaults.tabIndex)
     }
 }
 
@@ -2503,20 +2484,6 @@ private enum WorkbenchDefaults {
     static let sidebarWidth = "Workbench.sidebarWidth"
     static let tabs = "Workbench.tabs"
     static let tabIndex = "Workbench.tabIndex"
-}
-
-private struct StoredTab: Codable {
-    var title: String
-    var connectionId: String?
-    var database: String?
-    var collection: String?
-    var filter: String
-    var projection: String
-    var sort: String
-    var limit: String
-    var pipeline: String
-    var page: Int
-    var tree: Bool?
 }
 
 extension MainWindowController: NSMenuItemValidation {

@@ -267,7 +267,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             cell.label.font = .systemFont(ofSize: 13, weight: .semibold)
             cell.label.stringValue = node.production ? String(localized: "\(node.name) · PROD") : node.name
             cell.icon.image = symbol("server.rack", pointSize: 13)
-            let tint = connectionAccent(id: node.id, color: node.color)
+            let tint = connectionTextColor(node.color)
             cell.label.textColor = tint
             cell.icon.contentTintColor = tint
             cell.dot.isHidden = true

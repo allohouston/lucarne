@@ -292,6 +292,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         return value(lines[row], columns[index])
     }
 
+    /// ⌘V on the results (not while a cell is edited: the field editor takes it) pastes documents.
+    @objc func paste(_ sender: Any?) {
+        NSApp.sendAction(#selector(MainWindowController.pasteDocuments(_:)), to: nil, from: sender)
+    }
+
     @objc func copy(_ sender: Any?) {
         let payloads = selectedPayloads()
         guard !payloads.isEmpty else { return }
@@ -448,7 +453,10 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         menu.removeAllItems()
         if menu === treeMenu {
             let row = outline.clickedRow
-            guard row >= 0 else { return }
+            guard row >= 0 else {
+                addPasteItem(to: menu)
+                return
+            }
             if !outline.selectedRowIndexes.contains(row) {
                 outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
             }
@@ -463,7 +471,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         } else {
             row = table.clickedRow
             view = table.clickedColumn
-            guard lines.indices.contains(row) else { return }
+            // Under the last row: the empty part of the table still takes a paste.
+            guard lines.indices.contains(row) else {
+                addPasteItem(to: menu)
+                return
+            }
             // Right-click acts on the clicked row, as in the Finder.
             if !table.selectedRowIndexes.contains(row) {
                 table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
@@ -499,6 +511,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         }
     }
 
+    /// « Coller des documents… » : inserts the clipboard's documents in the collection on screen.
+    private func addPasteItem(to menu: NSMenu) {
+        menu.addItem(NSMenuItem(title: String(localized: "Coller des documents…"), action: #selector(MainWindowController.pasteDocuments(_:)), keyEquivalent: ""))
+    }
+
     /// The actions on the clicked document. The window's actions (open, duplicate, copy, delete) take the selection.
     private func addDocumentItems(to menu: NSMenu, cell: Any?, path: String?) {
         func windowItem(_ title: String, _ action: Selector) {
@@ -516,6 +533,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             windowItem(String(localized: "Dupliquer le document…"), #selector(MainWindowController.duplicateDocument(_:)))
             menu.addItem(.separator())
             windowItem(String(localized: "Copier le document"), #selector(MainWindowController.copyDocuments(_:)))
+            addPasteItem(to: menu)
         }
         if let cell, !(cell is NSNull) || path != nil {
             localItem(String(localized: "Copier la valeur"), #selector(copyCellValue(_:)), cell)
@@ -546,6 +564,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(copy(_:)) { return selectionCount > 0 }
+        if item.action == #selector(paste(_:)) { return NSPasteboard.general.string(forType: .string) != nil }
         if item.action == #selector(copyValue(_:)) { return selectedFieldValue() != nil }
         return true
     }
