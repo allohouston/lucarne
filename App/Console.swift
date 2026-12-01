@@ -925,6 +925,99 @@ final class ConsoleEditor: NSTextView {
         }
         super.keyDown(with: event)
     }
+
+    // A word is letters, digits, `_` and `$`: `db.coll.find` is three words, so a double-click on `find` selects
+    // `find` and ⌥← ⌥→ stop at each dot and bracket.
+    private static func isWordCharacter(_ unit: unichar) -> Bool {
+        guard let scalar = Unicode.Scalar(unit) else { return false }
+        return CharacterSet.alphanumerics.contains(scalar) || unit == 0x5F || unit == 0x24
+    }
+
+    override func selectionRange(forProposedRange proposedCharRange: NSRange, granularity: NSSelectionGranularity) -> NSRange {
+        guard granularity == .selectByWord else {
+            return super.selectionRange(forProposedRange: proposedCharRange, granularity: granularity)
+        }
+        let text = string as NSString
+        guard text.length > 0 else { return proposedCharRange }
+        var start = min(proposedCharRange.location, text.length - 1)
+        var end = max(start, NSMaxRange(proposedCharRange))
+        // On a word: grow it both ways. Elsewhere (a dot, a bracket, a space): that one character.
+        if !Self.isWordCharacter(text.character(at: start)) {
+            if start > 0, Self.isWordCharacter(text.character(at: start - 1)), proposedCharRange.length == 0 {
+                start -= 1
+            } else {
+                return NSRange(location: start, length: 1)
+            }
+        }
+        while start > 0, Self.isWordCharacter(text.character(at: start - 1)) { start -= 1 }
+        while end < text.length, Self.isWordCharacter(text.character(at: end)) { end += 1 }
+        return NSRange(location: start, length: end - start)
+    }
+
+    /// Where ⌥→ lands: past the next word; ⌥← : at the start of the previous one.
+    private func wordBoundary(from location: Int, forward: Bool) -> Int {
+        let text = string as NSString
+        var index = location
+        if forward {
+            while index < text.length, !Self.isWordCharacter(text.character(at: index)) { index += 1 }
+            while index < text.length, Self.isWordCharacter(text.character(at: index)) { index += 1 }
+        } else {
+            while index > 0, !Self.isWordCharacter(text.character(at: index - 1)) { index -= 1 }
+            while index > 0, Self.isWordCharacter(text.character(at: index - 1)) { index -= 1 }
+        }
+        return index
+    }
+
+    private var anchor: Int?
+
+    private func moveWord(forward: Bool, extending: Bool) {
+        let range = selectedRange()
+        if !extending {
+            let from = forward ? NSMaxRange(range) : range.location
+            let to = wordBoundary(from: range.length > 0 ? from : from, forward: forward)
+            anchor = nil
+            setSelectedRange(NSRange(location: to, length: 0))
+            scrollRangeToVisible(NSRange(location: to, length: 0))
+            return
+        }
+        // Extending: the anchor stays, the moving end goes by words.
+        let fixed = anchor ?? (forward ? range.location : NSMaxRange(range))
+        let moving = fixed == range.location ? NSMaxRange(range) : range.location
+        let to = wordBoundary(from: moving, forward: forward)
+        anchor = fixed
+        setSelectedRange(NSRange(location: min(fixed, to), length: abs(to - fixed)))
+        scrollRangeToVisible(NSRange(location: to, length: 0))
+    }
+
+    override func moveWordRight(_ sender: Any?) { moveWord(forward: true, extending: false) }
+    override func moveWordLeft(_ sender: Any?) { moveWord(forward: false, extending: false) }
+    override func moveWordForward(_ sender: Any?) { moveWord(forward: true, extending: false) }
+    override func moveWordBackward(_ sender: Any?) { moveWord(forward: false, extending: false) }
+    override func moveWordRightAndModifySelection(_ sender: Any?) { moveWord(forward: true, extending: true) }
+    override func moveWordLeftAndModifySelection(_ sender: Any?) { moveWord(forward: false, extending: true) }
+    override func moveWordForwardAndModifySelection(_ sender: Any?) { moveWord(forward: true, extending: true) }
+    override func moveWordBackwardAndModifySelection(_ sender: Any?) { moveWord(forward: false, extending: true) }
+
+    override func deleteWordBackward(_ sender: Any?) {
+        let range = selectedRange()
+        guard range.length == 0 else { return super.deleteWordBackward(sender) }
+        let start = wordBoundary(from: range.location, forward: false)
+        guard start < range.location else { return }
+        insertText("", replacementRange: NSRange(location: start, length: range.location - start))
+    }
+
+    override func deleteWordForward(_ sender: Any?) {
+        let range = selectedRange()
+        guard range.length == 0 else { return super.deleteWordForward(sender) }
+        let end = wordBoundary(from: range.location, forward: true)
+        guard end > range.location else { return }
+        insertText("", replacementRange: NSRange(location: range.location, length: end - range.location))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        anchor = nil
+        super.mouseDown(with: event)
+    }
 }
 
 /// Line numbers beside the console's editor.
