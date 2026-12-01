@@ -11,6 +11,14 @@ struct ImportedConnection {
     var color: String?
     var ssh: SSHTunnel?
     var sshPasswordOnly = false
+
+    /// Named like production: the word `prod` or `production` in its name or one of its folders, whatever the case
+    /// (`Client Prod`, `api-prod`, `PROD/eu`). `preprod` and `product` are other words and do not count.
+    var looksLikeProduction: Bool {
+        ([name] + folderPath).contains { text in
+            text.lowercased().split { !$0.isLetter && !$0.isNumber }.contains { $0 == "prod" || $0 == "production" }
+        }
+    }
 }
 
 /// The kinds of file the import recognizes, found from the content, whatever the file is called.

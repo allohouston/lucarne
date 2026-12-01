@@ -277,6 +277,8 @@ final class ConnectionStore {
             favorite.uri = item.uri
             favorite.user = item.user
             favorite.readOnly = item.readOnly
+            // Marked production when named so; one already marked by hand stays marked.
+            favorite.production = favorite.production || item.looksLikeProduction
             favorite.folderId = parent
             favorite.color = item.color
             let chosenKey = favorite.ssh?.identityBookmark == nil ? nil : favorite.ssh
