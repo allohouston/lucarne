@@ -21,6 +21,7 @@ private struct Column {
     var isIndex = false
     var parent: [String]?    // chemin déplié qui a produit cette colonne
     var residual = false     // valeurs non sous-documents d'une colonne dépliée
+    var isDocumentID = false // _id du document racine, en tête d'un champ ouvert en colonnes
 }
 
 private struct Crumb {
@@ -32,9 +33,16 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     var onOpenValue: ((Any, String, Any?) -> Void)?
     var onSelection: ((Int) -> Void)?
     var onCommit: ((DocumentUpdate) -> Void)?
+    /// A cell edited while several documents are selected: the edit, and the `_id` of every selected document.
+    var onCommitSelection: ((DocumentUpdate, [Any]) -> Void)?
     var onEditError: ((String) -> Void)?
-    /// « Filtrer sur cette valeur » : the field's path and its value, Extended JSON.
-    var onFilterValue: ((String, Any) -> Void)?
+    /// « Filtrer sur cette valeur » and its kin: the field's path, its value (Extended JSON), and the builder's
+    /// operator (`eq`, `ne`, `gte`, `lte`).
+    var onFilterValue: ((String, Any, String) -> Void)?
+    /// Sort the whole collection on the server: the field's path and 1 or -1.
+    var onSortCollection: ((String, Int) -> Void)?
+    /// A click on a header sorted the documents on screen only: the column's name.
+    var onLocalSort: ((String) -> Void)?
     var rootTitle = String(localized: "Documents")
     private let table = DragTable()
     private let crumbBar = NSStackView()
@@ -44,14 +52,28 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     private let treeMenu = NSMenu()
     private var boolTarget: (row: Int, column: Int)?
     private var documents: [[String: Any]] = []
+    /// The top-level fields in the documents' own order, as the engine read them.
+    private(set) var fields: [String] = []
     private var lines: [Line] = []
     private var columns: [Column] = []
     private var trail: [Crumb] = []
     private var trailRow = 0
+    /// The field opened in columns for every document (double-click on `{ n champs }` or `[ n éléments ]`,
+    /// as in Studio 3T): each row stays a document, the columns are that field's keys or array indices.
+    private var drill: [String] = []
+    /// The expanded columns of each level above the current drill, restored when going back up.
+    private var drillExpanded: [Set<[String]>] = []
+    /// The rows on screen sorted on a column (click on its header): only what is loaded, not the collection.
+    private var localSort: (path: [String], documentID: Bool, ascending: Bool)?
     private var expanded: [Set<[String]>] = [[]]
     private var edits: [String: String] = [:]
     private var keepNavigation = false
-    private let tableScroll = NSScrollView()
+    private let tableScroll = OverscrollView()
+    /// The table was pulled past its last row: the window may load what comes next and `append` it.
+    var onReachEnd: (() -> Void)? {
+        get { tableScroll.onPull }
+        set { tableScroll.onPull = newValue }
+    }
     private let treeScroll = NSScrollView()
     private let outline = NSOutlineView()
     private let treeSource = TreeSource()
@@ -76,6 +98,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         table.target = self
         table.doubleAction = #selector(openClicked)
         table.usesAlternatingRowBackgroundColors = true
+        table.allowsMultipleSelection = true
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.rowHeight = 24
         table.style = .fullWidth
@@ -151,6 +174,9 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         treeScroll.documentView = outline
     }
 
+    /// The number of documents selected (in the table, rows inside a document count as that document).
+    var selectedDocumentCount: Int { selectedDocuments().count }
+
     private var selectionCount: Int {
         showsTree ? treeSource.selectedRoots(in: outline).count : table.selectedRowIndexes.count
     }
@@ -160,7 +186,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     private func reloadTree() {
-        treeSource.roots = documents.enumerated().map { TreeNode(label: documentLabel($0.element), value: $0.element, root: $0.offset) }
+        treeSource.roots = documents.enumerated().map {
+            let node = TreeNode(label: documentLabel($0.element), value: $0.element, root: $0.offset)
+            node.order = fields
+            return node
+        }
         outline.reloadData()
         if let only = treeSource.roots.first, treeSource.roots.count == 1 { outline.expandItem(only) }
     }
@@ -179,16 +209,32 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         keepNavigation = true
     }
 
-    func show(documents: [[String: Any]]) {
+    /// Where the column layout (order, hidden columns) is kept: connection, database and collection of a find.
+    /// Nil for anything else (aggregation, empty tab): the columns then follow the default order.
+    private(set) var layoutKey: String?
+    private var previousLayout: String?
+
+    func show(documents: [[String: Any]], fields: [String] = [], layout: String? = nil) {
+        layoutKey = layout
         let saved = keepNavigation
             ? (trail: trail, expanded: expanded, id: trail.isEmpty || !self.documents.indices.contains(trailRow)
                 ? nil : cellText(self.documents[trailRow]["_id"], truncate: false))
             : nil
         keepNavigation = false
+        // Another page, a new filter or a reload of the same collection keep the field opened in columns.
+        let keepDrill = saved != nil || (layout != nil && layout == previousLayout)
+        previousLayout = layout
+        if !keepDrill {
+            drill = []
+            drillExpanded = []
+            localSort = nil
+        }
+        let drillLevel = expanded.first ?? []
         self.documents = documents
+        self.fields = fields
         trail = []
         trailRow = 0
-        expanded = [[]]
+        expanded = [keepDrill ? drillLevel : []]
         if let saved {
             expanded = [saved.expanded[0]]
             if let id = saved.id,
@@ -201,6 +247,65 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         }
         rebuild()
         reloadTree()
+    }
+
+    /// More documents of the same query, after those on screen (scrolling past the end). The navigation, sort and
+    /// columns stay; new fields add their columns.
+    func append(documents more: [[String: Any]], fields moreFields: [String]) {
+        guard !more.isEmpty else { return }
+        documents.append(contentsOf: more)
+        for field in moreFields where !fields.contains(field) { fields.append(field) }
+        treeSource.roots.append(contentsOf: more.enumerated().map {
+            let node = TreeNode(label: documentLabel($0.element), value: $0.element, root: documents.count - more.count + $0.offset)
+            node.order = fields
+            return node
+        })
+        outline.reloadData()
+        let before = columns.map(\.id)
+        let fresh = sortedLines(makeLines())
+        lines = fresh
+        if makeColumns().map(\.id) == before {
+            table.reloadData()
+        } else {
+            rebuild()
+        }
+    }
+
+    private lazy var loadingPill: NSView = {
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.startAnimation(nil)
+        let label = NSTextField(labelWithString: String(localized: "Chargement de la suite…"))
+        label.font = .systemFont(ofSize: 12, weight: .medium)
+        let row = NSStackView(views: [spinner, label])
+        row.spacing = 8
+        row.edgeInsets = NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 14)
+        let pill = NSVisualEffectView()
+        pill.material = .hudWindow
+        pill.blendingMode = .withinWindow
+        pill.state = .active
+        pill.wantsLayer = true
+        pill.layer?.cornerRadius = 14
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        row.translatesAutoresizingMaskIntoConstraints = false
+        pill.addSubview(row)
+        addSubview(pill)
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: pill.topAnchor),
+            row.bottomAnchor.constraint(equalTo: pill.bottomAnchor),
+            row.leadingAnchor.constraint(equalTo: pill.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: pill.trailingAnchor),
+            pill.centerXAnchor.constraint(equalTo: centerXAnchor),
+            pill.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+        ])
+        pill.isHidden = true
+        return pill
+    }()
+
+    /// The small « Chargement de la suite… » pill at the bottom of the table, while more documents are read.
+    func setLoadingMore(_ loading: Bool) {
+        loadingPill.isHidden = !loading
     }
 
     func refresh() {
@@ -292,6 +397,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         return value(lines[row], columns[index])
     }
 
+    /// ⌘V on the results (not while a cell is edited: the field editor takes it) pastes documents.
+    @objc func paste(_ sender: Any?) {
+        NSApp.sendAction(#selector(MainWindowController.pasteDocuments(_:)), to: nil, from: sender)
+    }
+
     @objc func copy(_ sender: Any?) {
         let payloads = selectedPayloads()
         guard !payloads.isEmpty else { return }
@@ -341,11 +451,24 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         let cell = resultCell(in: tableView)
         let editKey = "\(row)\u{1e}\(index)"
         let cellValue = value(line, column)
-        cell.field.stringValue = edits[editKey] ?? cellText(cellValue, truncate: false)
+        cell.field.stringValue = edits[editKey] ?? displayText(cellValue)
         cell.field.isEditable = editTarget(line, column) != nil && isInlineEditable(cellValue)
         cell.field.isSelectable = true
         cell.field.identifier = NSUserInterfaceItemIdentifier(editKey)
-        cell.icon.image = valueSymbol(cellValue).flatMap { typeIcon($0, pointSize: 10) }
+        cell.field.alignment = isNumeric(cellValue) ? .right : .natural
+        cell.toolTip = dateText(cellValue).map { $0 + " (UTC)" }
+        // The header carries the column's type; a cell keeps an icon only when it says more than the text:
+        // a container that opens, a boolean's tick, an image's thumbnail.
+        let flag = boolValue(cellValue)
+        if let flag {
+            cell.setIcon(typeIcon(flag ? "checkmark.square.fill" : "square", pointSize: 11), tint: flag ? .controlAccentColor : .tertiaryLabelColor)
+        } else if let thumbnail = imageThumbnail(cellValue) {
+            cell.setIcon(thumbnail, size: 18)
+        } else {
+            cell.setIcon(isContainer(cellValue) ? valueSymbol(cellValue).flatMap { typeIcon($0, pointSize: 10) } : nil)
+        }
+        let empty = cellValue == nil || cellValue is NSNull
+        cell.field.textColor = empty || flag == false ? .tertiaryLabelColor : (isContainer(cellValue) ? .secondaryLabelColor : .labelColor)
         let spoken = cell.field.stringValue
         cell.setAccessibilityElement(true)
         cell.setAccessibilityRole(.cell)
@@ -355,6 +478,8 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
+        // Editing ends by itself when the table rebuilds under it: the row and column it names are gone.
+        guard !buildingColumns else { return }
         guard let field = notification.object as? NSTextField,
               let raw = field.identifier?.rawValue else { return }
         let parts = raw.split(separator: "\u{1e}", maxSplits: 1).map(String.init)
@@ -362,13 +487,16 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
               lines.indices.contains(row), columns.indices.contains(index),
               let target = editTarget(lines[row], columns[index]) else { return }
         let original = cellText(target.value, truncate: false)
-        if NSApp.currentEvent?.keyCode == 53 {
+        // Escape cancels. Only a key event has a keyCode: editing also ends when the table reloads under it
+        // (a query's answer), and reading keyCode on that event raises an exception.
+        if let event = NSApp.currentEvent, event.type == .keyDown || event.type == .keyUp, event.keyCode == 53 {
             edits.removeValue(forKey: raw)
-            field.stringValue = original
+            field.stringValue = displayText(target.value)
             return
         }
         if field.stringValue == original {
             edits.removeValue(forKey: raw)
+            field.stringValue = displayText(target.value)
             return
         }
         switch typedEdit(field.stringValue, original: target.value) {
@@ -380,7 +508,14 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             let returned = (notification.userInfo?["NSTextMovement"] as? Int) == NSTextMovement.return.rawValue
             if returned, let id = documents[lines[row].root]["_id"] {
                 edits.removeValue(forKey: raw)
-                onCommit?(DocumentUpdate(id: id, set: [target.path: value], unset: [:]))
+                let update = DocumentUpdate(id: id, set: [target.path: value], unset: [:])
+                // Several documents selected, the edited row among them: the same value may go to all of them.
+                let ids = trail.isEmpty && table.selectedRowIndexes.contains(row) ? selectedDocuments().compactMap { $0["_id"] } : []
+                if ids.count > 1, let onCommitSelection {
+                    onCommitSelection(update, ids)
+                } else {
+                    onCommit?(update)
+                }
             } else {
                 edits[raw] = field.stringValue
             }
@@ -394,6 +529,10 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         let line = lines[row]
         let column = columns[index]
         guard let cellValue = value(line, column) else { return }
+        if trail.isEmpty, !column.isDocumentID, isContainer(cellValue) {
+            openInColumns(line.base + column.path)
+            return
+        }
         guard let target = editTarget(line, column), let id = documents[line.root]["_id"] else {
             if !isRootID(line, column) { onEditError?(String(localized: "ce champ n'est pas modifiable ici")) }
             return
@@ -401,6 +540,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         if let flag = boolValue(cellValue) {
             chooseBool(row: row, view: view, column: index, current: flag)
         } else if isInlineEditable(cellValue) {
+            // The cell shows a short form (a date without its milliseconds, an ObjectId without its wrapper):
+            // editing starts from the full value.
+            if let cell = table.view(atColumn: view, row: row, makeIfNecessary: false) as? ResultCell {
+                cell.field.stringValue = edits["\(row)\u{1e}\(index)"] ?? cellText(cellValue, truncate: false)
+            }
             table.editColumn(view, row: row, with: nil, select: true)
         } else {
             onOpenValue?(id, target.path, cellValue)
@@ -448,7 +592,10 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         menu.removeAllItems()
         if menu === treeMenu {
             let row = outline.clickedRow
-            guard row >= 0 else { return }
+            guard row >= 0 else {
+                addPasteItem(to: menu)
+                return
+            }
             if !outline.selectedRowIndexes.contains(row) {
                 outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
             }
@@ -463,7 +610,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         } else {
             row = table.clickedRow
             view = table.clickedColumn
-            guard lines.indices.contains(row) else { return }
+            // Under the last row: the empty part of the table still takes a paste.
+            guard lines.indices.contains(row) else {
+                addPasteItem(to: menu)
+                return
+            }
             // Right-click acts on the clicked row, as in the Finder.
             if !table.selectedRowIndexes.contains(row) {
                 table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
@@ -472,8 +623,23 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             addDocumentItems(
                 to: menu,
                 cell: column.flatMap { value(lines[row], $0) },
-                path: column.flatMap { trail.isEmpty && !$0.isIndex ? $0.path.joined(separator: ".") : nil }
+                path: column.flatMap { trail.isEmpty && !$0.isIndex && !$0.isDocumentID ? (lines[row].base + $0.path).joined(separator: ".") : nil }
             )
+        }
+        if menu === headerMenu, let index = modelColumn(view), let path = serverSortPath(columns[index]) {
+            for (title, direction) in [
+                (String(localized: "Trier toute la collection par « \(path) », croissant"), 1),
+                (String(localized: "Trier toute la collection par « \(path) », décroissant"), -1),
+            ] {
+                let item = NSMenuItem(title: title, action: #selector(sortCollectionClicked(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = [path, direction] as [Any]
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+        }
+        if menu === headerMenu, trail.isEmpty, drill.isEmpty, layoutKey != nil {
+            addLayoutItems(to: menu, view: view)
         }
         guard let index = modelColumn(view) else { return }
         if menu === cellMenu { menu.addItem(.separator()) }
@@ -491,12 +657,47 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             item.representedObject = parent
             menu.addItem(item)
         }
-        if lines.indices.contains(row), let cellValue = value(lines[row], column), isContainer(cellValue) {
+        if trail.isEmpty, !column.isDocumentID, lines.indices.contains(row), let cellValue = value(lines[row], column), isContainer(cellValue) {
+            let item = NSMenuItem(title: String(localized: "Ouvrir « \(column.id) » en colonnes"), action: #selector(openInColumnsClicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = lines[row].base + column.path
+            menu.addItem(item)
+        }
+        if drill.isEmpty, lines.indices.contains(row), let cellValue = value(lines[row], column), isContainer(cellValue) {
             let item = NSMenuItem(title: String(localized: "Step Into"), action: #selector(stepClicked(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = [row, index]
             menu.addItem(item)
         }
+    }
+
+    /// Hide this column, show the hidden ones, back to the default order: kept per collection.
+    private func addLayoutItems(to menu: NSMenu, view: Int) {
+        if let index = modelColumn(view), columns[index].id != "_id" {
+            let hide = NSMenuItem(title: String(localized: "Masquer « \(columns[index].id) »"), action: #selector(hideColumnClicked(_:)), keyEquivalent: "")
+            hide.target = self
+            hide.tag = view
+            menu.addItem(hide)
+        }
+        let hidden = table.tableColumns.filter(\.isHidden).count
+        if hidden > 0 {
+            let show = NSMenuItem(
+                title: String(localized: "Afficher les colonnes masquées (\(hidden))"), action: #selector(showHiddenColumnsClicked(_:)), keyEquivalent: ""
+            )
+            show.target = self
+            menu.addItem(show)
+        }
+        if savedLayout() != nil {
+            let reset = NSMenuItem(title: String(localized: "Ordre des colonnes par défaut"), action: #selector(defaultLayoutClicked(_:)), keyEquivalent: "")
+            reset.target = self
+            menu.addItem(reset)
+        }
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+    }
+
+    /// « Coller des documents… » : inserts the clipboard's documents in the collection on screen.
+    private func addPasteItem(to menu: NSMenu) {
+        menu.addItem(NSMenuItem(title: String(localized: "Coller des documents…"), action: #selector(MainWindowController.pasteDocuments(_:)), keyEquivalent: ""))
     }
 
     /// The actions on the clicked document. The window's actions (open, duplicate, copy, delete) take the selection.
@@ -513,9 +714,18 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         let atTop = !isSteppedInto
         if atTop {
             windowItem(String(localized: "Modifier le document (JSON)…"), #selector(MainWindowController.editDocument(_:)))
+            if selectedDocumentCount > 1 {
+                windowItem(
+                    String(localized: "Modifier les \(selectedDocumentCount) documents sélectionnés…"), #selector(MainWindowController.editSelection(_:))
+                )
+            }
             windowItem(String(localized: "Dupliquer le document…"), #selector(MainWindowController.duplicateDocument(_:)))
             menu.addItem(.separator())
             windowItem(String(localized: "Copier le document"), #selector(MainWindowController.copyDocuments(_:)))
+            addPasteItem(to: menu)
+            let export = NSMenuItem(title: String(localized: "Exporter la sélection…"), action: #selector(MainWindowController.exportDocuments(_:)), keyEquivalent: "")
+            export.tag = MainWindowController.exportSelectionTag
+            menu.addItem(export)
         }
         if let cell, !(cell is NSNull) || path != nil {
             localItem(String(localized: "Copier la valeur"), #selector(copyCellValue(_:)), cell)
@@ -526,7 +736,12 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         }
         if let path, let cell {
             menu.addItem(.separator())
-            localItem(String(localized: "Filtrer sur cette valeur"), #selector(filterOnValue(_:)), [path, cell] as [Any])
+            localItem(String(localized: "Filtrer sur cette valeur"), #selector(filterOnValue(_:)), [path, cell, "eq"] as [Any])
+            localItem(String(localized: "Exclure cette valeur"), #selector(filterOnValue(_:)), [path, cell, "ne"] as [Any])
+            if isOrdered(cell) {
+                localItem(String(localized: "≥ cette valeur"), #selector(filterOnValue(_:)), [path, cell, "gte"] as [Any])
+                localItem(String(localized: "≤ cette valeur"), #selector(filterOnValue(_:)), [path, cell, "lte"] as [Any])
+            }
         }
         if atTop {
             menu.addItem(.separator())
@@ -540,12 +755,21 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     @objc private func filterOnValue(_ sender: NSMenuItem) {
-        guard let pair = sender.representedObject as? [Any], pair.count == 2, let path = pair[0] as? String else { return }
-        onFilterValue?(path, pair[1])
+        guard let pair = sender.representedObject as? [Any], pair.count == 3, let path = pair[0] as? String, let op = pair[2] as? String else { return }
+        onFilterValue?(path, pair[1], op)
+    }
+
+    /// A number, a text, a date or an ObjectId: what « ≥ » and « ≤ » make sense on.
+    private func isOrdered(_ value: Any) -> Bool {
+        if let number = value as? NSNumber { return CFGetTypeID(number) != CFBooleanGetTypeID() }
+        if value is String { return true }
+        guard let wrapper = value as? [String: Any], wrapper.count == 1, let key = wrapper.keys.first else { return false }
+        return ["$date", "$oid", "$numberLong", "$numberDecimal", "$numberDouble"].contains(key)
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(copy(_:)) { return selectionCount > 0 }
+        if item.action == #selector(paste(_:)) { return NSPasteboard.general.string(forType: .string) != nil }
         if item.action == #selector(copyValue(_:)) { return selectedFieldValue() != nil }
         return true
     }
@@ -577,8 +801,31 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         rebuild()
     }
 
+    @objc private func openInColumnsClicked(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? [String] else { return }
+        openInColumns(path)
+    }
+
+    /// Opens `path` in columns for every document. The current level's expanded columns are kept for the way back.
+    private func openInColumns(_ path: [String]) {
+        guard trail.isEmpty, path.count > drill.count else { return }
+        for _ in drill.count..<path.count { drillExpanded.append(expanded[0]) }
+        drillExpanded = Array(drillExpanded.prefix(path.count))
+        drill = path
+        expanded[0] = []
+        rebuild()
+    }
+
     @objc private func crumbClicked(_ sender: NSButton) {
         let depth = sender.tag
+        if !drill.isEmpty {
+            guard depth < drill.count else { return }
+            expanded[0] = drillExpanded.indices.contains(depth) ? drillExpanded[depth] : []
+            drill = Array(drill.prefix(depth))
+            drillExpanded = Array(drillExpanded.prefix(depth))
+            rebuild()
+            return
+        }
         guard depth < trail.count else { return }
         trail = Array(trail.prefix(depth))
         expanded = Array(expanded.prefix(depth + 1))
@@ -590,11 +837,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             crumbBar.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
-        let visible = !trail.isEmpty && !showsTree
+        let visible = (!trail.isEmpty || !drill.isEmpty) && !showsTree
         crumbBar.isHidden = !visible
         crumbHeight.constant = visible ? 26 : 0
         guard visible else { return }
-        let labels = [rootTitle] + trail.map(\.label)
+        let labels = [rootTitle] + (drill.isEmpty ? trail.map(\.label) : drill)
         for (depth, label) in labels.enumerated() {
             if depth > 0 {
                 let separator = NSTextField(labelWithString: "›")
@@ -622,30 +869,197 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     // MARK: Modèle affiché
 
     private func rebuild() {
-        lines = makeLines()
+        lines = sortedLines(makeLines())
         columns = makeColumns()
         edits = [:]
         table.pressedColumn = -1
+        buildingColumns = true
+        defer { buildingColumns = false }
         table.tableColumns.forEach { table.removeTableColumn($0) }
-        for (index, column) in columns.enumerated() {
+        let layout = savedLayout()
+        for index in viewOrder(layout) {
+            let column = columns[index]
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(String(index)))
             let header = TypeHeaderCell(textCell: column.id)
             header.font = .systemFont(ofSize: 11.5, weight: .semibold)
             header.symbolName = symbol(for: column)
             tableColumn.headerCell = header
-            let dated = lines.contains { dateText(value($0, column)) != nil }
-            tableColumn.width = column.isIndex ? 56 : (column.id == "_id" ? 236 : (dated ? 248 : 176))
-            tableColumn.minWidth = column.isIndex ? 40 : 80
+            tableColumn.width = fittingWidth(column, lines: lines.prefix(50), limit: 320)
+            tableColumn.minWidth = column.isIndex ? 40 : 60
+            tableColumn.isHidden = column.id != "_id" && layout?.hidden.contains(column.id) == true
+            if !column.isIndex {
+                tableColumn.sortDescriptorPrototype = NSSortDescriptor(key: String(index), ascending: true)
+            }
             table.addTableColumn(tableColumn)
+        }
+        // The header shows the sort of the rows on screen, when its column is still there.
+        if let localSort, let index = columns.firstIndex(where: { $0.path == localSort.path && $0.isDocumentID == localSort.documentID && !$0.residual }) {
+            table.sortDescriptors = [NSSortDescriptor(key: String(index), ascending: localSort.ascending)]
+        } else {
+            table.sortDescriptors = []
         }
         table.reloadData()
         updateCrumbs()
         onSelection?(0)
     }
 
+    // MARK: Tri
+
+    /// A click on a header sorts the rows on screen; with ⌥, the whole collection on the server.
+    func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+        guard !buildingColumns, let descriptor = tableView.sortDescriptors.first, let key = descriptor.key,
+              let index = Int(key), columns.indices.contains(index) else { return }
+        let column = columns[index]
+        if NSEvent.modifierFlags.contains(.option), let path = serverSortPath(column) {
+            sortCollection(path, descriptor.ascending ? 1 : -1)
+            return
+        }
+        localSort = (column.path, column.isDocumentID, descriptor.ascending)
+        lines = sortedLines(lines)
+        edits = [:]
+        table.reloadData()
+        onLocalSort?(column.id)
+    }
+
+    private func sortedLines(_ unsorted: [Line]) -> [Line] {
+        guard let localSort else { return unsorted }
+        let column = Column(path: localSort.path, id: "", isDocumentID: localSort.documentID)
+        let keyed = unsorted.enumerated().map { (offset: $0.offset, line: $0.element, key: sortKey(value($0.element, column))) }
+        return keyed.sorted { a, b in
+            let order = compareSortKeys(a.key, b.key)
+            if order == .orderedSame { return a.offset < b.offset }
+            return localSort.ascending ? order == .orderedAscending : order == .orderedDescending
+        }.map(\.line)
+    }
+
+    /// The path the server sorts on for this column: the field from the top of the document.
+    private func serverSortPath(_ column: Column) -> String? {
+        guard trail.isEmpty, layoutKey != nil, !column.isIndex, !column.residual else { return nil }
+        let parts = column.isDocumentID ? ["_id"] : drill + column.path
+        guard !parts.isEmpty, !parts.contains(where: { $0.isEmpty || $0.hasPrefix("$") }) else { return nil }
+        return parts.joined(separator: ".")
+    }
+
+    private func sortCollection(_ path: String, _ direction: Int) {
+        localSort = nil
+        buildingColumns = true
+        table.sortDescriptors = []
+        buildingColumns = false
+        onSortCollection?(path, direction)
+    }
+
+    @objc private func sortCollectionClicked(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? [Any], pair.count == 2,
+              let path = pair[0] as? String, let direction = pair[1] as? Int else { return }
+        sortCollection(path, direction)
+    }
+
+    // MARK: Largeur et disposition des colonnes
+
+    private var buildingColumns = false
+
+    /// The width of a column's content: its header and the values of `lines`, between 60 pt and `limit`.
+    private func fittingWidth(_ column: Column, lines: ArraySlice<Line>, limit: CGFloat) -> CGFloat {
+        if column.isIndex { return 56 }
+        let header = (column.id as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)]).width + 26
+        var widest = header
+        for line in lines {
+            let cellValue = value(line, column)
+            var text = displayText(cellValue)
+            if text.count > 80 { text = String(text.prefix(80)) }
+            var width = (text as NSString).size(withAttributes: [.font: resultFont]).width + 14
+            if boolValue(cellValue) != nil || isContainer(cellValue) { width += 15 }
+            if imageThumbnail(cellValue) != nil { width += 22 }
+            widest = max(widest, width)
+            if widest >= limit { break }
+        }
+        return min(max(widest.rounded(.up), 60), limit)
+    }
+
+    /// Double-click on a column's edge: as wide as its widest value.
+    func tableView(_ tableView: NSTableView, sizeToFitWidthOfColumn column: Int) -> CGFloat {
+        guard let index = modelColumn(column) else { return tableView.tableColumns[column].width }
+        return fittingWidth(columns[index], lines: lines[...], limit: 640)
+    }
+
+    private struct Layout {
+        var order: [String]
+        var hidden: [String]
+    }
+
+    private static let layoutsKey = "Lucarne.columnLayouts"
+
+    /// The order and hidden columns chosen for this collection, at the top level only.
+    private func savedLayout() -> Layout? {
+        guard trail.isEmpty, drill.isEmpty, let layoutKey,
+              let stored = (UserDefaults.standard.dictionary(forKey: Self.layoutsKey) as? [String: [String: [String]]])?[layoutKey]
+        else { return nil }
+        return Layout(order: stored["order"] ?? [], hidden: stored["hidden"] ?? [])
+    }
+
+    private func saveLayout(_ layout: Layout?) {
+        guard trail.isEmpty, drill.isEmpty, let layoutKey else { return }
+        var all = UserDefaults.standard.dictionary(forKey: Self.layoutsKey) as? [String: [String: [String]]] ?? [:]
+        all[layoutKey] = layout.map { ["order": $0.order, "hidden": $0.hidden] }
+        UserDefaults.standard.set(all, forKey: Self.layoutsKey)
+    }
+
+    /// The model's columns in the saved order: those the saved order names first, the new ones after, as
+    /// the default order places them.
+    private func viewOrder(_ layout: Layout?) -> [Int] {
+        guard let layout, !layout.order.isEmpty else { return Array(columns.indices) }
+        let position = Dictionary(layout.order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        return columns.indices.sorted { a, b in
+            let pa = position[columns[a].id] ?? Int.max, pb = position[columns[b].id] ?? Int.max
+            return pa != pb ? pa < pb : a < b
+        }
+    }
+
+    /// The layout on screen: column order, and the hidden ones.
+    private func currentLayout() -> Layout {
+        let shown = table.tableColumns.compactMap { tableColumn in
+            Int(tableColumn.identifier.rawValue).flatMap { columns.indices.contains($0) ? columns[$0] : nil }.map { ($0.id, tableColumn.isHidden) }
+        }
+        return Layout(order: shown.map(\.0), hidden: shown.filter(\.1).map(\.0))
+    }
+
+    func tableViewColumnDidMove(_ notification: Notification) {
+        guard !buildingColumns else { return }
+        saveLayout(currentLayout())
+    }
+
+    @objc private func hideColumnClicked(_ sender: NSMenuItem) {
+        guard table.tableColumns.indices.contains(sender.tag) else { return }
+        table.tableColumns[sender.tag].isHidden = true
+        saveLayout(currentLayout())
+    }
+
+    @objc private func showHiddenColumnsClicked(_ sender: Any?) {
+        table.tableColumns.forEach { $0.isHidden = false }
+        saveLayout(currentLayout())
+    }
+
+    @objc private func defaultLayoutClicked(_ sender: Any?) {
+        saveLayout(nil)
+        rebuild()
+    }
+
     private func makeLines() -> [Line] {
         guard !trail.isEmpty else {
-            return documents.enumerated().map { Line(root: $0.offset, base: [], fields: $0.element, index: nil, wrapped: false) }
+            guard !drill.isEmpty else {
+                return documents.enumerated().map { Line(root: $0.offset, base: [], fields: $0.element, index: nil, wrapped: false) }
+            }
+            // One row per document: the opened field's keys, or its array's elements under "0", "1"…
+            return documents.enumerated().map { position, document in
+                let target = resolve(document, drill)
+                var fields: [String: Any] = [:]
+                if isSubdocument(target), let object = target as? [String: Any] {
+                    fields = object
+                } else if let array = target as? [Any] {
+                    for (index, element) in array.enumerated() { fields[String(index)] = element }
+                }
+                return Line(root: position, base: drill, fields: fields, index: nil, wrapped: false)
+            }
         }
         let base = trail.map(\.component)
         guard documents.indices.contains(trailRow), let target = resolve(documents[trailRow], base) else { return [] }
@@ -670,7 +1084,14 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         if lines.contains(where: { $0.index != nil }) {
             result.append(Column(path: ["#"], id: "#", isIndex: true))
         }
-        let keys = lines.contains(where: { $0.wrapped }) ? ["valeur"] : columnKeys(in: lines.map(\.fields))
+        if !drill.isEmpty {
+            result.append(Column(path: [], id: "_id", isDocumentID: true))
+        }
+        var keys = lines.contains(where: { $0.wrapped }) ? ["valeur"] : columnKeys(in: lines.map(\.fields), order: trail.isEmpty && drill.isEmpty ? fields : [])
+        // An array opened in columns: its indices in numeric order, 0, 1, 2… 10.
+        if !drill.isEmpty, keys.allSatisfy({ Int($0) != nil }) {
+            keys.sort { Int($0)! < Int($1)! }
+        }
         for key in keys { appendColumns(path: [key], parent: nil, into: &result) }
         return result
     }
@@ -699,7 +1120,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     private func canExpand(_ column: Column) -> Bool {
-        guard !column.isIndex, !column.residual, !lines.contains(where: { $0.wrapped }) else { return false }
+        guard !column.isIndex, !column.isDocumentID, !column.residual, !lines.contains(where: { $0.wrapped }) else { return false }
         return lines.contains { line in
             guard let found = lookup(line, column.path).value as? [String: Any] else { return false }
             return isSubdocument(found) && !found.isEmpty
@@ -724,17 +1145,18 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     private func value(_ line: Line, _ column: Column) -> Any? {
         if column.isIndex { return line.index.map { NSNumber(value: $0) } }
+        if column.isDocumentID { return documents.indices.contains(line.root) ? documents[line.root]["_id"] : nil }
         let found = lookup(line, column.path).value
         return column.residual && isSubdocument(found) ? nil : found
     }
 
     private func isRootID(_ line: Line, _ column: Column) -> Bool {
-        (line.base + (line.wrapped ? [] : column.path)).first == "_id"
+        column.isDocumentID || (line.base + (line.wrapped ? [] : column.path)).first == "_id"
     }
 
     // Chemin Mongo d'une cellule (`a.b`, `tags.3.name`), nil si elle ne peut pas s'écrire.
     private func mongoPath(_ line: Line, _ column: Column) -> String? {
-        guard !column.isIndex, !line.wrapped || column.path.count == 1 else { return nil }
+        guard !column.isIndex, !column.isDocumentID, !line.wrapped || column.path.count == 1 else { return nil }
         let parts = line.base + (line.wrapped ? [] : column.path)
         guard let first = parts.first, first != "_id",
               !parts.contains(where: { $0.isEmpty || $0.contains(".") || $0.hasPrefix("$") }) else { return nil }
@@ -754,6 +1176,55 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             if let symbol = valueSymbol(value(line, column)) { return symbol }
         }
         return "square"
+    }
+}
+
+/// What a cell sorts by: missing and null first, then booleans, numbers, dates, text, and the rest by its text.
+private enum SortKey {
+    case missing
+    case flag(Bool)
+    case number(Double)
+    case date(String)
+    case text(String)
+
+    var rank: Int {
+        switch self {
+        case .missing: return 0
+        case .flag: return 1
+        case .number: return 2
+        case .date: return 3
+        case .text: return 4
+        }
+    }
+}
+
+private func sortKey(_ value: Any?) -> SortKey {
+    if value == nil || value is NSNull { return .missing }
+    if let flag = boolValue(value) { return .flag(flag) }
+    if let number = value as? NSNumber { return .number(number.doubleValue) }
+    if let object = value as? [String: Any], object.count == 1,
+       let text = (object["$numberLong"] ?? object["$numberDecimal"] ?? object["$numberDouble"] ?? object["$numberInt"]) as? String,
+       let number = Double(text) {
+        return .number(number)
+    }
+    if let date = dateText(value) { return .date(date) }
+    if let text = value as? String { return .text(text) }
+    return .text(cellText(value, truncate: false))
+}
+
+private func compareSortKeys(_ a: SortKey, _ b: SortKey) -> ComparisonResult {
+    if a.rank != b.rank { return a.rank < b.rank ? .orderedAscending : .orderedDescending }
+    switch (a, b) {
+    case (.flag(let x), .flag(let y)):
+        return x == y ? .orderedSame : (!x ? .orderedAscending : .orderedDescending)
+    case (.number(let x), .number(let y)):
+        return x == y ? .orderedSame : (x < y ? .orderedAscending : .orderedDescending)
+    case (.date(let x), .date(let y)):
+        return x == y ? .orderedSame : (x < y ? .orderedAscending : .orderedDescending)
+    case (.text(let x), .text(let y)):
+        return x.localizedStandardCompare(y)
+    default:
+        return .orderedSame
     }
 }
 
@@ -795,6 +1266,8 @@ private final class TreeNode {
     let label: String
     let value: Any?
     let root: Int
+    /// The documents' field order, on a document's own node only.
+    var order: [String] = []
 
     init(label: String, value: Any?, root: Int) {
         self.label = label
@@ -804,7 +1277,7 @@ private final class TreeNode {
 
     lazy var children: [TreeNode] = {
         if isSubdocument(value), let object = value as? [String: Any] {
-            return columnKeys(in: [object]).map { TreeNode(label: $0, value: object[$0], root: root) }
+            return columnKeys(in: [object], order: order).map { TreeNode(label: $0, value: object[$0], root: root) }
         }
         if let array = value as? [Any] {
             return array.enumerated().map { TreeNode(label: "[\($0.offset)]", value: $0.element, root: root) }
@@ -821,7 +1294,7 @@ private final class TreeNode {
             let itemCount = countText(array.count, one: String(localized: "élément"), many: String(localized: "éléments"))
             return "[ \(itemCount) ]"
         }
-        return cellText(value, truncate: false)
+        return displayText(value)
     }
 
     var typeText: String {
@@ -877,17 +1350,17 @@ private final class TreeSource: NSObject, NSOutlineViewDataSource, NSOutlineView
             return cell
         }()
         cell.field.isSelectable = true
-        cell.icon.image = nil
+        cell.setIcon(nil)
         switch id {
         case "field":
             cell.field.stringValue = node.label
-            cell.icon.image = valueSymbol(node.value).flatMap { typeIcon($0, pointSize: 10) }
+            cell.setIcon(valueSymbol(node.value).flatMap { typeIcon($0, pointSize: 10) })
         case "value":
             cell.field.stringValue = node.valueText
         default:
             cell.field.stringValue = node.typeText
         }
-        cell.field.font = id == "type" ? .systemFont(ofSize: 11) : .monospacedSystemFont(ofSize: 12, weight: .regular)
+        cell.field.font = id == "type" ? .systemFont(ofSize: 11) : resultFont
         cell.field.textColor = id == "type" ? .secondaryLabelColor : .labelColor
         let spoken = "\(node.label), \(node.valueText), \(node.typeText)"
         cell.setAccessibilityElement(true)
@@ -903,9 +1376,25 @@ private final class TreeSource: NSObject, NSOutlineViewDataSource, NSOutlineView
     }
 }
 
+/// The text of the results: the system's sans-serif, easier to read than a code font, with digits of equal
+/// width so that numbers and dates line up from row to row.
+let resultFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+
 private final class ResultCell: NSTableCellView {
     let icon = NSImageView()
     let field = NSTextField()
+    private var iconWidth: NSLayoutConstraint!
+    private var iconHeight: NSLayoutConstraint!
+    private var iconGap: NSLayoutConstraint!
+
+    /// No image: the text starts at the cell's edge instead of after an empty slot.
+    func setIcon(_ image: NSImage?, size: CGFloat = 11, tint: NSColor = .tertiaryLabelColor) {
+        icon.image = image
+        icon.contentTintColor = tint
+        iconWidth.constant = image == nil ? 0 : size
+        iconHeight.constant = size
+        iconGap.constant = image == nil ? 0 : 4
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -914,19 +1403,22 @@ private final class ResultCell: NSTableCellView {
         icon.translatesAutoresizingMaskIntoConstraints = false
         field.isBordered = false
         field.drawsBackground = false
-        field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        field.font = resultFont
         field.lineBreakMode = .byTruncatingTail
         field.translatesAutoresizingMaskIntoConstraints = false
         addSubview(icon)
         addSubview(field)
         textField = field
         icon.setAccessibilityElement(false)
+        iconWidth = icon.widthAnchor.constraint(equalToConstant: 11)
+        iconHeight = icon.heightAnchor.constraint(equalToConstant: 11)
+        iconGap = field.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 4)
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 11),
-            icon.heightAnchor.constraint(equalToConstant: 11),
-            field.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 4),
+            iconWidth,
+            iconHeight,
+            iconGap,
             field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             field.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
@@ -1009,17 +1501,65 @@ private func pin(_ child: NSView, to parent: NSView) {
     ])
 }
 
-func columnKeys(in documents: [[String: Any]]) -> [String] {
+/// The columns of `documents`, by role, then in the documents' own field order (`order`, as stored in
+/// MongoDB) within a role, then alphabetically for fields that order does not know:
+/// `_id`, `name`, the other naming fields, plain values, large values (objects, arrays, long texts, images),
+/// tracking fields (`createdAt`, `updatedBy`…), fields in few documents, technical fields (`__v`, `_x`).
+func columnKeys(in documents: [[String: Any]], order: [String] = []) -> [String] {
     var keys = Set<String>()
+    var present: [String: Int] = [:]
+    var large: [String: Int] = [:]
     for document in documents {
         keys.formUnion(document.keys)
+        for (key, value) in document {
+            present[key, default: 0] += 1
+            if isLargeValue(value) { large[key, default: 0] += 1 }
+        }
     }
-    var ordered = keys.sorted()
-    if let index = ordered.firstIndex(of: "_id") {
-        ordered.remove(at: index)
-        ordered.insert("_id", at: 0)
+    var ordered = order.filter { keys.contains($0) }
+    ordered += keys.subtracting(ordered).sorted()
+    let position = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($1, $0) })
+    func rank(_ key: String) -> (Int, Int) {
+        if key == "_id" { return (0, 0) }
+        if key == "name" { return (1, 0) }
+        if let naming = namingFields.firstIndex(of: key) { return (2, naming) }
+        if key == "__v" || key == "_class" || key.hasPrefix("_") { return (7, 0) }
+        if let tracking = trackingRank(key) { return (5, tracking) }
+        let count = present[key] ?? 0
+        if documents.count >= 10, count * 10 < documents.count { return (6, 0) }
+        if count > 0, (large[key] ?? 0) * 2 > count { return (4, 0) }
+        return (3, 0)
     }
-    return ordered
+    return ordered.sorted { a, b in
+        let ra = rank(a), rb = rank(b)
+        if ra != rb { return ra < rb }
+        return position[a]! < position[b]!
+    }
+}
+
+/// Fields that name a document, right after `name`, in this order.
+private let namingFields = ["title", "label", "slug", "email", "code", "type", "status"]
+
+/// `createdAt`, `createdBy`, `updatedAt`, `updatedByName`, `deletedAt`…: created, then updated, then deleted,
+/// and within each the date before the author. Nil for any other field (`deleted` alone is a flag).
+private func trackingRank(_ key: String) -> Int? {
+    let events = [("created", 0), ("updated", 1), ("modified", 1), ("deleted", 2)]
+    let details = ["At", "Date", "On", "By", "ById", "ByName"]
+    for (prefix, event) in events where key.hasPrefix(prefix) {
+        let rest = String(key.dropFirst(prefix.count))
+        if let detail = details.firstIndex(of: rest) {
+            return event * 10 + detail
+        }
+    }
+    return nil
+}
+
+/// A value that takes room without saying much in a cell: an object, an array, a long text, an image or
+/// binary data.
+private func isLargeValue(_ value: Any) -> Bool {
+    if let text = value as? String { return text.count > 200 || text.hasPrefix("data:") }
+    if let object = value as? [String: Any], object["$binary"] != nil { return true }
+    return !isScalar(value)
 }
 
 func isScalar(_ value: Any?) -> Bool {
@@ -1142,6 +1682,63 @@ private let isoPlain: ISO8601DateFormatter = {
     return format
 }()
 
+/// What a cell shows. Dates short and in UTC (2019-09-25 13:45:12), like the database stores them;
+/// ObjectId and long numbers without their Extended JSON wrapper; images as their type and size.
+func displayText(_ value: Any?) -> String {
+    if let object = value as? [String: Any], object.count == 1 {
+        if let instant = dateInstant(object["$date"]) { return shortDateFormatter.string(from: instant) }
+        if let id = object["$oid"] as? String { return id }
+        for key in ["$numberLong", "$numberDecimal", "$numberInt", "$numberDouble"] {
+            if let number = object[key] as? String { return number }
+        }
+    }
+    if let text = value as? String, let image = imageSummary(text) { return image }
+    return cellText(value, truncate: false)
+}
+
+private let shortDateFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(identifier: "UTC")
+    formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+    return formatter
+}()
+
+/// Numbers, plain or in their Extended JSON wrapper, line up on the right.
+func isNumeric(_ value: Any?) -> Bool {
+    if let number = value as? NSNumber { return CFGetTypeID(number) != CFBooleanGetTypeID() }
+    if let object = value as? [String: Any], object.count == 1 {
+        return ["$numberLong", "$numberDecimal", "$numberInt", "$numberDouble"].contains { object[$0] != nil }
+    }
+    return false
+}
+
+/// `data:image/png;base64,…` as « image png · 12 ko ».
+private func imageSummary(_ text: String) -> String? {
+    guard text.hasPrefix("data:image/"), let comma = text.firstIndex(of: ",") else { return nil }
+    let kind = text[text.index(text.startIndex, offsetBy: 11)..<comma].split(separator: ";").first.map(String.init) ?? ""
+    let bytes = Int64(text.distance(from: comma, to: text.endIndex) * 3 / 4)
+    return "image \(kind.replacingOccurrences(of: "svg+xml", with: "svg")) · \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))"
+}
+
+private let thumbnails: NSCache<NSString, NSImage> = {
+    let cache = NSCache<NSString, NSImage>()
+    cache.totalCostLimit = 64 << 20
+    return cache
+}()
+
+/// A small picture of a `data:image/…;base64,` value, decoded once.
+func imageThumbnail(_ value: Any?) -> NSImage? {
+    guard let text = value as? String, text.hasPrefix("data:image/"), text.contains(";base64,"),
+          let comma = text.firstIndex(of: ",") else { return nil }
+    let key = text as NSString
+    if let cached = thumbnails.object(forKey: key) { return cached }
+    guard text.count < 4_000_000, let data = Data(base64Encoded: String(text[text.index(after: comma)...]), options: .ignoreUnknownCharacters),
+          let image = NSImage(data: data) else { return nil }
+    thumbnails.setObject(image, forKey: key, cost: data.count)
+    return image
+}
+
 func dateText(_ value: Any?) -> String? {
     guard let object = value as? [String: Any], object.count == 1, let instant = dateInstant(object["$date"]) else {
         return nil
@@ -1208,4 +1805,41 @@ private func dateInstant(_ raw: Any?) -> Date? {
 
 private func parseISO(_ text: String) -> Date? {
     isoWithFraction.date(from: text) ?? isoPlain.date(from: text)
+}
+
+/// A scroll view that tells when it is pulled on past its end: a deliberate gesture, started while the last row
+/// is already in view and held for a good distance. Momentum (a flick that runs on) never counts.
+final class OverscrollView: NSScrollView {
+    var onPull: (() -> Void)?
+    private var pulled: CGFloat = 0
+    private var armed = false
+    private var fired = false
+    private static let distance: CGFloat = 200
+
+    private var atBottom: Bool {
+        guard let document = documentView else { return false }
+        let visible = contentView.documentVisibleRect
+        return visible.maxY >= document.bounds.height - 2 && document.bounds.height > visible.height
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        let startedAtBottom = atBottom
+        super.scrollWheel(with: event)
+        if event.phase == .began {
+            pulled = 0
+            fired = false
+            armed = startedAtBottom
+        }
+        // Momentum after the fingers leave, or a mouse wheel without phases: not a pull.
+        guard event.momentumPhase.isEmpty, !event.phase.isEmpty, armed, !fired, atBottom else {
+            if !atBottom { armed = false }
+            return
+        }
+        // A negative delta scrolls towards the end of the document, whatever the trackpad's direction setting.
+        if event.scrollingDeltaY < 0 { pulled -= event.scrollingDeltaY }
+        if pulled > Self.distance {
+            fired = true
+            onPull?()
+        }
+    }
 }

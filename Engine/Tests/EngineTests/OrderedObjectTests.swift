@@ -11,6 +11,19 @@ final class OrderedObjectTests: XCTestCase {
         XCTAssertEqual(((document["list"] as? Document)?.values.first as? Document)?.keys, ["y", "x"])
     }
 
+    func testFieldOrderFollowsTheDocuments() {
+        let first: Document = ["_id": 1, "zeta": 1, "name": "a"]
+        let second: Document = ["_id": 2, "alpha": 1, "zeta": 2]
+        XCTAssertEqual(SwiftEngine.fieldOrder([first, second]), ["_id", "zeta", "name", "alpha"])
+        XCTAssertEqual(SwiftEngine.fieldOrder([]), [])
+    }
+
+    func testCloseAllWithoutConnectionsFinishes() {
+        let done = expectation(description: "closed")
+        SwiftEngine(journalURL: nil).closeAll { done.fulfill() }
+        wait(for: [done], timeout: 2)
+    }
+
     func testTypeWrappersAreStillRead() throws {
         let object = try ShellSyntax.parseOrdered(
             "{ _id: ObjectId(\"64b7f0c2a1b2c3d4e5f60718\"), n: { $numberLong: \"5\" }, r: { $regularExpression: { pattern: \"^a\", options: \"i\" } } }"

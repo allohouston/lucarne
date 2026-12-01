@@ -38,6 +38,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
+    /// Asks first when connections or tabs are open, then closes every connection before quitting.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let window else { return .terminateNow }
+        window.confirmQuit { [weak self] confirmed in
+            guard confirmed, let self else {
+                NSApp.reply(toApplicationShouldTerminate: false)
+                return
+            }
+            self.window.persistWorkbenchState()
+            self.engine.closeAll(timeout: 3) {
+                NSApp.reply(toApplicationShouldTerminate: true)
+            }
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         window?.persistWorkbenchState()
     }
@@ -95,6 +111,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let execute = queryMenu.addItem(withTitle: String(localized: "Exécuter"), action: #selector(MainWindowController.executeQuery(_:)), keyEquivalent: "\r")
         execute.keyEquivalentModifierMask = .command
         queryMenu.addItem(withTitle: String(localized: "Recharger"), action: #selector(MainWindowController.reloadPage(_:)), keyEquivalent: "r")
+        queryMenu.addItem(withTitle: String(localized: "Constructeur de requête"), action: #selector(MainWindowController.toggleQueryBuilder(_:)), keyEquivalent: "b")
+        let console = queryMenu.addItem(
+            withTitle: String(localized: "Console…"), action: #selector(MainWindowController.openConsole(_:)), keyEquivalent: "k"
+        )
+        console.keyEquivalentModifierMask = [.command, .option]
+        let editQuery = queryMenu.addItem(
+            withTitle: String(localized: "Éditer la requête…"), action: #selector(MainWindowController.editQueryText(_:)), keyEquivalent: "e"
+        )
+        editQuery.keyEquivalentModifierMask = [.command, .option]
         queryMenu.addItem(withTitle: String(localized: "Agréger"), action: #selector(MainWindowController.runAggregate(_:)), keyEquivalent: "")
         let pipelineEditor = queryMenu.addItem(
             withTitle: String(localized: "Éditeur d’agrégation…"), action: #selector(MainWindowController.showAggregationEditor(_:)), keyEquivalent: "a"
@@ -131,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         documentMenu.addItem(.separator())
         documentMenu.addItem(withTitle: String(localized: "Vue table"), action: #selector(MainWindowController.showTableView(_:)), keyEquivalent: "1")
         documentMenu.addItem(withTitle: String(localized: "Vue arbre"), action: #selector(MainWindowController.showTreeView(_:)), keyEquivalent: "2")
+        documentMenu.addItem(withTitle: String(localized: "Vue carte"), action: #selector(MainWindowController.showMapView(_:)), keyEquivalent: "3")
         documentMenu.addItem(.separator())
         documentMenu.addItem(withTitle: String(localized: "Historique des écritures…"), action: #selector(MainWindowController.showWriteHistory(_:)), keyEquivalent: "")
         documentItem.submenu = documentMenu
@@ -140,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let analysisMenu = NSMenu(title: String(localized: "Analyse"))
         analysisMenu.addItem(withTitle: String(localized: "Explain"), action: #selector(MainWindowController.explainFind(_:)), keyEquivalent: "")
         analysisMenu.addItem(withTitle: String(localized: "Index"), action: #selector(MainWindowController.showIndexes(_:)), keyEquivalent: "")
+        analysisMenu.addItem(withTitle: String(localized: "Analyser le schéma…"), action: #selector(MainWindowController.analyzeSchema(_:)), keyEquivalent: "")
         analysisItem.submenu = analysisMenu
 
         let tabItem = NSMenuItem(title: String(localized: "Onglet"), action: nil, keyEquivalent: "")

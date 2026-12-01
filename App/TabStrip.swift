@@ -1,19 +1,14 @@
 import AppKit
 
-/// The color that marks a connection everywhere: its own, or one picked from its id so that two
-/// connections without a color still never look alike.
+/// The color that marks a connection everywhere: the one chosen for it, never another. A connection
+/// without a color stays neutral gray.
 func connectionAccent(_ favorite: Favorite?) -> NSColor {
-    guard let favorite else { return .secondaryLabelColor }
-    return connectionAccent(id: favorite.id, color: favorite.color)
+    favoriteColor(favorite?.color) ?? .systemGray
 }
 
-func connectionAccent(id: String, color: String?) -> NSColor {
-    if let own = favoriteColor(color) { return own }
-    let palette: [NSColor] = [
-        .systemBlue, .systemPurple, .systemTeal, .systemOrange, .systemPink, .systemGreen, .systemIndigo, .systemBrown,
-    ]
-    let sum = id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7FFF_FFFF }
-    return palette[sum % palette.count]
+/// The color of a connection's name in text: its own, else the text color.
+func connectionTextColor(_ color: String?) -> NSColor {
+    favoriteColor(color) ?? .labelColor
 }
 
 /// The result tabs, grouped by connection: each group opens with a pill in the connection's color and keeps
@@ -510,7 +505,7 @@ final class LocationBar: NSView {
             row.addArrangedSubview(text(String(localized: "Aucune connexion"), color: .secondaryLabelColor, weight: .regular))
             return
         }
-        let color = connectionAccent(connection)
+        let color = connectionTextColor(connection.color)
         row.addArrangedSubview(symbol("server.rack", color: color))
         row.addArrangedSubview(text(connection.name, color: color, weight: .semibold))
         if let database {

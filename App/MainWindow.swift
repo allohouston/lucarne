@@ -31,8 +31,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var rpc: AppEngine?
     private var sessions: [Favorite] = []
     private var bulkProductionGate: BulkProductionGate?
+    private var pasteSheet: PasteSheet?
     private var writeHistory: WriteHistoryController?
     private var indexPanel: IndexPanelController?
+    private var schemaPanel: SchemaPanelController?
     private var explainPanel: ExplainPanelController?
     private var aggregationEditor: AggregationEditorController?
     private var exporter: ExportController?
@@ -48,18 +50,25 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private var databasesByConnection: [String: [String]] = [:]
     private var suppressChrome = false
     private let filterField = queryField(String(localized: "Filtre"))
-    private let queryBuilder = QueryBuilderView()
+    private let queryBuilder = FilterBuilderView()
     private let firstPageButton = symbolButton("arrow.left.to.line", tip: String(localized: "Première page"))
     private let previousPageButton = symbolButton("arrow.left", tip: String(localized: "Page précédente"))
     private let nextPageButton = symbolButton("arrow.right", tip: String(localized: "Page suivante"))
     private let lastPageButton = symbolButton("arrow.right.to.line", tip: String(localized: "Dernière page"))
     private let pageField = queryField(String(localized: "Page"))
     private let rangeLabel = NSTextField(labelWithString: "")
-    private let viewModeControl = NSSegmentedControl(labels: [String(localized: "Table"), String(localized: "Arbre")], trackingMode: .selectOne, target: nil, action: nil)
+    private let viewModeControl = NSSegmentedControl(
+        labels: [String(localized: "Table"), String(localized: "Arbre"), String(localized: "Carte")], trackingMode: .selectOne, target: nil, action: nil
+    )
+    private let mapView = GeoMapView()
     private let selectionLabel = NSTextField(labelWithString: "")
     private let countButton = NSButton(title: String(localized: "Compter"), target: nil, action: nil)
     private var page = 1
     private var knownCount: Int?
+    /// Where the documents on screen start when scrolling past the end added some: the next page goes on from there.
+    private var pageStart: Int?
+    private var loadingMore = false
+    private var browseToken = 0
     private var pagingEnabled = false
     private let projectionField = queryField(String(localized: "Projection"))
     private let sortField = queryField(String(localized: "Tri"))
@@ -71,6 +80,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let queryLog = QueryLog()
     private var historyMenuQueries: [SavedQuery] = []
     private let jsonSheet = JsonSheetController()
+    private lazy var queryFields = QueryFields(filter: filterField, projection: projectionField, sort: sortField, limit: limitField)
+    private let copyQueryControl = QueryCopyControl()
+    private var pipelineRow: NSView?
+    /// Shows the aggregation pipeline line: hidden until asked for, or while a pipeline is written in it.
+    private let pipelineToggle = symbolButton(
+        "square.stack.3d.up", title: String(localized: "Pipeline"), tip: String(localized: "Afficher la ligne du pipeline d’agrégation")
+    )
+    private static let pipelineShownKey = "Lucarne.pipelineShown"
     private var tabs = [ResultTab()]
     private var tabIndex = 0
     private let splitView = NSSplitView()
@@ -183,6 +200,28 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             self?.filterField.stringValue = text
             self?.forgetCount()
         }
+        queryFields.onSpread = { [weak self] in
+            guard let self else { return }
+            self.queryBuilder.load(text: self.filterField.stringValue)
+            self.forgetCount()
+        }
+        queryBuilder.attach(queryFields)
+        queryBuilder.context = { [weak self] in
+            guard let self, let rpc = self.rpc, let id = self.activeId, let selection = self.selection else { return nil }
+            let favorite = self.sessions.first { $0.id == id }
+            return BuilderContext(
+                engine: rpc, connection: id, database: selection.database, collection: selection.collection,
+                isProtected: favorite?.readOnly != false || favorite?.production == true, documents: self.results.snapshot()
+            )
+        }
+        queryBuilder.onExecute = { [weak self] in self?.executeQuery(nil) }
+        queryBuilder.onEditText = { [weak self] in self?.editQueryText(nil) }
+        queryBuilder.onStatus = { [weak self] text, ok in self?.showStatus(text, ok: ok) }
+        copyQueryControl.onCopy = { [weak self] format in
+            guard let self else { return }
+            let result = self.queryFields.copy(format, collection: self.selection?.collection)
+            self.showStatus(result.status, ok: result.ok)
+        }
         setFilter("{}")
         pageField.font = .systemFont(ofSize: 12, weight: .regular)
         pageField.stringValue = "1"
@@ -210,20 +249,18 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         countButton.toolTip = String(localized: "Compter les documents")
         countButton.translatesAutoresizingMaskIntoConstraints = false
         countButton.setContentHuggingPriority(.required, for: .horizontal)
-        projectionField.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        sortField.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        limitField.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         limitField.stringValue = "50"
         limitField.setContentHuggingPriority(.required, for: .horizontal)
-        limitField.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        limitField.widthAnchor.constraint(equalToConstant: 70).isActive = true
 
         let executeButton = toolButton(String(localized: "Exécuter"), #selector(executeQuery(_:)))
         executeButton.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
         executeButton.imagePosition = .imageLeading
-        executeButton.symbolConfiguration = .init(pointSize: 10, weight: .bold)
+        executeButton.symbolConfiguration = .init(pointSize: 11, weight: .bold)
         executeButton.bezelColor = .controlAccentColor
         executeButton.contentTintColor = .white
-        executeButton.font = .systemFont(ofSize: 12, weight: .semibold)
+        executeButton.controlSize = .large
+        executeButton.font = .systemFont(ofSize: 13, weight: .semibold)
         executeButton.toolTip = String(localized: "Exécuter la requête (⌘↩)")
         executeButton.setContentHuggingPriority(.required, for: .horizontal)
         let aggregateButton = symbolButton(
@@ -274,14 +311,37 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         historyPopup.toolTip = String(localized: "Requêtes récentes et enregistrées")
         historyPopup.setContentHuggingPriority(.required, for: .horizontal)
         // A form like Studio 3T's: one labelled line per part of the query.
-        let queryRow = row([formLabel(String(localized: "Requête")), filterField, executeButton, saveQueryButton, historyPopup])
+        pipelineToggle.target = self
+        pipelineToggle.action = #selector(togglePipeline(_:))
+        let expandButton = symbolButton(
+            "arrow.up.left.and.arrow.down.right", tip: String(localized: "Éditer la requête sur plusieurs lignes (⌥⌘E)"),
+            target: self, action: #selector(editQueryText(_:))
+        )
+        let queryRow = row([formLabel(String(localized: "Filtre")), filterField, expandButton, queryBuilder.toggleButton, executeButton, copyQueryControl, saveQueryButton, historyPopup])
         let optionRow = row([
             formLabel(String(localized: "Projection")), projectionField,
-            formLabel(String(localized: "Tri"), width: 28), sortField,
-            formLabel(String(localized: "Limite"), width: 44), limitField,
+            formLabel(String(localized: "Tri"), width: 30), sortField,
+            formLabel(String(localized: "Limite"), width: 50), limitField, pipelineToggle,
         ])
         sortField.widthAnchor.constraint(equalTo: projectionField.widthAnchor).isActive = true
         let pipelineRow = row([formLabel(String(localized: "Pipeline")), pipelineField, aggregateButton, aggregationEditorButton])
+        self.pipelineRow = pipelineRow
+        // The builder lines up under the filter field, past the labels' column.
+        let builderWrap = NSView()
+        builderWrap.translatesAutoresizingMaskIntoConstraints = false
+        builderWrap.addSubview(queryBuilder)
+        let queryStack = NSStackView(views: [queryRow, optionRow, builderWrap, pipelineRow])
+        queryStack.orientation = .vertical
+        queryStack.alignment = .leading
+        queryStack.spacing = 8
+        queryStack.detachesHiddenViews = true
+        queryStack.translatesAutoresizingMaskIntoConstraints = false
+        for view in [queryRow, optionRow, builderWrap, pipelineRow] {
+            view.widthAnchor.constraint(equalTo: queryStack.widthAnchor).isActive = true
+        }
+        let queryPanel = QueryPanel()
+        queryPanel.translatesAutoresizingMaskIntoConstraints = false
+        queryBuilder.onCollapse = { [weak builderWrap] collapsed in builderWrap?.isHidden = collapsed }
         // The results bar: paging on the left, document actions in the middle, the view on the right.
         let pagerRow = row([
             reloadButton, toolbarDivider(),
@@ -301,7 +361,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         viewModeControl.setImage(NSImage(systemSymbolName: "list.bullet.indent", accessibilityDescription: nil), forSegment: 1)
         viewModeControl.setImageScaling(.scaleProportionallyDown, forSegment: 0)
         viewModeControl.setImageScaling(.scaleProportionallyDown, forSegment: 1)
-        viewModeControl.toolTip = String(localized: "Afficher les documents en table (⌘1) ou en arbre (⌘2)")
+        viewModeControl.setImage(NSImage(systemSymbolName: "map", accessibilityDescription: nil), forSegment: 2)
+        viewModeControl.setImageScaling(.scaleProportionallyDown, forSegment: 2)
+        viewModeControl.toolTip = String(localized: "Afficher les documents en table (⌘1), en arbre (⌘2) ou sur une carte (⌘3)")
+        mapView.translatesAutoresizingMaskIntoConstraints = false
+        mapView.isHidden = true
         viewModeControl.setAccessibilityLabel(String(localized: "Affichage des documents"))
         viewModeControl.translatesAutoresizingMaskIntoConstraints = false
         viewModeControl.setContentHuggingPriority(.required, for: .horizontal)
@@ -314,15 +378,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         right.addSubview(colorBar)
         right.addSubview(tabBar)
         right.addSubview(locationBar)
-        right.addSubview(queryRow)
-        right.addSubview(optionRow)
-        right.addSubview(queryBuilder)
-        right.addSubview(pipelineRow)
+        right.addSubview(queryPanel)
+        right.addSubview(queryStack)
         right.addSubview(resultsBar)
         right.addSubview(pagerRow)
         right.addSubview(actionRow)
         right.addSubview(viewModeControl)
         right.addSubview(results)
+        right.addSubview(mapView)
         welcome.translatesAutoresizingMaskIntoConstraints = false
         right.addSubview(welcome)
         NSLayoutConstraint.activate([
@@ -338,19 +401,18 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             locationBar.leadingAnchor.constraint(equalTo: right.leadingAnchor),
             locationBar.trailingAnchor.constraint(equalTo: right.trailingAnchor),
             locationBar.heightAnchor.constraint(equalToConstant: 30),
-            queryRow.topAnchor.constraint(equalTo: locationBar.bottomAnchor, constant: 4),
-            queryRow.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 4),
-            queryRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -12),
-            optionRow.topAnchor.constraint(equalTo: queryRow.bottomAnchor, constant: 6),
-            optionRow.leadingAnchor.constraint(equalTo: queryRow.leadingAnchor),
-            optionRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -12),
-            queryBuilder.topAnchor.constraint(equalTo: optionRow.bottomAnchor, constant: 6),
+            queryPanel.topAnchor.constraint(equalTo: locationBar.bottomAnchor),
+            queryPanel.leadingAnchor.constraint(equalTo: right.leadingAnchor),
+            queryPanel.trailingAnchor.constraint(equalTo: right.trailingAnchor),
+            queryPanel.bottomAnchor.constraint(equalTo: resultsBar.topAnchor),
+            queryStack.topAnchor.constraint(equalTo: locationBar.bottomAnchor, constant: 10),
+            queryStack.leadingAnchor.constraint(equalTo: right.leadingAnchor, constant: 4),
+            queryStack.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -12),
+            queryBuilder.topAnchor.constraint(equalTo: builderWrap.topAnchor),
+            queryBuilder.bottomAnchor.constraint(equalTo: builderWrap.bottomAnchor),
             queryBuilder.leadingAnchor.constraint(equalTo: filterField.leadingAnchor),
-            queryBuilder.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -12),
-            pipelineRow.topAnchor.constraint(equalTo: queryBuilder.bottomAnchor, constant: 6),
-            pipelineRow.leadingAnchor.constraint(equalTo: queryRow.leadingAnchor),
-            pipelineRow.trailingAnchor.constraint(equalTo: right.trailingAnchor, constant: -12),
-            resultsBar.topAnchor.constraint(equalTo: pipelineRow.bottomAnchor, constant: 10),
+            queryBuilder.trailingAnchor.constraint(equalTo: builderWrap.trailingAnchor),
+            resultsBar.topAnchor.constraint(equalTo: queryStack.bottomAnchor, constant: 10),
             resultsBar.leadingAnchor.constraint(equalTo: right.leadingAnchor),
             resultsBar.trailingAnchor.constraint(equalTo: right.trailingAnchor),
             resultsBar.heightAnchor.constraint(equalToConstant: 34),
@@ -366,6 +428,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             results.leadingAnchor.constraint(equalTo: right.leadingAnchor),
             results.trailingAnchor.constraint(equalTo: right.trailingAnchor),
             results.bottomAnchor.constraint(equalTo: right.bottomAnchor),
+            mapView.topAnchor.constraint(equalTo: resultsBar.bottomAnchor),
+            mapView.leadingAnchor.constraint(equalTo: right.leadingAnchor),
+            mapView.trailingAnchor.constraint(equalTo: right.trailingAnchor),
+            mapView.bottomAnchor.constraint(equalTo: right.bottomAnchor),
             welcome.topAnchor.constraint(equalTo: right.topAnchor),
             welcome.bottomAnchor.constraint(equalTo: right.bottomAnchor),
             welcome.leadingAnchor.constraint(equalTo: right.leadingAnchor),
@@ -393,6 +459,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         sidebar.frame = NSRect(x: 0, y: 0, width: 240, height: 560)
         splitView.addSubview(sidebar)
         splitView.addSubview(right)
+        // Above the hugging of the stacks inside (250): at equal priority the divider snapped back after a drag.
+        // The sidebar holds a little more, so resizing the window widens the results.
+        splitView.setHoldingPriority(NSLayoutConstraint.Priority(270), forSubviewAt: 0)
+        splitView.setHoldingPriority(NSLayoutConstraint.Priority(260), forSubviewAt: 1)
 
         let content = NSView()
         let footer = ToolbarBand()
@@ -442,6 +512,15 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         sidebar.onOpenDatabase = { [weak self] id, name, done in
             self?.loadCollections(connection: id, database: name, done: done)
         }
+        sidebar.onNeedIndexes = { [weak self] id, database, collection, done in
+            guard let rpc = self?.rpc else { return done(nil) }
+            rpc.request(method: "indexes.list", params: ["connection": id, "database": database, "collection": collection]) { result in
+                DispatchQueue.main.async {
+                    let value = try? result.get()
+                    done(((value as? [String: Any])?["indexes"] as? [Any])?.compactMap { $0 as? [String: Any] })
+                }
+            }
+        }
         sidebar.onSelectCollection = { [weak self] id, database, collection in
             self?.moveToTab(of: id, browsing: true, title: collection)
             self?.focus(id)
@@ -460,16 +539,32 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             self?.loadStats(connection: id, database: database, collections: names)
         }
         reloadSidebar()
-        results.onFilterValue = { [weak self] path, value in
-            guard let self else { return }
-            self.setFilter(compactJSON([path: value]))
+        results.onFilterValue = { [weak self] path, value, op in
+            guard let self, self.queryBuilder.addRule(path: path, value: value, op: op) else { return }
             self.executeQuery(nil)
+        }
+        results.onSortCollection = { [weak self] path, direction in
+            guard let self, let selection = self.selection else { return }
+            self.sortField.stringValue = compactJSON([path: direction])
+            // The builder's sort chips follow the field.
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: self.sortField)
+            self.resetPage()
+            self.runFind(database: selection.database, collection: selection.collection, record: true)
+        }
+        results.onLocalSort = { [weak self] column in
+            self?.showStatus(
+                String(localized: "« \(column) » trié sur les documents affichés · ⌥-clic sur l’en-tête pour trier toute la collection"), ok: true
+            )
         }
         results.onOpenValue = { [weak self] id, path, value in
             self?.editValue(id: id, path: path, value: value)
         }
         results.onCommit = { [weak self] update in
             self?.write(update)
+        }
+        results.onReachEnd = { [weak self] in self?.loadMore() }
+        results.onCommitSelection = { [weak self] update, ids in
+            self?.offerSelectionWrite(update, ids: ids)
         }
         results.onEditError = { [weak self] message in
             self?.showStatus(message, ok: false)
@@ -481,11 +576,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 : countText(count, one: String(localized: "document sélectionné"), many: String(localized: "documents sélectionnés"))
         }
         updatePager(shown: 0, paging: false)
+        updatePipelineRow()
 
         content.layoutSubtreeIfNeeded()
         let sidebarWidth = UserDefaults.standard.object(forKey: WorkbenchDefaults.sidebarWidth) as? Double ?? 240
         splitView.setPosition(CGFloat(sidebarWidth), ofDividerAt: 0)
-        restoreWorkbenchState()
     }
 
     @available(*, unavailable)
@@ -540,16 +635,21 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     @objc func closeSession(_ sender: Any?) {
-        guard let rpc, let id = activeId else { return }
+        guard let id = activeId else { return }
+        disconnect(id)
+    }
+
+    private func disconnect(_ id: String) {
+        guard let rpc else { return }
         rpc.request(method: "connections.disconnect", params: ["connection": id]) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.storeFields()
                 self.sessions.removeAll { $0.id == id }
                 self.databasesByConnection[id] = nil
                 if self.activeId == id {
                     self.activeId = self.sessions.last?.id
                     self.findToken += 1
-                    self.clearResults()
                 }
                 self.dropTabs(of: id)
                 self.reloadSidebar()
@@ -775,6 +875,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
         let params = built.params
         let access = built.access
+        // The tab on screen keeps its query and results: it belongs to the connection shown until now.
+        storeFields()
         if let index = sessions.firstIndex(where: { $0.id == favorite.id }) {
             sessions[index] = favorite
         } else {
@@ -782,8 +884,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
         activeId = favorite.id
         findToken += 1
-        clearResults()
         databasesByConnection[favorite.id] = nil
+        showTab(of: favorite.id)
         reloadSidebar()
         showStatus(String(localized: "connexion…"), ok: true)
         let requested = favorite.id
@@ -793,7 +895,21 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 guard let self else { return }
                 switch result {
                 case .success:
-                    if self.store.contains(favorite.id) {
+                    if let stored = self.store.favorites.first(where: { $0.id == favorite.id }) {
+                        // It worked: the changes made in the connection window are kept, without « Enregistrer ».
+                        // What the app stored meanwhile (password flag, key and certificate access) stays.
+                        var saved = favorite
+                        saved.hasPassword = stored.hasPassword
+                        if var tunnel = saved.ssh, tunnel.identityBookmark == nil {
+                            tunnel.identityFile = tunnel.identityFile ?? stored.ssh?.identityFile
+                            tunnel.identityBookmark = stored.ssh?.identityBookmark
+                            saved.ssh = tunnel
+                        }
+                        if saved.caBookmark == nil { saved.caBookmark = stored.caBookmark }
+                        if saved != stored {
+                            try? self.store.upsert(saved, makeLast: false)
+                            self.reloadSidebar()
+                        }
                         try? self.store.markLast(favorite.id)
                     }
                     guard self.sessions.contains(where: { $0.id == requested }) else {
@@ -803,13 +919,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     }
                     self.listDatabases(requested)
                 case .failure(let error):
+                    self.storeFields()
                     self.sessions.removeAll { $0.id == requested }
                     self.databasesByConnection[requested] = nil
                     if self.activeId == requested {
                         self.activeId = self.sessions.last?.id
                         self.findToken += 1
-                        self.clearResults()
                     }
+                    self.dropTabs(of: requested)
                     self.reloadSidebar()
                     self.showStatus(error.localizedDescription, ok: false)
                     if case .hostKeyChanged(let message)? = error as? SwiftEngineError {
@@ -824,15 +941,28 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     private func reloadSidebar() {
+        syncSessionLooks()
         sidebar.show(
             sessions: sessions.map { session in store.favorites.first { $0.id == session.id } ?? session },
             activeId: activeId,
             databases: databasesByConnection
         )
+        reloadTabs()
         closeSessionButton.isEnabled = activeId != nil
         welcome.isHidden = !sessions.isEmpty
         welcome.update(hasFavorites: !store.favorites.isEmpty, recent: store.recentFavorites())
         applyChrome()
+    }
+
+    /// An open connection edited in the connection manager shows its new name, color and production mark
+    /// at once, in the tabs and the window as in the sidebar. Read-only stays as connected: the engine holds it.
+    private func syncSessionLooks() {
+        for index in sessions.indices {
+            guard let saved = store.favorites.first(where: { $0.id == sessions[index].id }) else { continue }
+            sessions[index].name = saved.name
+            sessions[index].color = saved.color
+            sessions[index].production = saved.production
+        }
     }
 
     private func focus(_ id: String) {
@@ -841,9 +971,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             applyChrome()
             return
         }
+        storeFields()
         activeId = id
         findToken += 1
-        clearResults()
+        showTab(of: id)
         reloadSidebar()
         if databasesByConnection[id] == nil {
             listDatabases(id)
@@ -873,8 +1004,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         if favorite.readOnly { connectionTitle += String(localized: " · lecture seule") }
         if favorite.production { connectionTitle += " · PROD" }
         connectionLabel.stringValue = connectionTitle
-        connectionLabel.textColor = connectionAccent(favorite)
-        colorBar.layer?.backgroundColor = connectionAccent(favorite).cgColor
+        connectionLabel.textColor = connectionTextColor(favorite.color)
+        colorBar.layer?.backgroundColor = (favoriteColor(favorite.color) ?? .clear).cgColor
         window?.title = favorite.name
         window?.subtitle = [
             favorite.production ? "PROD" : nil, favorite.readOnly ? String(localized: "lecture seule") : nil,
@@ -973,45 +1104,23 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         namespace: (database: String, collection: String),
         window: NSWindow
     ) {
-        let alert = NSAlert()
-        let pasteCount = countText(count, one: String(localized: "document"), many: String(localized: "documents"))
-        let pasteTarget = "\(namespace.database).\(namespace.collection)"
-        alert.messageText = String(localized: "Coller \(pasteCount) dans \(pasteTarget) ?")
-        var lines = [String(localized: "Connexion : \(favorite.name)")]
-        if existing > 0 {
-            let existingCount = countText(existing, one: String(localized: "document a"), many: String(localized: "documents ont"))
-            lines.append(String(localized: "\(existingCount) un _id déjà présent dans la collection."))
-            lines.append(String(localized: "Ignorer les garde tels quels ; Remplacer les écrase, après les avoir enregistrés dans le journal."))
-            alert.addButton(withTitle: String(localized: "Ignorer les existants"))
-            alert.addButton(withTitle: String(localized: "Remplacer les existants"))
-        } else {
-            alert.addButton(withTitle: String(localized: "Insérer"))
-        }
-        alert.addButton(withTitle: String(localized: "Annuler"))
-        if favorite.production { lines.append(String(localized: "Production : saisissez le nom exact de la base de données pour confirmer.")) }
-        alert.informativeText = lines.joined(separator: "\n")
-        var field: NSTextField?
-        if favorite.production {
-            let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
-            input.placeholderString = namespace.database
-            input.setAccessibilityLabel(String(localized: "Nom de la base de données"))
-            alert.accessoryView = input
-            alert.window.initialFirstResponder = input
-            let writing = existing > 0 ? Array(alert.buttons.prefix(2)) : [alert.buttons[0]]
-            bulkProductionGate = BulkProductionGate(expected: namespace.database, confirmButtons: writing)
-            input.delegate = bulkProductionGate
-            field = input
-        }
-        alert.beginSheetModal(for: window) { [weak self] response in
+        let shown = store.favorites.first { $0.id == favorite.id }.map { saved -> Favorite in
+            var look = favorite
+            look.name = saved.name
+            look.color = saved.color
+            look.production = saved.production || favorite.production
+            return look
+        } ?? favorite
+        let sheet = PasteSheet(
+            count: count, existing: existing, favorite: shown, database: namespace.database, collection: namespace.collection
+        )
+        pasteSheet = sheet
+        sheet.present(on: window) { [weak self] mode in
             guard let self else { return }
-            self.bulkProductionGate = nil
-            if favorite.production, field?.stringValue != namespace.database { return }
+            self.pasteSheet = nil
+            guard let mode else { return }
             var params = params
-            switch (response, existing > 0) {
-            case (.alertFirstButtonReturn, _): params["mode"] = "skip"
-            case (.alertSecondButtonReturn, true): params["mode"] = "replace"
-            default: return
-            }
+            params["mode"] = mode
             self.sendPaste(params)
         }
     }
@@ -1061,28 +1170,127 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         mutate("documents.update", params)
     }
 
+    /// The whole query, indented on several lines: filter, and projection, sort and limit when set
+    /// (as a `find(…)` chain). Applying it writes the fields back and runs the query.
+    @objc func editQueryText(_ sender: Any?) {
+        guard let window else { return }
+        let body: String
+        do {
+            var query = try queryFields.query()
+            if query.limit == 50 { query.limit = nil }
+            body = MongoQueryText.format(query, style: .shell)
+        } catch {
+            // Not readable as it stands: edit the text as written.
+            body = filterField.stringValue
+        }
+        jsonSheet.show(
+            on: window, title: String(localized: "Requête"), body: body, commitTitle: String(localized: "Appliquer et exécuter"),
+            accepts: { text in
+                do {
+                    _ = try MongoQueryText.parse(text)
+                    return nil
+                } catch MongoQueryText.Error.syntax(let message) {
+                    return String(localized: "requête illisible : \(message)")
+                } catch {
+                    return error.localizedDescription
+                }
+            }
+        ) { [weak self] text in
+            guard let self, let query = try? MongoQueryText.parse(text) else { return }
+            self.queryFields.write(query)
+            self.queryBuilder.load(text: self.filterField.stringValue)
+            self.forgetCount()
+            self.executeQuery(nil)
+        }
+    }
+
+    @objc private func togglePipeline(_ sender: Any?) {
+        let shown = pipelineRow?.isHidden == false
+        UserDefaults.standard.set(!shown, forKey: Self.pipelineShownKey)
+        if shown { pipelineField.stringValue = pipelineField.stringValue.trimmingCharacters(in: .whitespaces) }
+        updatePipelineRow(forceHidden: shown)
+        if !shown { window?.makeFirstResponder(pipelineField) }
+    }
+
+    /// The pipeline line shows when asked for, and always while a pipeline is written in it.
+    private func updatePipelineRow(forceHidden: Bool = false) {
+        let written = !pipelineField.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
+        let shown = written || (!forceHidden && UserDefaults.standard.bool(forKey: Self.pipelineShownKey))
+        pipelineRow?.isHidden = !shown
+        pipelineToggle.state = shown ? .on : .off
+        pipelineToggle.contentTintColor = shown ? .controlAccentColor : nil
+    }
+
     @objc private func viewModeChanged(_ sender: NSSegmentedControl) {
-        setTreeMode(sender.selectedSegment == 1)
+        setViewMode(sender.selectedSegment)
     }
 
     @objc func showTableView(_ sender: Any?) {
-        setTreeMode(false)
+        setViewMode(0)
     }
 
     @objc func showTreeView(_ sender: Any?) {
-        setTreeMode(true)
+        setViewMode(1)
     }
 
-    private func setTreeMode(_ tree: Bool) {
+    @objc func showMapView(_ sender: Any?) {
+        guard mapAvailable else { return }
+        setViewMode(2)
+    }
+
+    /// 0 the table, 1 the tree, 2 the map; kept per tab.
+    private func setViewMode(_ mode: Int) {
         guard tabs.indices.contains(tabIndex) else { return }
-        tabs[tabIndex].tree = tree
+        tabs[tabIndex].tree = mode == 1
+        tabs[tabIndex].map = mode == 2
         syncViewMode()
     }
 
+    private var viewMode: Int {
+        guard tabs.indices.contains(tabIndex) else { return 0 }
+        return tabs[tabIndex].map ? 2 : (tabs[tabIndex].tree ? 1 : 0)
+    }
+
+    /// Whether the documents on screen hold a geometry the map can place: else the map is not offered.
+    private var mapAvailable = false
+
+    private func updateMapAvailability() {
+        mapAvailable = !GeoReader.fields(in: results.snapshot()).isEmpty
+        let count = mapAvailable ? 3 : 2
+        guard viewModeControl.segmentCount != count else { return }
+        viewModeControl.segmentCount = count
+        if mapAvailable {
+            viewModeControl.setLabel(String(localized: "Carte"), forSegment: 2)
+            viewModeControl.setImage(NSImage(systemSymbolName: "map", accessibilityDescription: nil), forSegment: 2)
+            viewModeControl.setImageScaling(.scaleProportionallyDown, forSegment: 2)
+        }
+    }
+
     private func syncViewMode() {
-        let tree = tabs.indices.contains(tabIndex) && tabs[tabIndex].tree
-        viewModeControl.selectedSegment = tree ? 1 : 0
-        results.showsTree = tree
+        updateMapAvailability()
+        // No geometry in these documents: back to the table, the tab remembering nothing of the map.
+        if !mapAvailable, tabs.indices.contains(tabIndex), tabs[tabIndex].map {
+            tabs[tabIndex].map = false
+        }
+        let mode = viewMode
+        viewModeControl.selectedSegment = mode
+        results.showsTree = mode == 1
+        mapView.isHidden = mode != 2
+        // Hidden under the map: otherwise a drag on the map reached the table and started dragging a cell.
+        results.isHidden = mode == 2
+        refreshMap()
+    }
+
+    /// The map follows the documents on screen while it is shown; it goes away when they have no geometry.
+    private func refreshMap() {
+        let wasAvailable = mapAvailable
+        updateMapAvailability()
+        if wasAvailable != mapAvailable || (!mapAvailable && !mapView.isHidden) {
+            syncViewMode()
+            return
+        }
+        guard !mapView.isHidden else { return }
+        mapView.show(documents: results.snapshot())
     }
 
     @objc func newResultTab(_ sender: Any?) {
@@ -1122,6 +1330,23 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         tab.connectionId = connection
         tabs.append(tab)
         tabIndex = tabs.count - 1
+        showCurrentTab()
+    }
+
+    /// Shows a tab of `connection`, which the caller has made active: its first tab, else the current tab
+    /// while it belongs to no connection, else a new one. The tabs of the other connections stay as they are.
+    private func showTab(of connection: String) {
+        if let index = tabs.firstIndex(where: { $0.connectionId == connection }) {
+            tabIndex = index
+        } else if tabs.indices.contains(tabIndex), tabs[tabIndex].connectionId == nil {
+            tabs[tabIndex].connectionId = connection
+        } else {
+            var tab = ResultTab(title: String(localized: "Requête \(tabs.count + 1)"))
+            tab.connectionId = connection
+            tabs.append(tab)
+            tabIndex = tabs.count - 1
+        }
+        selectionLabel.stringValue = ""
         showCurrentTab()
     }
 
@@ -1239,14 +1464,104 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
-    private func browseCollection(database: String, collection: String) {
+    private func browseCollection(database: String, collection: String, pageSize: Int? = nil) {
+        guard let pageSize else {
+            // Heavy documents (podcasts, images…): fewer of them per page, so the first page comes quickly.
+            // The collection is the current one at once; only its reading waits for the figures.
+            selection = (database, collection)
+            // The previous collection's rows go away: nothing on screen may be edited against the new one.
+            results.show(documents: [], fields: [])
+            updatePager(shown: 0, paging: false)
+            browseToken += 1
+            let token = browseToken
+            let connection = activeId
+            adaptivePageSize(database: database, collection: collection) { [weak self] size, average in
+                guard let self, self.browseToken == token, self.activeId == connection,
+                      self.selection?.database == database, self.selection?.collection == collection else { return }
+                if size < 50, let average {
+                    let weight = ByteCountFormatter.string(fromByteCount: Int64(average), countStyle: .file)
+                    self.statusAfterReload = String(localized: "pages de \(size) documents : \(weight) par document en moyenne · faites défiler pour la suite")
+                }
+                self.browseCollection(database: database, collection: collection, pageSize: size)
+            }
+            return
+        }
+        browseToken += 1
         setFilter("{}")
         projectionField.stringValue = ""
         sortField.stringValue = ""
-        limitField.stringValue = "50"
+        limitField.stringValue = String(pageSize)
         pipelineField.stringValue = ""
         resetPage()
         runFind(database: database, collection: collection, record: false)
+    }
+
+    /// A page of about 2 MB: between 5 and 50 documents, from the collection's average document size.
+    private func adaptivePageSize(database: String, collection: String, done: @escaping (Int, Double?) -> Void) {
+        func size(_ average: Double?) -> Int {
+            guard let average, average > 0 else { return 50 }
+            return max(5, min(50, Int(2_000_000 / average)))
+        }
+        guard let id = activeId else { return done(50, nil) }
+        if let average = sidebar.averageDocumentSize(connection: id, database: database, collection: collection) {
+            return done(size(average), average)
+        }
+        guard let rpc else { return done(50, nil) }
+        rpc.request(method: "collections.stats", params: ["connection": id, "database": database, "collections": [collection]]) { result in
+            let figures = ((try? result.get()) as? [String: Any])?["stats"] as? [String: [String: Double]]
+            let entry = figures?[collection]
+            let average = entry.flatMap { entry -> Double? in
+                guard let count = entry["count"], count > 0, let bytes = entry["size"] else { return nil }
+                return bytes / count
+            }
+            DispatchQueue.main.async { done(size(average), average) }
+        }
+    }
+
+    /// The table was pulled past its end: the next documents of the same query, added below those on screen.
+    private func loadMore() {
+        guard pagingEnabled, !loadingMore, nextPageButton.isEnabled, let rpc, let id = activeId, let selection,
+              let filter = parseFilter() else { return }
+        let projection = optionalJSON(projectionField.stringValue, label: String(localized: "projection"))
+        let sort = optionalJSON(sortField.stringValue, label: String(localized: "tri"))
+        guard projection.ok, sort.ok else { return }
+        let limit = currentLimit()
+        let loaded = results.snapshot().count
+        let start = pageStart ?? (page - 1) * limit
+        var params = baseParams(database: selection.database, collection: selection.collection)
+        params["limit"] = limit
+        params["skip"] = start + loaded
+        params["filter"] = filter
+        if let value = projection.value { params["projection"] = value }
+        if let value = sort.value { params["sort"] = value }
+        loadingMore = true
+        results.setLoadingMore(true)
+        let token = findToken
+        let started = Date()
+        showStatus(String(localized: "chargement de la suite…"), ok: true)
+        rpc.request(method: "documents.find", params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.loadingMore = false
+                self.results.setLoadingMore(false)
+                guard self.findToken == token, self.activeId == id else { return }
+                switch result {
+                case .success(let value):
+                    let documents = documentList(value)
+                    self.results.append(documents: documents, fields: fieldList(value))
+                    let all = self.results.snapshot()
+                    self.rememberTab(documents: all, fields: self.results.fields, title: selection.collection)
+                    self.refreshMap()
+                    self.updatePager(shown: all.count, paging: true, lastBatch: documents.count)
+                    self.showStatus(
+                        countText(documents.count, one: String(localized: "document de plus"), many: String(localized: "documents de plus")),
+                        ok: true, elapsed: Date().timeIntervalSince(started)
+                    )
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, ok: false)
+                }
+            }
+        }
     }
 
     private func runFind(database: String, collection: String, record: Bool) {
@@ -1257,7 +1572,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         let limit = currentLimit()
         var params = baseParams(database: database, collection: collection)
         params["limit"] = limit
-        params["skip"] = (page - 1) * limit
+        params["skip"] = pageStart ?? (page - 1) * limit
         params["filter"] = filter
         if let value = projection.value { params["projection"] = value }
         if let value = sort.value { params["sort"] = value }
@@ -1273,6 +1588,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         guard let pipeline = parsePipelineField() else { return }
         var params = baseParams(database: selection.database, collection: selection.collection)
         params["pipeline"] = pipeline
+        params["limit"] = currentLimit()
         remember(kind: "aggregate", database: selection.database, collection: selection.collection)
         runQuery(method: "aggregate.run", params: params, database: selection.database, collection: selection.collection, paging: false)
     }
@@ -1296,6 +1612,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             self.pipelineField.stringValue = text.split(whereSeparator: \.isNewline)
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .joined(separator: " ")
+            self.updatePipelineRow()
             self.runAggregate(nil)
         }
         aggregationEditor = editor
@@ -1307,6 +1624,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         guard let pipeline = parsePipelineField() else { return }
         var params = baseParams(database: database, collection: collection)
         params["pipeline"] = pipeline
+        params["limit"] = currentLimit()
         if record { remember(kind: "aggregate", database: database, collection: collection) }
         runQuery(method: "aggregate.run", params: params, database: database, collection: collection, paging: false)
     }
@@ -1338,13 +1656,18 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 switch result {
                 case .success(let value):
                     let documents = documentList(value)
+                    let fields = fieldList(value)
                     self.results.rootTitle = collection
-                    self.results.show(documents: documents)
-                    self.rememberTab(documents: documents, title: collection)
+                    self.results.show(
+                        documents: documents, fields: fields,
+                        layout: method == "documents.find" ? Self.layoutKey(id, database, collection) : nil
+                    )
+                    self.rememberTab(documents: documents, fields: fields, title: collection)
+                    self.refreshMap()
                     self.updatePager(shown: documents.count, paging: paging)
                     if method == "aggregate.run" {
                         self.aggregationEditor?.showResult(
-                            countText(documents.count, one: String(localized: "document"), many: String(localized: "documents")) + (documents.count >= 200 ? String(localized: " (200 au plus)") : ""),
+                            countText(documents.count, one: String(localized: "document"), many: String(localized: "documents")),
                             ok: true
                         )
                     }
@@ -1402,6 +1725,19 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     @objc func deleteRow(_ sender: Any?) {
         guard !results.isSteppedInto else {
             showStatus(String(localized: "remontez au niveau des documents pour supprimer"), ok: false)
+            return
+        }
+        let selected = results.selectedDocuments().compactMap { $0["_id"] }
+        if selected.count > 1 {
+            // Several documents: one deleteMany on their _id, with the confirmations of a bulk delete.
+            guard sessions.first(where: { $0.id == activeId })?.readOnly == false else {
+                showStatus(String(localized: "connexion en lecture seule"), ok: false)
+                return
+            }
+            presentBulk(
+                update: false, filter: ["_id": ["$in": selected]], filterText: "", count: selected.count, text: "", problem: nil,
+                selected: true
+            )
             return
         }
         guard let document = results.selectedDocument(), let id = document["_id"] else {
@@ -1520,25 +1856,93 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             showStatus(String(localized: "aucune collection"), ok: false)
             return
         }
-        guard exporter == nil else {
-            showStatus(String(localized: "un export est déjà en cours"), ok: false)
-            return
-        }
+        guard let favorite = sessions.first(where: { $0.id == id }) else { return }
         guard let filter = parseFilter() else { return }
         let projection = optionalJSON(projectionField.stringValue, label: String(localized: "projection"))
         let sort = optionalJSON(sortField.stringValue, label: String(localized: "tri"))
         guard projection.ok, sort.ok else { return }
-        let request = ExportRequest(
-            connection: id, database: selection.database, collection: selection.collection,
-            filter: filter, filterText: filterField.stringValue, projection: projection.value, sort: sort.value,
-            shown: results.snapshot()
+        var source = ExportSource(
+            favorite: favorite, database: selection.database, collections: [selection.collection], wholeDatabase: false
         )
-        let exporter = ExportController(rpc: rpc, request: request, parent: window)
+        source.filter = filter
+        source.filterText = filterField.stringValue
+        source.projection = projection.value
+        source.sort = sort.value
+        source.selectedIds = results.isSteppedInto ? [] : results.selectedDocuments().compactMap { $0["_id"] }
+        source.preferSelection = (sender as? NSMenuItem)?.tag == Self.exportSelectionTag
+        startExport(source, rpc: rpc, window: window)
+    }
+
+    /// Where the results table keeps a collection's column layout.
+    static func layoutKey(_ connection: String, _ database: String, _ collection: String) -> String {
+        [connection, database, collection].joined(separator: "\u{1e}")
+    }
+
+    /// The tag of « Exporter la sélection… »: the export opens on the selected documents.
+    static let exportSelectionTag = 7301
+
+    private func startExport(_ source: ExportSource, rpc: AppEngine, window: NSWindow) {
+        guard exporter == nil else {
+            showStatus(String(localized: "un export est déjà en cours"), ok: false)
+            return
+        }
+        var source = source
+        source.targets = sessions.map { session in store.favorites.first { $0.id == session.id } ?? session }
+            .map { favorite in
+                var favorite = favorite
+                favorite.readOnly = sessions.first { $0.id == favorite.id }?.readOnly ?? favorite.readOnly
+                return favorite
+            }
+        source.knownDatabases = databasesByConnection
+        let exporter = ExportController(rpc: rpc, source: source, parent: window)
+        exporter.onCopied = { [weak self] connection, database in
+            guard let self else { return }
+            if self.databasesByConnection[connection]?.contains(database) == false {
+                self.databasesByConnection[connection] = nil
+                self.reloadSidebar()
+                self.listDatabases(connection)
+            } else {
+                self.sidebar.reloadDatabase(connection: connection, database: database)
+            }
+        }
         self.exporter = exporter
         exporter.start { [weak self] message, ok in
             self?.exporter = nil
             if let message { self?.showStatus(message, ok: ok) }
         }
+    }
+
+    /// Export from the sidebar: a whole collection, or the collections of a database (listed first if needed).
+    private func exportFromSidebar(connection id: String, database: String, collection: String?) {
+        guard let rpc, let window, let favorite = sessions.first(where: { $0.id == id }) else { return }
+        if let collection {
+            startExport(ExportSource(favorite: favorite, database: database, collections: [collection], wholeDatabase: false), rpc: rpc, window: window)
+            return
+        }
+        loadCollections(connection: id, database: database) { [weak self] names in
+            guard let self, let names else { return }
+            guard !names.isEmpty else {
+                self.showStatus(String(localized: "aucune collection à exporter"), ok: false)
+                return
+            }
+            self.startExport(ExportSource(favorite: favorite, database: database, collections: names, wholeDatabase: true), rpc: rpc, window: window)
+        }
+    }
+
+    @objc func analyzeSchema(_ sender: Any?) {
+        guard let rpc, let id = activeId, let favorite = sessions.first(where: { $0.id == id }) else { return }
+        guard let selection else {
+            showStatus(String(localized: "aucune collection"), ok: false)
+            return
+        }
+        showSchemaPanel(rpc: rpc, favorite: favorite, database: selection.database, collection: selection.collection)
+    }
+
+    private func showSchemaPanel(rpc: AppEngine, favorite: Favorite, database: String, collection: String) {
+        schemaPanel?.close()
+        let panel = SchemaPanelController(rpc: rpc, favorite: favorite, database: database, collection: collection)
+        schemaPanel = panel
+        panel.showWindow(nil)
     }
 
     @objc func showIndexes(_ sender: Any?) {
@@ -1547,8 +1951,16 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             showStatus(String(localized: "aucune collection"), ok: false)
             return
         }
+        showIndexPanel(rpc: rpc, favorite: favorite, database: selection.database, collection: selection.collection)
+    }
+
+    /// One index panel at a time; a change made in it shows at once in the sidebar's tree.
+    private func showIndexPanel(rpc: AppEngine, favorite: Favorite, database: String, collection: String) {
         indexPanel?.close()
-        let panel = IndexPanelController(rpc: rpc, favorite: favorite, database: selection.database, collection: selection.collection)
+        let panel = IndexPanelController(rpc: rpc, favorite: favorite, database: database, collection: collection)
+        panel.onChange = { [weak self] in
+            self?.sidebar.reloadIndexes(connection: favorite.id, database: database, collection: collection)
+        }
         indexPanel = panel
         panel.showWindow(nil)
     }
@@ -1585,6 +1997,60 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.showStatus(error.localizedDescription, ok: false, elapsed: Date().timeIntervalSince(started))
                     self.offerReconnect(after: error, on: id)
                 }
+            }
+        }
+    }
+
+    /// « Modifier la sélection… » : the bulk update sheet, on the selected documents instead of the filter.
+    @objc func editSelection(_ sender: Any?) {
+        let ids = results.isSteppedInto ? [] : results.selectedDocuments().compactMap { $0["_id"] }
+        guard !ids.isEmpty else {
+            showStatus(String(localized: "aucune ligne"), ok: false)
+            return
+        }
+        guard sessions.first(where: { $0.id == activeId })?.readOnly == false else {
+            showStatus(String(localized: "connexion en lecture seule"), ok: false)
+            return
+        }
+        presentBulk(
+            update: true, filter: ["_id": ["$in": ids]], filterText: "", count: ids.count, text: "{ $set: {  } }", problem: nil, selected: true
+        )
+    }
+
+    /// A cell edited with several documents selected: the value for all of them (one journaled updateMany),
+    /// or for the edited document only.
+    private func offerSelectionWrite(_ update: DocumentUpdate, ids: [Any]) {
+        guard let window else { return }
+        let alert = NSAlert()
+        let change = update.set.map { "\($0.key) = \(compactJSON($0.value))" }.sorted().joined(separator: ", ")
+        let selectedText = countText(ids.count, one: String(localized: "document sélectionné"), many: String(localized: "documents sélectionnés"))
+        alert.messageText = String(localized: "Appliquer à tous les \(selectedText) ?")
+        alert.informativeText = String(localized: "\(change)\nLes documents sont enregistrés dans le journal avant l’écriture : l’opération s’annule depuis l’historique des écritures.")
+        alert.addButton(withTitle: String(localized: "Appliquer aux \(ids.count) documents"))
+        alert.addButton(withTitle: String(localized: "Seulement ce document"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            switch response {
+            case .alertFirstButtonReturn:
+                let filter: [String: Any] = ["_id": ["$in": ids]]
+                if self.sessions.first(where: { $0.id == self.activeId })?.production == true {
+                    // Production: the bulk sheet and its database name.
+                    DispatchQueue.main.async {
+                        self.presentBulk(
+                            update: true, filter: filter, filterText: "", count: ids.count,
+                            text: "{ $set: \(compactJSON(update.set)) }", problem: nil, selected: true
+                        )
+                    }
+                } else if var params = self.contextParams() {
+                    params["filter"] = filter
+                    params["update"] = ["$set": update.set]
+                    self.sendBulk(update: true, params)
+                }
+            case .alertSecondButtonReturn:
+                self.write(update)
+            default:
+                self.results.refresh()
             }
         }
     }
@@ -1637,7 +2103,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     /// The only place where a bulk write is confirmed, and the only one that sends it.
-    private func presentBulk(update: Bool, filter: [String: Any], filterText: String, count: Int, text: String, problem: String?) {
+    /// `selected`: the write targets the selected documents (their `_id`), not the tab's filter.
+    private func presentBulk(
+        update: Bool, filter: [String: Any], filterText: String, count: Int, text: String, problem: String?, selected: Bool = false
+    ) {
         guard let window, let selection else { return }
         let database = selection.database
         let production = sessions.first(where: { $0.id == activeId })?.production == true
@@ -1650,6 +2119,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             String(localized: "Filtre : \(shownFilter)"),
             String(localized: "\(matchCount) au filtre."),
         ]
+        if selected {
+            alert.messageText = update ? String(localized: "Mettre à jour la sélection") : String(localized: "Supprimer la sélection")
+            lines = [
+                "\(database).\(selection.collection)",
+                countText(count, one: String(localized: "document sélectionné"), many: String(localized: "documents sélectionnés")) + ".",
+                String(localized: "Les documents sont enregistrés dans le journal avant d’être supprimés."),
+            ]
+        }
         if filter.isEmpty {
             lines.append(String(localized: "Le filtre est vide : l’opération s’applique à toute la collection."))
             alert.alertStyle = .critical
@@ -1725,7 +2202,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 }
                 if let issue {
                     DispatchQueue.main.async {
-                        self.presentBulk(update: update, filter: filter, filterText: filterText, count: count, text: edited, problem: issue)
+                        self.presentBulk(
+                            update: update, filter: filter, filterText: filterText, count: count, text: edited, problem: issue, selected: selected
+                        )
                     }
                     return
                 }
@@ -1830,6 +2309,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 }
             }
         case .dropDatabase:
+            guard AppSettings.allowDestructive else {
+                showStatus(String(localized: "opération destructive désactivée dans les Réglages"), ok: false)
+                return
+            }
             confirmByTyping(
                 String(localized: "Supprimer la base « \(database) » ?"),
                 detail: String(localized: "Toutes ses collections et leurs index sont supprimés. Cette suppression n’est pas journalisée et ne peut pas être annulée."),
@@ -1848,12 +2331,16 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             browseCollection(database: database, collection: node.name)
         case .openInTab:
             openCollectionTab(connection: id, database: database, collection: node.name)
+        case .analyzeSchema:
+            guard let rpc, let favorite = sessions.first(where: { $0.id == id }) else { return }
+            showSchemaPanel(rpc: rpc, favorite: favorite, database: database, collection: node.name)
+        case .exportCollection:
+            exportFromSidebar(connection: id, database: database, collection: node.name)
+        case .exportDatabase:
+            exportFromSidebar(connection: id, database: node.name, collection: nil)
         case .showIndexes:
             guard let rpc, let favorite = sessions.first(where: { $0.id == id }) else { return }
-            indexPanel?.close()
-            let panel = IndexPanelController(rpc: rpc, favorite: favorite, database: database, collection: node.name)
-            indexPanel = panel
-            panel.showWindow(nil)
+            showIndexPanel(rpc: rpc, favorite: favorite, database: database, collection: node.name)
         case .renameCollection:
             askName(
                 String(localized: "Renommer « \(node.name) »"), initial: node.name, action: String(localized: "Renommer")
@@ -1870,7 +2357,88 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.sidebar.reloadDatabase(connection: id, database: database)
                 }
             }
+        case .openConsole:
+            guard let favorite = sessions.first(where: { $0.id == id }) else { return }
+            let initial = node.kind == .collection ? "db.\(Self.consoleName(node.name)).find({})" : nil
+            showConsole(favorite: favorite, database: database, initial: initial)
+        case .importCollection, .importDatabase:
+            guard let favorite = sessions.first(where: { $0.id == id }) else { return }
+            let collection: String? = action == .importCollection ? node.name : nil
+            startImport(ImportTarget(favorite: favorite, database: collection == nil ? node.name : database, collection: collection))
+        case .collectionStats:
+            showCollectionStats(connection: id, database: database, collection: node.name)
+        case .openWithPageSize:
+            askName(
+                String(localized: "Ouvrir « \(node.name) » avec une taille de page"), initial: String(currentLimit()),
+                action: String(localized: "Ouvrir")
+            ) { [weak self] text in
+                guard let self else { return }
+                guard let size = Int(text.trimmingCharacters(in: .whitespaces)), size >= 1 else {
+                    self.showStatus(String(localized: "taille de page : un nombre de documents"), ok: false)
+                    return
+                }
+                self.focus(id)
+                self.browseCollection(database: database, collection: node.name, pageSize: size)
+            }
+        case .openAggregation:
+            focus(id)
+            browseCollection(database: database, collection: node.name, pageSize: 50)
+            showAggregationEditor(nil)
+        case .duplicateCollection:
+            askName(
+                String(localized: "Dupliquer « \(node.name) » dans « \(database) »"), initial: "\(node.name)_copie",
+                action: String(localized: "Dupliquer")
+            ) { [weak self] name in
+                guard name != node.name else { return }
+                self?.showStatus(String(localized: "copie de « \(node.name) »…"), ok: true)
+                // $out writes the documents into the new collection; the indexes stay on the original.
+                self?.adminWrite(
+                    "aggregate.run",
+                    ["connection": id, "database": database, "collection": node.name, "pipeline": [["$match": [String: Any]()], ["$out": name]]],
+                    done: String(localized: "collection dupliquée dans « \(name) » (sans ses index)")
+                ) {
+                    self?.sidebar.reloadDatabase(connection: id, database: database)
+                }
+            }
+        case .emptyCollection:
+            guard AppSettings.allowDestructive else {
+                showStatus(String(localized: "opération destructive désactivée dans les Réglages"), ok: false)
+                return
+            }
+            // The bulk delete of the whole collection: count, journal, and the production confirmation.
+            focus(id)
+            // At once (no adaptive page size): the bulk delete below must target this collection.
+            browseCollection(database: database, collection: node.name, pageSize: 50)
+            startBulk(update: false)
+        case .refreshCollection:
+            sidebar.reloadDatabase(connection: id, database: database)
+            if activeId == id, selection?.database == database, selection?.collection == node.name {
+                runFind(database: database, collection: node.name, record: false)
+            }
+        case .refreshAll:
+            for session in sessions {
+                databasesByConnection[session.id] = nil
+            }
+            reloadSidebar()
+            sessions.forEach { listDatabases($0.id) }
+        case .disconnectOthers:
+            sessions.filter { $0.id != id }.forEach { disconnect($0.id) }
+        case .disconnectAll:
+            sessions.forEach { disconnect($0.id) }
+        case .setColor(let hex):
+            guard var favorite = store.favorites.first(where: { $0.id == id }) else { return }
+            favorite.color = hex
+            do {
+                try store.upsert(favorite, makeLast: false)
+            } catch {
+                showStatus(error.localizedDescription, ok: false)
+            }
+            reloadSidebar()
         case .dropCollection:
+            guard AppSettings.allowDestructive else {
+                showStatus(String(localized: "opération destructive désactivée dans les Réglages"), ok: false)
+                return
+            }
             confirmByTyping(
                 String(localized: "Supprimer la collection « \(node.name) » ?"),
                 detail: String(localized: "Ses documents et ses index sont supprimés. Cette suppression n’est pas journalisée et ne peut pas être annulée."),
@@ -1885,6 +2453,101 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                         self.clearResults()
                     }
                     self.sidebar.reloadDatabase(connection: id, database: database)
+                }
+            }
+        }
+    }
+
+    private var importer: ImportController?
+    private var consoles: [ConsoleController] = []
+
+    /// A collection name as the console writes it: `db.name`, or `db["odd-name"]`.
+    private static func consoleName(_ name: String) -> String {
+        let plain = name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "$" } && !(name.first?.isNumber ?? true)
+        return plain ? name : "[" + compactJSON(name) + "]"
+    }
+
+    /// The console on the open connection: the database on screen, prefilled with a find on its collection.
+    @objc func openConsole(_ sender: Any?) {
+        guard let id = activeId, let favorite = sessions.first(where: { $0.id == id }) else {
+            showStatus(String(localized: "aucune connexion"), ok: false)
+            return
+        }
+        let database = selection?.database ?? databasesByConnection[id]?.first ?? "test"
+        let initial = selection.map { "db.\(Self.consoleName($0.collection)).find({})" }
+        showConsole(favorite: favorite, database: database, initial: initial)
+    }
+
+    private func showConsole(favorite: Favorite, database: String, initial: String?) {
+        guard let rpc else { return }
+        let console = ConsoleController(rpc: rpc, favorite: favorite, database: database, initial: initial)
+        console.onClose = { [weak self, weak console] in self?.consoles.removeAll { $0 === console } }
+        console.onWrote = { [weak self] database, collection in
+            guard let self else { return }
+            self.sidebar.reloadDatabase(connection: favorite.id, database: database)
+            if self.activeId == favorite.id, self.selection?.database == database, self.selection?.collection == collection {
+                self.runFind(database: database, collection: collection, record: false)
+            }
+        }
+        console.onOpenInTable = { [weak self] database, collection, query in
+            guard let self else { return }
+            self.window?.makeKeyAndOrderFront(nil)
+            self.focus(favorite.id)
+            self.moveToTab(of: favorite.id, browsing: true, title: collection)
+            self.selection = (database, collection)
+            self.queryFields.write(query)
+            if query.limit == nil { self.limitField.stringValue = "50" }
+            self.queryBuilder.load(text: self.filterField.stringValue)
+            self.resetPage()
+            self.runFind(database: database, collection: collection, record: true)
+        }
+        consoles.append(console)
+        console.window?.center()
+        console.showWindow(nil)
+    }
+
+    private func startImport(_ target: ImportTarget) {
+        guard let rpc, let window else { return }
+        guard importer == nil else {
+            showStatus(String(localized: "un import est déjà en cours"), ok: false)
+            return
+        }
+        guard !target.favorite.readOnly else {
+            showStatus(String(localized: "connexion en lecture seule"), ok: false)
+            return
+        }
+        let importer = ImportController(rpc: rpc, target: target, parent: window)
+        importer.onImported = { [weak self] connection, database, collection in
+            guard let self else { return }
+            self.sidebar.reloadDatabase(connection: connection, database: database)
+            if self.activeId == connection, self.selection?.database == database, self.selection?.collection == collection {
+                self.runFind(database: database, collection: collection, record: false)
+            }
+        }
+        self.importer = importer
+        importer.start { [weak self] message, ok in
+            self?.importer = nil
+            if let message { self?.showStatus(message, ok: ok) }
+        }
+    }
+
+    /// « Statistiques de la collection… » : the figures of `collStats`, read only.
+    private func showCollectionStats(connection id: String, database: String, collection: String) {
+        guard let rpc else { return }
+        rpc.request(method: "collections.stats", params: ["connection": id, "database": database, "collections": [collection]]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, let window = self.window else { return }
+                switch result {
+                case .success(let value):
+                    let figures = ((value as? [String: Any])?["stats"] as? [String: [String: Double]])?[collection] ?? [:]
+                    let alert = NSAlert()
+                    alert.messageText = String(localized: "Statistiques de « \(database).\(collection) »")
+                    alert.informativeText = SidebarView.statsText(name: collection, figures)
+                        .split(separator: "\n").dropFirst().joined(separator: "\n")
+                    alert.addButton(withTitle: String(localized: "OK"))
+                    alert.beginSheetModal(for: window)
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, ok: false)
                 }
             }
         }
@@ -2112,12 +2775,19 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
+    /// Empties the current tab (its collection or database was dropped); the other tabs stay as they are.
     private func clearResults() {
         selection = nil
         reloadButton.isEnabled = false
         results.show(documents: [])
-        tabs = [ResultTab()]
-        tabIndex = 0
+        if tabs.indices.contains(tabIndex) {
+            var blank = ResultTab()
+            blank.connectionId = tabs[tabIndex].connectionId
+            tabs[tabIndex] = blank
+        } else {
+            tabs = [ResultTab()]
+            tabIndex = 0
+        }
         syncViewMode()
         setFilter("{}")
         projectionField.stringValue = ""
@@ -2142,12 +2812,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         tabs[tabIndex].database = selection?.database
         tabs[tabIndex].collection = selection?.collection
         tabs[tabIndex].documents = results.snapshot()
+        tabs[tabIndex].fields = results.fields
         tabs[tabIndex].page = page
     }
 
-    private func rememberTab(documents: [[String: Any]], title: String) {
+    private func rememberTab(documents: [[String: Any]], fields: [String], title: String) {
         guard tabs.indices.contains(tabIndex) else { return }
         tabs[tabIndex].documents = documents
+        tabs[tabIndex].fields = fields
         tabs[tabIndex].title = title
         tabs[tabIndex].connectionId = activeId
         tabs[tabIndex].database = selection?.database
@@ -2176,6 +2848,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         sortField.stringValue = tab.sort
         limitField.stringValue = tab.limit
         pipelineField.stringValue = tab.pipeline
+        updatePipelineRow()
         if let database = tab.database, let collection = tab.collection {
             selection = (database, collection)
             reloadButton.isEnabled = true
@@ -2188,7 +2861,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         forgetCount()
         results.rootTitle = tab.collection ?? tab.title
         syncViewMode()
-        results.show(documents: tab.documents)
+        results.show(
+            documents: tab.documents, fields: tab.fields,
+            layout: tab.connectionId.flatMap { id in
+                tab.database.flatMap { database in tab.collection.map { Self.layoutKey(id, database, $0) } }
+            }
+        )
         updatePager(shown: tab.documents.count, paging: tab.database != nil)
         reloadTabs()
         reloadHistory()
@@ -2196,20 +2874,24 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     @objc private func historyChosen(_ sender: Any?) {
         guard !suppressChrome else { return }
-        let index = historyPopup.indexOfSelectedItem - 1
-        guard historyMenuQueries.indices.contains(index) else { return }
+        guard let index = historyPopup.selectedItem?.representedObject as? Int, historyMenuQueries.indices.contains(index) else { return }
         let query = historyMenuQueries[index]
+        historyPopup.selectItem(at: 0)
         setFilter(query.filter)
         projectionField.stringValue = query.projection
         sortField.stringValue = query.sort
         limitField.stringValue = query.limit
         pipelineField.stringValue = query.pipeline
-        guard !query.database.isEmpty, !query.collection.isEmpty else { return }
+        updatePipelineRow()
+        // A query of the same collection elsewhere runs here, on the collection open now.
+        let database = selection?.database ?? query.database
+        let collection = selection?.collection ?? query.collection
+        guard !database.isEmpty, !collection.isEmpty else { return }
         resetPage()
         if query.kind == "aggregate" {
-            runAggregate(database: query.database, collection: query.collection, record: false)
+            runAggregate(database: database, collection: collection, record: true)
         } else {
-            runFind(database: query.database, collection: query.collection, record: false)
+            runFind(database: database, collection: collection, record: true)
         }
     }
 
@@ -2226,14 +2908,35 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             )
             let named = scoped.filter { !($0.name?.isEmpty ?? true) }
             let recent = scoped.filter { $0.name?.isEmpty ?? true }
-            for query in named {
+            let elsewhere = queryLog.sameName(connection: connection, database: selection.database, collection: selection.collection)
+            func add(_ query: SavedQuery, title: String, place: String? = nil) {
                 historyMenuQueries.append(query)
-                historyPopup.addItem(withTitle: query.name ?? "")
+                let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                if let place {
+                    let text = NSMutableAttributedString(string: title, attributes: [.font: NSFont.menuFont(ofSize: 0)])
+                    text.append(NSAttributedString(string: "   " + place, attributes: [
+                        .font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
+                    ]))
+                    item.attributedTitle = text
+                }
+                item.representedObject = historyMenuQueries.count - 1
+                historyPopup.menu?.addItem(item)
             }
-            for query in recent {
-                historyMenuQueries.append(query)
-                let detail = query.kind == "aggregate" ? query.pipeline : query.filter
-                historyPopup.addItem(withTitle: String(detail.prefix(80)))
+            func detail(_ query: SavedQuery) -> String {
+                String((query.kind == "aggregate" ? query.pipeline : query.filter).prefix(80))
+            }
+            if !named.isEmpty { historyPopup.menu?.addItem(.sectionHeader(title: String(localized: "Enregistrées"))) }
+            for query in named { add(query, title: query.name ?? "") }
+            if !recent.isEmpty { historyPopup.menu?.addItem(.sectionHeader(title: String(localized: "Récentes sur cette collection"))) }
+            for query in recent { add(query, title: detail(query)) }
+            if !elsewhere.isEmpty {
+                historyPopup.menu?.addItem(.sectionHeader(title: String(localized: "« \(selection.collection) » dans d’autres bases")))
+            }
+            for query in elsewhere.prefix(30) {
+                let connectionName = sessions.first { $0.id == query.connection }?.name
+                    ?? store.favorites.first { $0.id == query.connection }?.name
+                let place = [connectionName, query.database].compactMap { $0 }.joined(separator: " › ")
+                add(query, title: query.name.flatMap { $0.isEmpty ? nil : $0 } ?? detail(query), place: place)
             }
         }
         suppressChrome = false
@@ -2296,31 +2999,42 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         queryBuilder.load(text: field.stringValue)
     }
 
+    @objc func toggleQueryBuilder(_ sender: Any?) {
+        queryBuilder.toggle(sender)
+    }
+
     private func setFilter(_ text: String) {
         filterField.stringValue = text
         queryBuilder.load(text: text)
     }
 
     @objc func showFirstPage(_ sender: Any?) {
-        guard pagingEnabled, page > 1 else { return }
+        guard pagingEnabled, page > 1 || pageStart != nil else { return }
         page = 1
+        pageStart = nil
         rerunPage()
     }
 
     @objc func showPreviousPage(_ sender: Any?) {
         guard pagingEnabled, page > 1 else { return }
         page -= 1
+        pageStart = nil
         rerunPage()
     }
 
     @objc func showNextPage(_ sender: Any?) {
         guard nextPageButton.isEnabled else { return }
-        page += 1
+        // After the documents on screen, including those added by scrolling.
+        let limit = currentLimit()
+        let next = (pageStart ?? (page - 1) * limit) + results.snapshot().count
+        pageStart = next % limit == 0 ? nil : next
+        page = next / limit + 1
         rerunPage()
     }
 
     @objc func showLastPage(_ sender: Any?) {
         guard lastPageButton.isEnabled else { return }
+        pageStart = nil
         if let knownCount {
             page = lastPageNumber(knownCount)
             rerunPage()
@@ -2329,7 +3043,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         countMatching { [weak self] count in
             guard let self else { return }
             self.knownCount = count
-            self.countButton.title = count.formatted()
+            self.countButton.title = grouped(count)
             self.page = self.lastPageNumber(count)
             self.rerunPage()
         }
@@ -2342,6 +3056,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             next = min(next, lastPageNumber(knownCount))
         }
         page = next
+        pageStart = nil
         rerunPage()
     }
 
@@ -2349,7 +3064,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         countMatching { [weak self] count in
             guard let self else { return }
             self.knownCount = count
-            self.countButton.title = count.formatted()
+            self.countButton.title = grouped(count)
             self.updatePager(shown: self.results.snapshot().count, paging: self.pagingEnabled)
         }
     }
@@ -2361,6 +3076,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     private func resetPage() {
         page = 1
+        pageStart = nil
         forgetCount()
     }
 
@@ -2370,7 +3086,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     private func currentLimit() -> Int {
-        min(200, max(1, Int(limitField.stringValue) ?? 50))
+        max(1, Int(limitField.stringValue.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "\u{202f}", with: "")) ?? 50)
     }
 
     private func lastPageNumber(_ count: Int) -> Int {
@@ -2379,22 +3095,23 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         return max(1, (count + limit - 1) / limit)
     }
 
-    private func updatePager(shown: Int, paging: Bool) {
+    private func updatePager(shown: Int, paging: Bool, lastBatch: Int? = nil) {
         pagingEnabled = paging
         let limit = currentLimit()
-        let start = shown == 0 ? 0 : (paging ? (page - 1) * limit + 1 : 1)
-        let end = (paging ? (page - 1) * limit : 0) + shown
+        let first = pageStart ?? (page - 1) * limit
+        let start = shown == 0 ? 0 : (paging ? first + 1 : 1)
+        let end = (paging ? first : 0) + shown
         if shown == 0 {
             rangeLabel.stringValue = String(localized: "Aucun document")
         } else if let knownCount, paging {
-            let total = knownCount.formatted()
+            let total = grouped(knownCount)
             rangeLabel.stringValue = String(localized: "Documents \(start) à \(end) sur \(total)")
         } else {
             rangeLabel.stringValue = String(localized: "Documents \(start) à \(end)")
         }
         pageField.stringValue = paging ? "\(page)" : "1"
         pageField.isEnabled = paging && selection != nil
-        let more = paging && (knownCount.map { end < $0 } ?? (shown >= limit && limit > 0))
+        let more = paging && (knownCount.map { end < $0 } ?? ((lastBatch ?? shown) >= limit && limit > 0))
         firstPageButton.isEnabled = paging && page > 1
         previousPageButton.isEnabled = paging && page > 1
         nextPageButton.isEnabled = more
@@ -2448,54 +3165,57 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         return button
     }
 
-    func persistWorkbenchState() {
+    /// Asks before quitting while connections are open or tabs hold a query: tabs are not restored at the
+    /// next launch. `done` gets the answer later, never before this returns.
+    func confirmQuit(_ done: @escaping (Bool) -> Void) {
         storeFields()
+        let used = tabs.filter { $0.connectionId != nil || $0.collection != nil || !$0.documents.isEmpty }.count
+        guard !sessions.isEmpty || used > 0, let window, !UserDefaults.standard.bool(forKey: Self.quitWithoutAsking) else {
+            DispatchQueue.main.async { done(true) }
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Quitter \(About.name) ?")
+        var lines: [String] = []
+        if !sessions.isEmpty {
+            let names = sessions.map(\.name).joined(separator: ", ")
+            lines.append(countText(sessions.count, one: String(localized: "connexion ouverte"), many: String(localized: "connexions ouvertes")) + " : " + names + ".")
+        }
+        if used > 0 {
+            lines.append(countText(used, one: String(localized: "onglet sera fermé"), many: String(localized: "onglets seront fermés")) + String(localized: ", sans être rouverts au prochain lancement."))
+        }
+        alert.informativeText = lines.joined(separator: "\n")
+        alert.addButton(withTitle: String(localized: "Quitter"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = String(localized: "Ne plus demander")
+        let answer = { (response: NSApplication.ModalResponse) in
+            let confirmed = response == .alertFirstButtonReturn
+            if confirmed, alert.suppressionButton?.state == .on {
+                UserDefaults.standard.set(true, forKey: Self.quitWithoutAsking)
+            }
+            done(confirmed)
+        }
+        if window.attachedSheet == nil {
+            alert.beginSheetModal(for: window, completionHandler: answer)
+        } else {
+            // A sheet is already up (connection manager, a confirmation): ask in a window of its own.
+            DispatchQueue.main.async { answer(alert.runModal()) }
+        }
+    }
+
+    private static let quitWithoutAsking = "Lucarne.quitWithoutAsking"
+
+    /// Only the sidebar's width outlives the window: tabs last as long as their connection, and a new
+    /// session starts from a blank tab.
+    func persistWorkbenchState() {
         if splitView.subviews.count >= 2 {
             let width = splitView.subviews[0].frame.width
             UserDefaults.standard.set(Double(width), forKey: WorkbenchDefaults.sidebarWidth)
         }
-        let stored = tabs.map { tab in
-            StoredTab(
-                title: tab.title,
-                connectionId: tab.connectionId,
-                database: tab.database,
-                collection: tab.collection,
-                filter: tab.filter,
-                projection: tab.projection,
-                sort: tab.sort,
-                limit: tab.limit,
-                pipeline: tab.pipeline,
-                page: tab.page,
-                tree: tab.tree
-            )
-        }
-        if let data = try? JSONEncoder().encode(stored) {
-            UserDefaults.standard.set(data, forKey: WorkbenchDefaults.tabs)
-        }
-        UserDefaults.standard.set(tabIndex, forKey: WorkbenchDefaults.tabIndex)
-    }
-
-    private func restoreWorkbenchState() {
-        guard let data = UserDefaults.standard.data(forKey: WorkbenchDefaults.tabs),
-              let stored = try? JSONDecoder().decode([StoredTab].self, from: data),
-              !stored.isEmpty else { return }
-        tabs = stored.map { entry in
-            var tab = ResultTab(title: entry.title)
-            tab.connectionId = entry.connectionId
-            tab.database = entry.database
-            tab.collection = entry.collection
-            tab.filter = entry.filter
-            tab.projection = entry.projection
-            tab.sort = entry.sort
-            tab.limit = entry.limit
-            tab.pipeline = entry.pipeline
-            tab.page = entry.page
-            tab.tree = entry.tree ?? false
-            return tab
-        }
-        let savedIndex = UserDefaults.standard.integer(forKey: WorkbenchDefaults.tabIndex)
-        tabIndex = tabs.indices.contains(savedIndex) ? savedIndex : 0
-        showCurrentTab()
+        // Tabs saved by earlier versions.
+        UserDefaults.standard.removeObject(forKey: WorkbenchDefaults.tabs)
+        UserDefaults.standard.removeObject(forKey: WorkbenchDefaults.tabIndex)
     }
 }
 
@@ -2505,33 +3225,28 @@ private enum WorkbenchDefaults {
     static let tabIndex = "Workbench.tabIndex"
 }
 
-private struct StoredTab: Codable {
-    var title: String
-    var connectionId: String?
-    var database: String?
-    var collection: String?
-    var filter: String
-    var projection: String
-    var sort: String
-    var limit: String
-    var pipeline: String
-    var page: Int
-    var tree: Bool?
-}
-
 extension MainWindowController: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        // Duplicate and the JSON editor work on one document.
+        if item.action == #selector(editDocument(_:)) || item.action == #selector(duplicateDocument(_:)) {
+            return results.selectedDocumentCount <= 1
+        }
         if item.action == #selector(insertDocument(_:)) || item.action == #selector(bulkUpdate(_:))
             || item.action == #selector(bulkDelete(_:)) || item.action == #selector(pasteDocuments(_:))
         {
             return selection != nil && sessions.first(where: { $0.id == activeId })?.readOnly == false
         }
+        if item.action == #selector(toggleQueryBuilder(_:)) {
+            item.state = queryBuilder.isCollapsed ? .off : .on
+        }
         if item.action == #selector(showWriteHistory(_:)) {
             return activeId != nil
         }
-        if item.action == #selector(showTableView(_:)) || item.action == #selector(showTreeView(_:)) {
-            let tree = tabs.indices.contains(tabIndex) && tabs[tabIndex].tree
-            item.state = (item.action == #selector(showTreeView(_:))) == tree ? .on : .off
+        if item.action == #selector(showTableView(_:)) { item.state = viewMode == 0 ? .on : .off }
+        if item.action == #selector(showTreeView(_:)) { item.state = viewMode == 1 ? .on : .off }
+        if item.action == #selector(showMapView(_:)) {
+            item.state = viewMode == 2 ? .on : .off
+            return mapAvailable
         }
         return true
     }
@@ -2568,6 +3283,13 @@ extension MainWindowController: NSToolbarDelegate {
 }
 
 extension MainWindowController: NSWindowDelegate {
+    /// Closing the only window quits the app: the quit asks for confirmation, with the window still there to
+    /// carry it, and Cancel keeps both.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        NSApp.terminate(sender)
+        return false
+    }
+
     func windowWillClose(_ notification: Notification) {
         persistWorkbenchState()
     }
@@ -2588,13 +3310,23 @@ func intValue(_ value: Any?) -> Int? {
     return Int(number.int64Value)
 }
 
+/// The documents' top-level field order, sent by the engine beside the documents.
+func fieldList(_ value: Any) -> [String] {
+    ((value as? [String: Any])?["fields"] as? [Any])?.compactMap { $0 as? String } ?? []
+}
+
 func documentList(_ value: Any) -> [[String: Any]] {
     let object = value as? [String: Any]
     return (object?["documents"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
 }
 
 func countText(_ count: Int, one: String, many: String) -> String {
-    "\(count) \(count > 1 ? many : one)"
+    "\(grouped(count)) \(count > 1 ? many : one)"
+}
+
+/// A whole number with its thousands set apart by a (non-breaking) space, as written in French: 62 419.
+func grouped(_ value: Int) -> String {
+    value.formatted(IntegerFormatStyle<Int>(locale: Locale(identifier: "fr_FR")))
 }
 
 final class BulkProductionGate: NSObject, NSTextFieldDelegate {

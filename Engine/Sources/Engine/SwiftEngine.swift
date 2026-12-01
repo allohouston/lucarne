@@ -46,8 +46,8 @@ public final class SwiftEngine {
             "databases.list",
             "collections.list", "collections.stats", "collections.create", "collections.rename", "collections.drop",
             "databases.drop", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
-            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.create", "indexes.drop", "indexes.hide", "explain.find",
-            "documents.canonical", "documents.paste", "journal.operations",
+            "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.stats", "export.metadata", "schema.analyze", "schema.sample", "indexes.create", "indexes.modify", "indexes.drop", "indexes.hide", "explain.find",
+            "documents.canonical", "documents.paste", "documents.import", "database.command", "journal.operations",
             "journal.documents", "journal.restore", "queries.cancel":
             return true
         default:
@@ -174,7 +174,7 @@ public final class SwiftEngine {
                         .limit(Self.clampLimit(Self.number(params["limit"]) ?? Double(Self.pageLimit)))
                         .drain()
                 }
-                return ["documents": documents.map(EJSON.object(from:))]
+                return ["documents": documents.map(EJSON.object(from:)), "fields": Self.fieldOrder(documents)]
             }
         case "documents.count":
             run(completion) {
@@ -182,6 +182,15 @@ public final class SwiftEngine {
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
                 let filter = try Self.optionalDocument(params, "filter")
+                // The builder's live count: given up by the server past `maxTimeMS`.
+                if let maxTime = Self.number(params["maxTimeMS"]) {
+                    return try await self.reconnecting(id) { session in
+                        let reply = try await Self.command(
+                            session, database, ["count": collection, "query": filter, "maxTimeMS": max(1, Int(maxTime))], writable: false
+                        )
+                        return ["count": Int(Self.number(reply["n"]) ?? 0)]
+                    }
+                }
                 return ["count": try await self.reconnecting(id) { try await $0.cluster[database][collection].count(filter) }]
             }
         case "documents.insert":
@@ -303,7 +312,9 @@ public final class SwiftEngine {
                 let collection = try Self.required(params, "collection")
                 var stages = try Self.pipelineParam(params, "pipeline")
                 let writes = stages.contains { $0.keys.contains("$out") || $0.keys.contains("$merge") }
-                stages.append(["$limit": Self.maxLimit])
+                // $out and $merge must stay the last stage.
+                // The limit asked for, if any: no hidden cap. $out and $merge stay the last stage.
+                if !writes, let limit = Self.number(params["limit"]), limit >= 1 { stages.append(["$limit": Int(limit.rounded(.down))]) }
                 func drain(_ session: Session) async throws -> [Document] {
                     try self.attach(running, to: session)
                     return try await AggregateBuilderPipeline(
@@ -321,7 +332,7 @@ public final class SwiftEngine {
                 } else {
                     documents = try await self.reconnecting(id, drain)
                 }
-                return ["documents": documents.map(EJSON.object(from:))]
+                return ["documents": documents.map(EJSON.object(from:)), "fields": Self.fieldOrder(documents)]
             }
         case "indexes.list":
             run(completion) {
@@ -336,6 +347,98 @@ public final class SwiftEngine {
                 let batch = (indexes["cursor"] as? Document)?["firstBatch"] as? Document
                 return ["indexes": (batch?.values ?? []).compactMap { ($0 as? Document).map(Self.indexObject(from:)) }]
             }
+        case "schema.analyze":
+            // A random sample ($sample) of `size` documents, or all of them in a smaller collection.
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let size = max(1, min(Int(Self.number(params["size"]) ?? 1000), 10_000))
+                return try await self.reconnecting(id) { session in
+                    let target = session.cluster[database][collection]
+                    // A count without a filter reads the collection's metadata: instant, even on millions.
+                    let counted = try await Self.command(session, database, ["count": collection], writable: false)
+                    let total = Int(Self.number(counted["n"]) ?? 0)
+                    let documents: [Document]
+                    if total <= size {
+                        documents = try await target.find().limit(size).drain()
+                    } else {
+                        documents = try await AggregateBuilderPipeline(
+                            stages: [DocumentAggregateStage(stage: ["$sample": ["size": size] as Document])], collection: target
+                        ).drain()
+                    }
+                    let fields = SchemaAnalysis.analyze(documents).map { field -> [String: Any] in
+                        ["path": field.path, "count": field.count, "types": field.types, "examples": field.examples]
+                    }
+                    return ["sampled": documents.count, "total": total, "fields": fields]
+                }
+            }
+        case "schema.sample":
+            // The query builder's fields: the types of each path in a random sample, quick and bounded by `maxTimeMS`.
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let size = max(1, min(Int(Self.number(params["size"]) ?? 200), 1000))
+                let maxTime = max(1, Int(Self.number(params["maxTimeMS"]) ?? 2000))
+                return try await self.reconnecting(id) { session in
+                    let reply = try await Self.command(
+                        session, database,
+                        [
+                            "aggregate": collection,
+                            "pipeline": [["$sample": ["size": size] as Document] as Document] as Document,
+                            "cursor": ["batchSize": size] as Document,
+                            "maxTimeMS": maxTime,
+                        ],
+                        writable: false
+                    )
+                    let batch = (reply["cursor"] as? Document)?["firstBatch"] as? Document
+                    let fields = SchemaAnalysis.analyze((batch?.values ?? []).compactMap { $0 as? Document })
+                    var types: [String: [String: Int]] = [:]
+                    for field in fields { types[field.path] = field.types }
+                    return ["fields": types, "order": fields.map(\.path)]
+                }
+            }
+        case "export.metadata":
+            // The `.metadata.json` of a mongodump folder: the collection's options and indexes, for mongorestore.
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                return try await self.reconnecting(id) { session in
+                    let listed = try await Self.command(
+                        session, database, ["listCollections": 1, "filter": ["name": collection] as Document], writable: false
+                    )
+                    let info = (((listed["cursor"] as? Document)?["firstBatch"] as? Document)?.values.first) as? Document
+                    let indexes = try await Self.command(
+                        session, database, ["listIndexes": collection, "cursor": ["batchSize": 10_000] as Document], writable: false
+                    )
+                    var specs = Document(isArray: true)
+                    for case var index as Document in ((indexes["cursor"] as? Document)?["firstBatch"] as? Document)?.values ?? [] {
+                        index["ns"] = nil
+                        specs.append(index)
+                    }
+                    var metadata: Document = [
+                        "indexes": specs,
+                        "collectionName": collection,
+                        "type": info?["type"] as? String ?? "collection",
+                    ]
+                    metadata["options"] = (info?["options"] as? Document) ?? Document()
+                    if let uuid = (info?["info"] as? Document)?["uuid"] as? Binary, uuid.data.count == 16 {
+                        metadata["uuid"] = uuid.data.map { String(format: "%02x", $0) }.joined()
+                    }
+                    return ["text": EJSON.text(from: metadata, canonical: true)]
+                }
+            }
+        case "indexes.stats":
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                return try await self.reconnecting(id) { session in
+                    try await Self.indexStats(session, database, collection)
+                }
+            }
         case "indexes.create":
             run(completion) {
                 let id = try Self.required(params, "connection")
@@ -347,6 +450,50 @@ public final class SwiftEngine {
                     try await Self.command(session, database, ["createIndexes": collection, "indexes": [index] as Document])
                 }
                 return ["name": index["name"] as? String ?? ""]
+            }
+        case "indexes.modify":
+            // Changes the index `name` into the definition given as for `indexes.create`. With collMod when only
+            // the TTL or hidden change; else the new index is built before the old one is dropped, so the
+            // collection is never without it. Same keys with other options cannot coexist: then drop, create.
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let name = try Self.required(params, "name")
+                guard name != "_id_" else { throw SwiftEngineError.failure(String(localized: "l’index _id ne peut pas être modifié", bundle: .module)) }
+                var index = try Self.indexSpecification(params)
+                if let newName = params["newName"] as? String, !newName.isEmpty { index["name"] = newName }
+                let (session, old) = try await self.beforeWrite(id) { session -> Document in
+                    let listed = try await Self.command(
+                        session, database, ["listIndexes": collection, "cursor": ["batchSize": 10_000] as Document], writable: false
+                    )
+                    let all = ((listed["cursor"] as? Document)?["firstBatch"] as? Document)?.values.compactMap { $0 as? Document } ?? []
+                    guard let old = all.first(where: { $0["name"] as? String == name }) else {
+                        throw SwiftEngineError.failure(String(localized: "index introuvable : \(name)", bundle: .module))
+                    }
+                    return old
+                }
+                if Self.onlyCollModChanges(old, index) {
+                    var change: Document = ["name": name]
+                    change["expireAfterSeconds"] = index["expireAfterSeconds"]
+                    change["hidden"] = index["hidden"] as? Bool ?? false
+                    _ = try await Self.once { try await Self.command(session, database, ["collMod": collection, "index": change]) }
+                    return ["mode": "collMod"]
+                }
+                func text(_ value: Primitive?) -> String { value.map { EJSON.text(fromValue: $0, canonical: true) } ?? "" }
+                if text(old["key"]) == text(index["key"]) {
+                    _ = try await Self.once { try await Self.command(session, database, ["dropIndexes": collection, "index": name]) }
+                    _ = try await Self.once {
+                        try await Self.command(session, database, ["createIndexes": collection, "indexes": [index] as Document])
+                    }
+                    return ["mode": "recreated"]
+                }
+                if index["name"] as? String == name { index["name"] = name + "_new" }
+                _ = try await Self.once {
+                    try await Self.command(session, database, ["createIndexes": collection, "indexes": [index] as Document])
+                }
+                _ = try await Self.once { try await Self.command(session, database, ["dropIndexes": collection, "index": name]) }
+                return ["mode": "replaced", "name": index["name"] as? String ?? ""]
             }
         case "indexes.drop":
             run(completion) {
@@ -420,54 +567,55 @@ public final class SwiftEngine {
                 }
                 return ["text": text + exporter.footer, "count": count]
             }
+        case "database.command":
+            // db.runCommand() from the console: commands that only read. A write (or a drop) goes through the
+            // app's own writes, journaled and confirmed.
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let command = try Self.requiredDocument(params, "command")
+                guard let name = command.keys.first, Self.readCommands.contains(name.lowercased()) else {
+                    let name = command.keys.first ?? ""
+                    throw SwiftEngineError.failure(String(localized: "commande non autorisée dans la console : \(name) (lecture seule)", bundle: .module))
+                }
+                let reply = try await self.reconnecting(id) { session in
+                    try await Self.command(session, database, command, writable: false)
+                }
+                return ["result": EJSON.object(from: reply)]
+            }
         case "documents.paste":
             run(completion) {
                 let id = try Self.required(params, "connection")
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
                 let documents = try Self.pastedDocuments(try Self.required(params, "text"))
-                let filter: Document = ["_id": ["$in": Self.idArray(documents)] as Document]
-                func existing(_ session: Session) async throws -> [Primitive] {
-                    try await session.cluster[database][collection].find(filter).project(["_id": 1]).drain().compactMap { $0["_id"] }
-                }
-                switch params["mode"] as? String {
-                case "check":
-                    let found = try await self.reconnecting(id) { try await existing($0) }
-                    return ["count": documents.count, "existing": found.count]
-                case "skip":
-                    let (session, taken) = try await self.beforeWrite(id) { try await existing($0) }
-                    let takenKeys = Set(taken.map { EJSON.text(fromValue: $0, canonical: true) })
-                    let fresh = documents.filter { !takenKeys.contains(EJSON.text(fromValue: $0["_id"] ?? Null(), canonical: true)) }
-                    var inserted = 0
-                    for start in stride(from: 0, to: fresh.count, by: 500) {
-                        let batch = Array(fresh[start ..< min(start + 500, fresh.count)])
-                        let reply = try await Self.once { try await session.cluster[database][collection].insertMany(batch) }
-                        inserted += reply.insertCount
-                        if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
-                            let writeError = Self.writeError(reply.writeErrors)
-                            throw SwiftEngineError.failure(
-                                String(localized: "collage interrompu après \(inserted) documents insérés : \(writeError)", bundle: .module)
-                            )
+                return try await self.writeDocuments(documents, id: id, database: database, collection: collection, params: params)
+            }
+        case "documents.import":
+            // One batch of an import: EJSON text (an array) or raw BSON documents (`bson`, base64), written as a paste.
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.collectionName(params, "collection")
+                let documents: [Document]
+                if let encoded = params["bson"] as? [Any] {
+                    documents = try encoded.map { value in
+                        guard let text = value as? String, let data = Data(base64Encoded: text) else {
+                            throw SwiftEngineError.failure(String(localized: "BSON illisible", bundle: .module))
                         }
+                        var document = Document(data: data)
+                        guard document.validate().isValid else { throw SwiftEngineError.failure(String(localized: "BSON illisible", bundle: .module)) }
+                        if document["_id"] == nil {
+                            var withId: Document = ["_id": ObjectId()]
+                            for pair in document.pairs { withId[pair.key] = pair.value }
+                            document = withId
+                        }
+                        return document
                     }
-                    return ["inserted": inserted, "skipped": documents.count - fresh.count]
-                case "replace":
-                    // The documents about to be replaced go to the journal first, as for any other write.
-                    let (session, (entry, _)) = try await self.beforeWrite(id) { session in
-                        try await self.journalMany("paste", session, id, database, collection, filter, params)
-                    }
-                    let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
-                        try await Self.upsertImages(documents, session, database, collection)
-                    }
-                    if let failure = reply.failure {
-                        throw SwiftEngineError.failure(
-                            String(localized: "collage interrompu : certains des \(documents.count) documents ont peut-être été écrits : \(failure)", bundle: .module)
-                        )
-                    }
-                    return ["inserted": reply.upserted, "replaced": reply.restored - reply.upserted]
-                default:
-                    throw SwiftEngineError.failure(String(localized: "mode manquant : check, skip ou replace", bundle: .module))
+                } else {
+                    documents = try Self.pastedDocuments(try Self.required(params, "text"))
                 }
+                return try await self.writeDocuments(documents, id: id, database: database, collection: collection, params: params)
             }
         case "journal.operations":
             run(completion) {
@@ -611,7 +759,7 @@ public final class SwiftEngine {
             let id = try Self.required(params, "connection")
             let database = try Self.required(params, "database")
             let collection = try Self.required(params, "collection")
-            var exporter = try DocumentExporter(params: params)
+            var params = params
             var filter = try Self.optionalDocument(params, "filter")
             if let tag = running.tag { filter["$comment"] = tag }
             let projection = params["projection"] != nil ? try Self.optionalDocument(params, "projection") : nil
@@ -619,14 +767,30 @@ public final class SwiftEngine {
             // Not `reconnecting`: running it again after part of the file was written would write those documents twice.
             let session = try await self.ready(id)
             try self.attach(running, to: session)
-            var query = session.cluster[database][collection].find(filter).batchSize(1000)
-            if let projection { query = query.project(projection) }
-            if let sort { query = query.sort(sort) }
+            func find() -> FindQueryBuilder {
+                var query = session.cluster[database][collection].find(filter).batchSize(1000)
+                if let projection { query = query.project(projection) }
+                if let sort { query = query.sort(sort) }
+                return query
+            }
+            // CSV and Excel without chosen columns: the fields of the first thousand documents.
+            var fields = (params["fields"] as? [Any])?.compactMap { $0 as? String } ?? []
+            if DocumentExporter.needsFields(params), fields.isEmpty {
+                fields = DocumentExporter.fieldPaths(try await find().limit(1000).drain())
+                if fields.isEmpty { fields = ["_id"] }
+                params["fields"] = fields
+            }
+            var exporter = try DocumentExporter(params: params)
             var buffer = Data(exporter.header.utf8)
             var count = 0
-            for try await document in query {
+            var truncated = false
+            for try await document in find() {
                 try Task.checkCancellation()
-                buffer.append(contentsOf: exporter.row(document).utf8)
+                if exporter.isFull {
+                    truncated = true
+                    break
+                }
+                buffer.append(exporter.rowData(document))
                 count += 1
                 if buffer.count >= 1 << 20 {
                     try write(buffer)
@@ -637,7 +801,151 @@ public final class SwiftEngine {
             buffer.append(contentsOf: exporter.footer.utf8)
             try write(buffer)
             onProgress(count)
-            return ["exported": count]
+            return ["exported": count, "fields": fields, "truncated": truncated]
+        }
+    }
+
+    /// Copies the documents a filter matches (the whole collection with `{}`) into another collection, maybe on another
+    /// connection, in batches of 500, never holding them all. `params`: the source as for `documents.find`
+    /// (`connection`, `database`, `collection`, `filter`), the target (`targetConnection`, `targetDatabase`,
+    /// `targetCollection`), `mode` for the `_id` already in the target (`skip` keeps them, `replace` overwrites them,
+    /// journaled first as a paste), and `indexes` to create the source's indexes on the target. `onProgress` gets the
+    /// count read so far. Cancelled with `queries.cancel` and the `requestId`.
+    /// The answer is `["copied": n, "inserted": n, "replaced": n, "skipped": n, "indexes": n]`.
+    public func copyCollection(
+        params: [String: Any],
+        onProgress: @escaping (Int) -> Void,
+        completion: @escaping (Result<Any, Error>) -> Void
+    ) {
+        runQuery(params, completion) { running in
+            let id = try Self.required(params, "connection")
+            let database = try Self.required(params, "database")
+            let collection = try Self.required(params, "collection")
+            let targetId = try Self.required(params, "targetConnection")
+            let targetDatabase = try Self.required(params, "targetDatabase")
+            let targetName = try Self.required(params, "targetCollection")
+            let replace = params["mode"] as? String == "replace"
+            guard id != targetId || database != targetDatabase || collection != targetName else {
+                throw SwiftEngineError.failure(String(localized: "la cible est la collection source", bundle: .module))
+            }
+            var filter = try Self.optionalDocument(params, "filter")
+            if let tag = running.tag { filter["$comment"] = tag }
+            // Not `reconnecting` around the loop: running it again would copy the first batches twice.
+            let source = try await self.ready(id)
+            try self.attach(running, to: source)
+            let (target, _) = try await self.beforeWrite(targetId) { _ in }
+            var read = 0, inserted = 0, replaced = 0, skipped = 0
+            var batch: [Document] = []
+            func flush() async throws {
+                guard !batch.isEmpty else { return }
+                defer { batch.removeAll(keepingCapacity: true) }
+                let byId: Document = ["_id": ["$in": Self.idArray(batch)] as Document]
+                if replace {
+                    let (entry, _) = try await self.journalMany("paste", target, targetId, targetDatabase, targetName, byId, ["overrideJournalLimit": true])
+                    let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
+                        try await Self.upsertImages(batch, target, targetDatabase, targetName)
+                    }
+                    inserted += reply.upserted
+                    replaced += reply.restored - reply.upserted
+                    if let failure = reply.failure {
+                        throw SwiftEngineError.failure(
+                            String(localized: "copie interrompue après \(inserted + replaced) documents écrits : \(failure)", bundle: .module)
+                        )
+                    }
+                } else {
+                    let taken = try await target.cluster[targetDatabase][targetName].find(byId).project(["_id": 1]).drain().compactMap { $0["_id"] }
+                    let takenKeys = Set(taken.map { EJSON.text(fromValue: $0, canonical: true) })
+                    let fresh = batch.filter { !takenKeys.contains(EJSON.text(fromValue: $0["_id"] ?? Null(), canonical: true)) }
+                    skipped += batch.count - fresh.count
+                    guard !fresh.isEmpty else { return }
+                    let reply = try await Self.once { try await target.cluster[targetDatabase][targetName].insertMany(fresh) }
+                    inserted += reply.insertCount
+                    if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
+                        throw SwiftEngineError.failure(
+                            String(localized: "copie interrompue après \(inserted) documents insérés : \(Self.writeError(reply.writeErrors))", bundle: .module)
+                        )
+                    }
+                }
+                onProgress(read)
+            }
+            for try await document in source.cluster[database][collection].find(filter).batchSize(1000) {
+                try Task.checkCancellation()
+                batch.append(document)
+                read += 1
+                if batch.count == 500 { try await flush() }
+            }
+            try await flush()
+            onProgress(read)
+            var created = 0
+            if params["indexes"] as? Bool == true {
+                let listed = try await Self.command(
+                    source, database, ["listIndexes": collection, "cursor": ["batchSize": 10_000] as Document], writable: false
+                )
+                var indexes = Document(isArray: true)
+                for case let index as Document in ((listed["cursor"] as? Document)?["firstBatch"] as? Document)?.values ?? [] {
+                    guard index["name"] as? String != "_id_" else { continue }
+                    var copy = index
+                    copy["v"] = nil
+                    copy["ns"] = nil
+                    indexes.append(copy)
+                    created += 1
+                }
+                if created > 0 {
+                    _ = try await Self.once {
+                        try await Self.command(target, targetDatabase, ["createIndexes": targetName, "indexes": indexes])
+                    }
+                }
+            }
+            return ["copied": read, "inserted": inserted, "replaced": replaced, "skipped": skipped, "indexes": created]
+        }
+    }
+
+    /// Writes pasted or imported documents (each with an `_id`). `mode`: `check` counts the `_id` already there,
+    /// `skip` inserts only the new ones, `replace` overwrites the others, journaled first.
+    private func writeDocuments(
+        _ documents: [Document], id: String, database: String, collection: String, params: [String: Any]
+    ) async throws -> [String: Any] {
+        let filter: Document = ["_id": ["$in": Self.idArray(documents)] as Document]
+        func existing(_ session: Session) async throws -> [Primitive] {
+            try await session.cluster[database][collection].find(filter).project(["_id": 1]).drain().compactMap { $0["_id"] }
+        }
+        switch params["mode"] as? String {
+        case "check":
+            let found = try await self.reconnecting(id) { try await existing($0) }
+            return ["count": documents.count, "existing": found.count]
+        case "skip":
+            let (session, taken) = try await self.beforeWrite(id) { try await existing($0) }
+            let takenKeys = Set(taken.map { EJSON.text(fromValue: $0, canonical: true) })
+            let fresh = documents.filter { !takenKeys.contains(EJSON.text(fromValue: $0["_id"] ?? Null(), canonical: true)) }
+            var inserted = 0
+            for start in stride(from: 0, to: fresh.count, by: 500) {
+                let batch = Array(fresh[start ..< min(start + 500, fresh.count)])
+                let reply = try await Self.once { try await session.cluster[database][collection].insertMany(batch) }
+                inserted += reply.insertCount
+                if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
+                    let writeError = Self.writeError(reply.writeErrors)
+                    throw SwiftEngineError.failure(
+                        String(localized: "collage interrompu après \(inserted) documents insérés : \(writeError)", bundle: .module)
+                    )
+                }
+            }
+            return ["inserted": inserted, "skipped": documents.count - fresh.count]
+        case "replace":
+            // The documents about to be replaced go to the journal first, as for any other write.
+            let (session, (entry, _)) = try await self.beforeWrite(id) { session in
+                try await self.journalMany("paste", session, id, database, collection, filter, params)
+            }
+            let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
+                try await Self.upsertImages(documents, session, database, collection)
+            }
+            if let failure = reply.failure {
+                throw SwiftEngineError.failure(
+                    String(localized: "collage interrompu : certains des \(documents.count) documents ont peut-être été écrits : \(failure)", bundle: .module)
+                )
+            }
+            return ["inserted": reply.upserted, "replaced": reply.restored - reply.upserted]
+        default:
+            throw SwiftEngineError.failure(String(localized: "mode manquant : check, skip ou replace", bundle: .module))
         }
     }
 
@@ -1112,6 +1420,22 @@ public final class SwiftEngine {
         return MongoConnection(channel: channel, context: context)
     }
 
+    /// Closes every open connection, each client then its SSH tunnel, for a clean quit. `completion` runs,
+    /// on any thread, once they are all closed.
+    public func closeAll(completion: @escaping () -> Void) {
+        let open = lock.withLock { () -> [Session] in
+            let all = Array(sessions.values)
+            sessions.removeAll()
+            return all
+        }
+        Task {
+            await withTaskGroup(of: Void.self) { group in
+                for session in open { group.addTask { await session.close() } }
+            }
+            completion()
+        }
+    }
+
     private func disconnect(_ id: String) async {
         let session = lock.withLock { sessions.removeValue(forKey: id) }
         await session?.close()
@@ -1478,8 +1802,14 @@ public final class SwiftEngine {
         )
     }
 
+    /// The commands `db.runCommand` may send from the console: reading only.
+    static let readCommands: Set<String> = [
+        "ping", "buildinfo", "serverstatus", "hostinfo", "dbstats", "collstats", "listcollections", "listindexes",
+        "count", "distinct", "find", "explain", "currentop", "connectionstatus", "getparameter", "ismaster", "hello",
+        "top", "listdatabases", "getlog", "replsetgetstatus", "datasize", "features",
+    ]
+
     private static let pageLimit = 50
-    private static let maxLimit = 200
 
     private static func hasObjectKeys(_ params: [String: Any], _ key: String) -> Bool {
         guard let object = params[key] as? [String: Any] else { return false }
@@ -1556,6 +1886,19 @@ public final class SwiftEngine {
         return seconds
     }
 
+    /// The top-level keys of `documents` in the order they first appear. The relaxed objects sent beside it
+    /// are dictionaries and forget that order; the results table shows its columns in it.
+    static func fieldOrder(_ documents: [Document]) -> [String] {
+        var seen = Set<String>()
+        var order: [String] = []
+        for document in documents {
+            for key in document.keys where seen.insert(key).inserted {
+                order.append(key)
+            }
+        }
+        return order
+    }
+
     private static func clampSkip(_ skip: Double) -> Int {
         guard skip.isFinite, skip >= 1 else { return 0 }
         return Int(min(skip.rounded(.down), 10_000_000))
@@ -1563,7 +1906,8 @@ public final class SwiftEngine {
 
     private static func clampLimit(_ limit: Double) -> Int {
         guard limit.isFinite, limit >= 1 else { return pageLimit }
-        return Int(min(limit.rounded(.down), Double(maxLimit)))
+        // No cap: as many documents as asked for, as Studio 3T does.
+        return Int(min(limit.rounded(.down), Double(Int32.max)))
     }
 
     private static func pipelineParam(_ params: [String: Any], _ key: String) throws -> [Document] {
@@ -1630,7 +1974,25 @@ public final class SwiftEngine {
             guard pairs.count == 1 else { throw SwiftEngineError.failure(String(localized: "un index TTL porte sur un seul champ", bundle: .module)) }
             index["expireAfterSeconds"] = Int32(seconds)
         }
+        if params["partialFilterExpression"] != nil {
+            let partial = try optionalDocument(params, "partialFilterExpression")
+            if !partial.keys.isEmpty { index["partialFilterExpression"] = partial }
+        }
+        if params["collation"] != nil {
+            let collation = try optionalDocument(params, "collation")
+            if !collation.keys.isEmpty { index["collation"] = collation }
+        }
         return index
+    }
+
+    /// Whether two index definitions differ only by what `collMod` changes in place: the TTL and hidden.
+    static func onlyCollModChanges(_ old: Document, _ new: Document) -> Bool {
+        func text(_ value: Primitive?) -> String { value.map { EJSON.text(fromValue: $0, canonical: true) } ?? "" }
+        for key in ["key", "name", "unique", "sparse", "partialFilterExpression", "collation"] where text(old[key]) != text(new[key]) {
+            return false
+        }
+        // collMod changes a TTL, it does not add or remove one.
+        return (old["expireAfterSeconds"] == nil) == (new["expireAfterSeconds"] == nil)
     }
 
     /// Runs a database command and returns its reply, an error when the server refuses it.
@@ -1645,6 +2007,37 @@ public final class SwiftEngine {
 
     /// Size figures of each collection, from `$collStats` (summed over the shards). A view, or a collection
     /// the user may not read the stats of, is left out rather than failing the others.
+    /// The size of each index (`sizes`, bytes, summed over shards) and its use since the server started
+    /// (`usage`: `ops` and `since`, summed over shards). Either may be missing: a user without the right to run
+    /// `$collStats` or `$indexStats` still sees the indexes.
+    private static func indexStats(_ session: Session, _ database: String, _ collection: String) async throws -> [String: Any] {
+        func batch(_ stage: Document) async -> [Document] {
+            let reply = try? await command(
+                session, database, ["aggregate": collection, "pipeline": [stage] as Document, "cursor": [:] as Document], writable: false
+            )
+            return (((reply?["cursor"] as? Document)?["firstBatch"] as? Document)?.values ?? []).compactMap { $0 as? Document }
+        }
+        var sizes: [String: Double] = [:]
+        for shard in await batch(["$collStats": ["storageStats": [:] as Document] as Document]) {
+            guard let indexSizes = (shard["storageStats"] as? Document)?["indexSizes"] as? Document else { continue }
+            for pair in indexSizes.pairs {
+                if let bytes = number(pair.value) { sizes[pair.key, default: 0] += bytes }
+            }
+        }
+        var usage: [String: [String: Any]] = [:]
+        for entry in await batch(["$indexStats": [:] as Document]) {
+            guard let name = entry["name"] as? String, let accesses = entry["accesses"] as? Document else { continue }
+            let ops = (usage[name]?["ops"] as? Double ?? 0) + (number(accesses["ops"]) ?? 0)
+            var item: [String: Any] = ["ops": ops]
+            if let since = accesses["since"] as? Date {
+                let earlier = (usage[name]?["since"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
+                item["since"] = ISO8601DateFormatter().string(from: min(since, earlier ?? since))
+            }
+            usage[name] = item
+        }
+        return ["sizes": sizes, "usage": usage]
+    }
+
     private static func collectionStats(_ session: Session, _ database: String, _ names: [String]) async throws -> [String: Any] {
         var result: [String: Any] = [:]
         // A few at a time: through an SSH tunnel each one is a round trip.

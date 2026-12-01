@@ -6,6 +6,8 @@ struct ResultTab {
     var database: String?
     var collection: String?
     var documents: [[String: Any]] = []
+    /// The documents' field order, for the columns.
+    var fields: [String] = []
     var filter = "{}"
     var projection = ""
     var sort = ""
@@ -13,6 +15,8 @@ struct ResultTab {
     var pipeline = ""
     var page = 1
     var tree = false
+    /// The documents shown on a map instead of the table or the tree.
+    var map = false
     /// Opened by a double-click in the sidebar: a single click on another collection never replaces it.
     var pinned = false
 }
@@ -118,8 +122,21 @@ final class QueryLog {
         }
     }
 
+    /// The queries run on a collection of the same name in another database or connection: one per query text,
+    /// the most recent first. They are offered on this collection too.
+    func sameName(connection: String, database: String, collection: String) -> [SavedQuery] {
+        var seen = Set<String>()
+        return items.filter { query in
+            guard query.collection == collection,
+                  !((query.connection.isEmpty || query.connection == connection) && query.database == database) else { return false }
+            let key = [query.kind, query.filter, query.projection, query.sort, query.pipeline, query.name ?? ""].joined(separator: "\u{1f}")
+            return seen.insert(key).inserted
+        }
+    }
+
     private func persist() {
-        if items.count > 100 { items = Array(items.prefix(100)) }
+        // Kept on this Mac, across sessions: enough for every collection one works on.
+        if items.count > 500 { items = Array(items.prefix(500)) }
         guard let data = try? JSONEncoder().encode(items) else { return }
         try? data.write(to: url, options: .atomic)
     }
@@ -180,7 +197,9 @@ final class JsonSheetController: NSObject, NSTextViewDelegate {
         panel.contentView?.addSubview(scroll)
 
         let cancel = NSButton(title: String(localized: "Annuler"), target: self, action: #selector(cancel(_:)))
-        cancel.keyEquivalent = "\u{1b}"
+        // Read only: Return closes. Editable: Return writes a new line, ⌘↩ commits.
+        cancel.keyEquivalent = commitTitle == nil ? "\r" : "\u{1b}"
+        if commitTitle == nil { cancel.title = String(localized: "Fermer") }
         cancel.frame = NSRect(x: size.width - 100, y: 12, width: 88, height: 28)
         cancel.autoresizingMask = [.minXMargin]
         panel.contentView?.addSubview(cancel)
@@ -255,14 +274,14 @@ final class JsonSheetController: NSObject, NSTextViewDelegate {
 
 private let jsonFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
 
-private let jsonStringColor = NSColor(name: nil, dynamicProvider: { appearance in
+let jsonStringColor = NSColor(name: nil, dynamicProvider: { appearance in
     if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
         return NSColor(srgbRed: 0.62, green: 0.72, blue: 0.60, alpha: 1)
     }
     return NSColor(srgbRed: 0.09, green: 0.34, blue: 0.20, alpha: 1)
 })
 
-private func highlightJSON(_ view: NSTextView) {
+func highlightJSON(_ view: NSTextView) {
     guard let storage = view.textStorage else { return }
     let text = storage.string as NSString
     let full = NSRange(location: 0, length: text.length)
@@ -386,129 +405,6 @@ func compactJSON(_ value: Any) -> String {
     return text
 }
 
-final class QueryBuilderView: NSView {
-    var onChange: ((String) -> Void)?
-    private let placeholder = NSTextField(labelWithString: String(localized: "Déposer un champ"))
-    private let chips = NSStackView()
-    private var matches: [(key: String, value: Any)] = []
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.borderWidth = 1
-        layer?.borderColor = NSColor.separatorColor.cgColor
-        layer?.cornerRadius = 6
-        clipsToBounds = true
-        registerForDraggedTypes([fieldDragType])
-        translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: 34).isActive = true
-
-        placeholder.font = .systemFont(ofSize: 12, weight: .regular)
-        placeholder.textColor = .secondaryLabelColor
-        placeholder.translatesAutoresizingMaskIntoConstraints = false
-
-        chips.orientation = .horizontal
-        chips.spacing = 6
-        chips.alignment = .centerY
-        chips.translatesAutoresizingMaskIntoConstraints = false
-
-        addSubview(placeholder)
-        addSubview(chips)
-        NSLayoutConstraint.activate([
-            placeholder.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            placeholder.centerYAnchor.constraint(equalTo: centerYAnchor),
-            chips.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            chips.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
-            chips.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
-        reload()
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func load(text: String) {
-        guard let object = parseJSONObject(text), !object.isEmpty else {
-            matches = []
-            reload()
-            return
-        }
-        matches = object.keys.sorted().map { ($0, object[$0] ?? NSNull()) }
-        reload()
-    }
-
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard sender.draggingPasteboard.types?.contains(fieldDragType) == true else { return [] }
-        layer?.borderColor = NSColor.controlAccentColor.cgColor
-        return .copy
-    }
-
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        sender.draggingPasteboard.types?.contains(fieldDragType) == true ? .copy : []
-    }
-
-    override func draggingExited(_ sender: NSDraggingInfo?) {
-        layer?.borderColor = NSColor.separatorColor.cgColor
-    }
-
-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        layer?.borderColor = NSColor.separatorColor.cgColor
-        guard let drag = fieldDrag(from: sender.draggingPasteboard) else { return false }
-        if let index = matches.firstIndex(where: { $0.key == drag.key }) {
-            matches[index].value = drag.value
-        } else {
-            matches.append(drag)
-        }
-        emit()
-        return true
-    }
-
-    private func emit() {
-        var object: [String: Any] = [:]
-        for match in matches {
-            object[match.key] = match.value
-        }
-        reload()
-        onChange?(matches.isEmpty ? "{}" : compactJSON(object))
-    }
-
-    @objc private func removeChip(_ sender: NSButton) {
-        let key = sender.identifier?.rawValue ?? ""
-        matches.removeAll { $0.key == key }
-        emit()
-    }
-
-    private func reload() {
-        chips.arrangedSubviews.forEach {
-            chips.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
-        placeholder.isHidden = !matches.isEmpty
-        for match in matches {
-            let label = NSTextField(labelWithString: "\(match.key) = \(cellText(match.value, truncate: true))")
-            label.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-            label.lineBreakMode = .byTruncatingTail
-            label.preferredMaxLayoutWidth = 220
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            let remove = NSButton(title: "×", target: self, action: #selector(removeChip(_:)))
-            remove.identifier = NSUserInterfaceItemIdentifier(match.key)
-            remove.isBordered = false
-            remove.font = .systemFont(ofSize: 12, weight: .medium)
-            remove.setAccessibilityLabel(String(localized: "Retirer le filtre \(match.key)"))
-            let chip = NSStackView(views: [label, remove])
-            chip.orientation = .horizontal
-            chip.spacing = 2
-            chip.edgeInsets = NSEdgeInsets(top: 1, left: 8, bottom: 1, right: 2)
-            chip.wantsLayer = true
-            chip.layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.35).cgColor
-            chip.layer?.cornerRadius = 8
-            chips.addArrangedSubview(chip)
-        }
-    }
-}
-
 func pagerButton(_ title: String) -> NSButton {
     let button = NSButton(title: title, target: nil, action: nil)
     button.bezelStyle = .rounded
@@ -537,10 +433,10 @@ func symbolButton(_ symbol: String, title: String? = nil, tip: String, target: A
     return button
 }
 
-/// The label in front of a query field: small, quiet, right-aligned in a fixed column.
-func formLabel(_ text: String, width: CGFloat = 72) -> NSTextField {
+/// The label in front of a query field: right-aligned in a fixed column, readable at a glance.
+func formLabel(_ text: String, width: CGFloat = 78) -> NSTextField {
     let label = NSTextField(labelWithString: text)
-    label.font = .systemFont(ofSize: 11, weight: .medium)
+    label.font = .systemFont(ofSize: 12.5, weight: .semibold)
     label.textColor = .secondaryLabelColor
     label.alignment = .right
     label.translatesAutoresizingMaskIntoConstraints = false
@@ -556,6 +452,20 @@ func toolbarDivider() -> NSView {
     box.translatesAutoresizingMaskIntoConstraints = false
     box.heightAnchor.constraint(equalToConstant: 16).isActive = true
     return box
+}
+
+/// The panel behind the query form: a soft tint that sets the question apart from its results.
+final class QueryPanel: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        (dark ? NSColor(white: 1, alpha: 0.03) : NSColor(srgbRed: 0.96, green: 0.97, blue: 0.985, alpha: 1)).setFill()
+        bounds.fill()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
 }
 
 /// The band behind the results toolbar: a shade off the window, with hairlines above and below.
@@ -575,7 +485,13 @@ final class ToolbarBand: NSView {
 func queryField(_ placeholder: String) -> NSTextField {
     let field = NSTextField()
     field.placeholderString = placeholder
-    field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+    field.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+    field.controlSize = .large
+    // One line that scrolls sideways: a long query must not wrap inside the field.
+    field.cell?.usesSingleLineMode = true
+    field.cell?.isScrollable = true
+    field.cell?.wraps = false
+    field.lineBreakMode = .byClipping
     field.translatesAutoresizingMaskIntoConstraints = false
     return field
 }

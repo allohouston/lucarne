@@ -286,7 +286,7 @@ final class ConnectionTests: XCTestCase {
         do {
             for index in 0 ..< 60 { try await cluster[name]["c"].insert(["n": index, "even": index % 2 == 0]) }
 
-            // Default limit is 50, a limit above 200 is capped, a limit below 1 falls back to 50.
+            // Default limit is 50, a limit above the cap is capped, a limit below 1 falls back to 50.
             let page = try await find([:])
             XCTAssertEqual(page.count, 50)
             let capped = try await find(["limit": 500])

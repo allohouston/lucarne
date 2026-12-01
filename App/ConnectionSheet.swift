@@ -181,6 +181,10 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private let caLabel = NSTextField(labelWithString: "")
     private let caChooseButton = NSButton(title: String(localized: "Choisir…"), target: nil, action: nil)
     private let caClearButton = NSButton(title: String(localized: "Retirer"), target: nil, action: nil)
+    private let headerTitle = NSTextField(labelWithString: "")
+    private let headerDetail = NSTextField(labelWithString: "")
+    private let headerIcon = NSImageView()
+    private let headerBadge = NSTextField(labelWithString: String(localized: "PROD"))
     private var sshFolderRow: NSGridRow?
     private var sshRows: [NSGridRow] = []
     private var connectButton: NSButton?
@@ -198,7 +202,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     init(store: ConnectionStore) {
         self.store = store
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 920, height: 640),
+            contentRect: NSRect(x: 0, y: 0, width: 980, height: 680),
             styleMask: [.titled],
             backing: .buffered,
             defer: false
@@ -250,13 +254,13 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let node = item as? FavoriteNode else { return nil }
-        let cell = reusedCell(in: outlineView, identifier: "tree")
+        let id = NSUserInterfaceItemIdentifier("favoriteRow")
+        let cell = outlineView.makeView(withIdentifier: id, owner: nil) as? FavoriteRowView ?? FavoriteRowView()
+        cell.identifier = id
         if node.isFolder {
-            cell.textField?.stringValue = store.folders.first { $0.id == node.id }?.name ?? ""
-            cell.textField?.textColor = .labelColor
+            cell.show(folder: store.folders.first { $0.id == node.id }?.name ?? "")
         } else if let favorite = store.favorites.first(where: { $0.id == node.id }) {
-            cell.textField?.stringValue = favorite.name
-            cell.textField?.textColor = favoriteColor(favorite.color) ?? .labelColor
+            cell.show(favorite: favorite)
         }
         return cell
     }
@@ -271,7 +275,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     }
 
     func controlTextDidChange(_ obj: Notification) {
+        if (obj.object as? NSTextField) === nameField || (obj.object as? NSTextField) === sshHostField { updateHeader() }
         guard (obj.object as? NSTextField) === uriField, !folderMode else { return }
+        updateHeader()
         // More than one character at once is a paste: a pasted URI fills the user and password fields.
         if uriField.stringValue.count - uriLength > 1 { try? moveCredentialsOutOfURI() }
         uriLength = uriField.stringValue.count
@@ -299,6 +305,10 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         uriField.delegate = self
         readOnlyBox.target = self
         readOnlyBox.action = #selector(readOnlyChanged(_:))
+        productionBox.target = self
+        productionBox.action = #selector(headerFieldChanged(_:))
+        colorPopup.target = self
+        colorPopup.action = #selector(headerFieldChanged(_:))
         sshBox.target = self
         sshBox.action = #selector(sshChanged(_:))
         nameField.font = .systemFont(ofSize: 13, weight: .regular)
@@ -349,13 +359,10 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         caRow.spacing = 8
         showCA(file: nil, bookmark: nil)
 
-        let separator = NSBox()
-        separator.boxType = .separator
-        let advancedSeparator = NSBox()
-        advancedSeparator.boxType = .separator
-        let advancedTitle = NSTextField(labelWithString: String(localized: "Avancé"))
-        advancedTitle.font = .systemFont(ofSize: 11, weight: .semibold)
-        advancedTitle.textColor = .secondaryLabelColor
+        nameField.delegate = self
+        sshHostField.delegate = self
+        nameField.font = .systemFont(ofSize: 14, weight: .medium)
+        sshBox.title = String(localized: "Passer par un tunnel SSH")
         let grid = NSGridView(views: [
             [label(String(localized: "Nom")), nameField],
             [label(String(localized: "Dossier")), folderPopup],
@@ -364,7 +371,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             [label(String(localized: "Utilisateur")), userField],
             [label(String(localized: "Mot de passe")), passwordField],
             [NSGridCell.emptyContentView, favoriteFlagsRow()],
-            [separator, NSGridCell.emptyContentView],
+            [sectionTitle(String(localized: "Tunnel SSH"), symbol: "lock.shield"), NSGridCell.emptyContentView],
             [NSGridCell.emptyContentView, sshBox],
             [label(String(localized: "Hôte SSH")), sshHostField],
             [label(String(localized: "Utilisateur SSH")), sshUserField],
@@ -372,8 +379,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             [label(String(localized: "Port Mongo")), sshPortField],
             [label(String(localized: "Clé SSH")), sshKeyRow],
             [NSGridCell.emptyContentView, sshFolderButton],
-            [advancedSeparator, NSGridCell.emptyContentView],
-            [NSGridCell.emptyContentView, advancedTitle],
+            [sectionTitle(String(localized: "Avancé"), symbol: "slider.horizontal.3"), NSGridCell.emptyContentView],
             [label(String(localized: "Connexion (s)")), connectTimeoutField],
             [label(String(localized: "Sélection serveur (s)")), serverSelectionTimeoutField],
             [label(String(localized: "Socket (s)")), socketTimeoutField],
@@ -382,14 +388,18 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         grid.translatesAutoresizingMaskIntoConstraints = false
         grid.rowSpacing = 10
         grid.columnSpacing = 12
+        grid.rowAlignment = .firstBaseline
         // No fixed width: the column fits its longest label (« Sélection serveur (s) »).
         grid.column(at: 0).xPlacement = .trailing
         grid.column(at: 1).xPlacement = .fill
-        grid.row(at: 7).mergeCells(in: NSRange(location: 0, length: 2))
-        grid.row(at: 7).topPadding = 6
-        grid.row(at: 7).bottomPadding = 2
+        for row in [7, 15] {
+            grid.row(at: row).mergeCells(in: NSRange(location: 0, length: 2))
+            grid.row(at: row).topPadding = 14
+            grid.row(at: row).bottomPadding = 2
+            grid.cell(atColumnIndex: 0, rowIndex: row).xPlacement = .fill
+        }
         for control in [folderPopup, colorPopup] {
-            control.widthAnchor.constraint(equalToConstant: 240).isActive = true
+            control.widthAnchor.constraint(equalToConstant: 260).isActive = true
             grid.cell(for: control)?.xPlacement = .leading
         }
         sshPortField.widthAnchor.constraint(equalToConstant: 90).isActive = true
@@ -400,61 +410,128 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         grid.cell(for: sshFolderButton)?.xPlacement = .leading
         sshRows = (9...13).map { grid.row(at: $0) }
         sshFolderRow = grid.row(at: 14)
-        grid.row(at: 15).mergeCells(in: NSRange(location: 0, length: 2))
-        grid.row(at: 15).topPadding = 6
-        grid.row(at: 15).bottomPadding = 2
-        grid.cell(for: advancedTitle)?.xPlacement = .leading
         for field in [connectTimeoutField, serverSelectionTimeoutField, socketTimeoutField] {
             field.placeholderString = String(localized: "défaut")
         }
+        for field in [nameField, uriField, userField, passwordField, sshHostField, sshUserField, sshMongoHostField, sshPortField,
+                      connectTimeoutField, serverSelectionTimeoutField, socketTimeoutField] {
+            field.controlSize = .large
+            field.bezelStyle = .roundedBezel
+        }
 
-        let folderButton = button(String(localized: "Nouveau dossier"), #selector(newFolder(_:)))
-        let newButton = button(String(localized: "Nouveau"), #selector(newFavorite(_:)))
-        let deleteButton = button(String(localized: "Supprimer"), #selector(deleteSelection(_:)))
+        // Header: who this connection is, at a glance.
+        headerIcon.symbolConfiguration = .init(pointSize: 22, weight: .semibold)
+        headerIcon.setContentHuggingPriority(.required, for: .horizontal)
+        headerTitle.font = .systemFont(ofSize: 20, weight: .bold)
+        headerTitle.lineBreakMode = .byTruncatingTail
+        headerTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        headerDetail.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        headerDetail.textColor = .secondaryLabelColor
+        headerDetail.lineBreakMode = .byTruncatingMiddle
+        headerDetail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        headerBadge.font = .systemFont(ofSize: 10, weight: .heavy)
+        headerBadge.textColor = .white
+        headerBadge.drawsBackground = true
+        headerBadge.backgroundColor = .systemRed
+        headerBadge.wantsLayer = true
+        headerBadge.layer?.cornerRadius = 3
+        headerBadge.layer?.masksToBounds = true
+        let titleLine = NSStackView(views: [headerTitle, headerBadge])
+        titleLine.spacing = 8
+        titleLine.alignment = .centerY
+        let titles = NSStackView(views: [titleLine, headerDetail])
+        titles.orientation = .vertical
+        titles.alignment = .leading
+        titles.spacing = 2
+        let header = NSStackView(views: [headerIcon, titles])
+        header.spacing = 12
+        header.alignment = .centerY
+        header.translatesAutoresizingMaskIntoConstraints = false
+        let headerRule = NSBox()
+        headerRule.boxType = .separator
+        headerRule.translatesAutoresizingMaskIntoConstraints = false
+
+        // The list: a sidebar of folders and connections, with its own small buttons below it.
+        let sidebar = NSVisualEffectView()
+        sidebar.material = .sidebar
+        sidebar.blendingMode = .behindWindow
+        sidebar.translatesAutoresizingMaskIntoConstraints = false
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        outline.backgroundColor = .clear
+        outline.rowHeight = 26
+        let folderButton = smallButton("folder.badge.plus", String(localized: "Nouveau dossier"), #selector(newFolder(_:)))
+        let newButton = smallButton("plus", String(localized: "Nouvelle connexion"), #selector(newFavorite(_:)))
+        let deleteButton = smallButton("minus", String(localized: "Supprimer"), #selector(deleteSelection(_:)))
+        let listButtons = NSStackView(views: [newButton, deleteButton, folderButton])
+        listButtons.spacing = 2
+        listButtons.translatesAutoresizingMaskIntoConstraints = false
+        let sidebarRule = NSBox()
+        sidebarRule.boxType = .separator
+        sidebarRule.translatesAutoresizingMaskIntoConstraints = false
+
         let importButton = button(String(localized: "Importer…"), #selector(importConnections(_:)))
         let saveButton = button(String(localized: "Enregistrer"), #selector(saveFavorite(_:)))
         let testConnectionButton = button(String(localized: "Tester"), #selector(testConnection(_:)))
         let connect = button(String(localized: "Connecter"), #selector(connectFavorite(_:)))
+        // Return connects: the blue default button.
+        connect.keyEquivalent = "\r"
+        connect.font = .systemFont(ofSize: 13, weight: .semibold)
         let closeButton = button(String(localized: "Fermer"), #selector(closeSheet(_:)))
+        closeButton.keyEquivalent = "\u{1b}"
         connectButton = connect
         testButton = testConnectionButton
+        for control in [importButton, saveButton, testConnectionButton, connect, closeButton] { control.controlSize = .large }
+        let actions = NSStackView(views: [importButton, NSView(), testConnectionButton, saveButton, closeButton, connect])
+        actions.spacing = 8
+        actions.translatesAutoresizingMaskIntoConstraints = false
+        let actionsRule = NSBox()
+        actionsRule.boxType = .separator
+        actionsRule.translatesAutoresizingMaskIntoConstraints = false
 
         let content = NSView()
-        for view in [
-            scroll, grid, folderButton, newButton, deleteButton, importButton, saveButton, testConnectionButton, connect,
-            closeButton,
-        ] {
-            view.translatesAutoresizingMaskIntoConstraints = false
+        for view in [sidebar, sidebarRule, header, headerRule, grid, actionsRule, actions] {
             content.addSubview(view)
+        }
+        for view in [scroll, listButtons] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            sidebar.addSubview(view)
         }
         window?.contentView = content
 
         NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
-            scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            scroll.bottomAnchor.constraint(equalTo: folderButton.topAnchor, constant: -12),
-            scroll.widthAnchor.constraint(equalToConstant: 200),
-            grid.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
-            grid.leadingAnchor.constraint(equalTo: scroll.trailingAnchor, constant: 16),
-            grid.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
+            sidebar.topAnchor.constraint(equalTo: content.topAnchor),
+            sidebar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            sidebar.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            sidebar.widthAnchor.constraint(equalToConstant: 250),
+            sidebarRule.topAnchor.constraint(equalTo: content.topAnchor),
+            sidebarRule.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            sidebarRule.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
+            sidebarRule.widthAnchor.constraint(equalToConstant: 1),
+            scroll.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 10),
+            scroll.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: listButtons.topAnchor, constant: -6),
+            listButtons.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 10),
+            listButtons.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -10),
+
+            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
+            header.leadingAnchor.constraint(equalTo: sidebarRule.trailingAnchor, constant: 24),
+            header.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -24),
+            headerRule.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 16),
+            headerRule.leadingAnchor.constraint(equalTo: sidebarRule.trailingAnchor, constant: 24),
+            headerRule.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
+            grid.topAnchor.constraint(equalTo: headerRule.bottomAnchor, constant: 16),
+            grid.leadingAnchor.constraint(equalTo: sidebarRule.trailingAnchor, constant: 24),
+            grid.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28),
             // Required, so the sheet grows instead of the form running under the buttons when SSH is shown.
-            grid.bottomAnchor.constraint(lessThanOrEqualTo: folderButton.topAnchor, constant: -16),
-            folderButton.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            folderButton.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
-            newButton.leadingAnchor.constraint(equalTo: folderButton.trailingAnchor, constant: 8),
-            newButton.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
-            deleteButton.leadingAnchor.constraint(equalTo: newButton.trailingAnchor, constant: 8),
-            deleteButton.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
-            closeButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
-            closeButton.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
-            connect.trailingAnchor.constraint(equalTo: closeButton.leadingAnchor, constant: -8),
-            connect.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
-            saveButton.trailingAnchor.constraint(equalTo: connect.leadingAnchor, constant: -8),
-            saveButton.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
-            testConnectionButton.trailingAnchor.constraint(equalTo: saveButton.leadingAnchor, constant: -8),
-            testConnectionButton.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
-            importButton.trailingAnchor.constraint(equalTo: testConnectionButton.leadingAnchor, constant: -8),
-            importButton.centerYAnchor.constraint(equalTo: folderButton.centerYAnchor),
+            grid.bottomAnchor.constraint(lessThanOrEqualTo: actionsRule.topAnchor, constant: -16),
+            actionsRule.leadingAnchor.constraint(equalTo: sidebarRule.trailingAnchor),
+            actionsRule.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            actionsRule.bottomAnchor.constraint(equalTo: actions.topAnchor, constant: -12),
+            actions.leadingAnchor.constraint(equalTo: sidebarRule.trailingAnchor, constant: 20),
+            actions.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            actions.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -14),
         ])
         newFavorite(nil)
     }
@@ -683,6 +760,11 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         }
         caChooseButton.isEnabled = enabled
         caClearButton.isEnabled = enabled && caFile != nil
+        updateHeader()
+    }
+
+    @objc private func headerFieldChanged(_ sender: Any?) {
+        updateHeader()
     }
 
     private func optionalTimeout(_ field: NSTextField, label: String) throws -> Double? {
@@ -1019,8 +1101,55 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private func label(_ title: String) -> NSTextField {
         let field = NSTextField(labelWithString: title)
         field.alignment = .right
+        field.font = .systemFont(ofSize: 13, weight: .medium)
+        field.textColor = .secondaryLabelColor
         field.setContentHuggingPriority(.required, for: .horizontal)
         return field
+    }
+
+    /// A section of the form: a symbol, a title, and a rule running to the right edge.
+    private func sectionTitle(_ title: String, symbol: String) -> NSView {
+        let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        image.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
+        image.contentTintColor = .secondaryLabelColor
+        let text = NSTextField(labelWithString: title.uppercased())
+        text.font = .systemFont(ofSize: 11, weight: .bold)
+        text.textColor = .secondaryLabelColor
+        let rule = NSBox()
+        rule.boxType = .separator
+        let row = NSStackView(views: [image, text, rule])
+        row.spacing = 6
+        row.alignment = .centerY
+        return row
+    }
+
+    private func smallButton(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
+        let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage(), target: self, action: action)
+        button.bezelStyle = .accessoryBarAction
+        button.toolTip = tip
+        button.setAccessibilityLabel(tip)
+        return button
+    }
+
+    /// The header shows the name, where it points, and the production mark, as typed.
+    private func updateHeader() {
+        if folderMode {
+            headerIcon.image = NSImage(systemSymbolName: "folder.fill", accessibilityDescription: nil)
+            headerIcon.contentTintColor = .secondaryLabelColor
+            headerTitle.stringValue = nameField.stringValue.isEmpty ? String(localized: "Dossier") : nameField.stringValue
+            headerDetail.stringValue = String(localized: "Dossier de connexions")
+            headerBadge.isHidden = true
+            return
+        }
+        let color = favoriteColor(colorPopup.selectedItem?.representedObject as? String)
+        headerIcon.image = NSImage(systemSymbolName: "server.rack", accessibilityDescription: nil)
+        headerIcon.contentTintColor = color ?? .controlAccentColor
+        headerTitle.stringValue = nameField.stringValue.isEmpty
+            ? (editingId == nil ? String(localized: "Nouvelle connexion") : String(localized: "Sans nom")) : nameField.stringValue
+        var draft = Favorite(id: "", name: "", uri: uriField.stringValue, user: "", readOnly: false)
+        if sshBox.state == .on { draft.ssh = SSHTunnel(host: sshHostField.stringValue, user: "", mongoHost: "", mongoPort: 27017) }
+        headerDetail.stringValue = favoriteSummary(draft)
+        headerBadge.isHidden = productionBox.state != .on
     }
 
     private func button(_ title: String, _ action: Selector) -> NSButton {
@@ -1028,6 +1157,64 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         button.bezelStyle = .rounded
         button.font = .systemFont(ofSize: 12, weight: .regular)
         return button
+    }
+}
+
+/// A row of the connections list: a folder, or a connection with its color and production mark.
+final class FavoriteRowView: NSTableCellView {
+    private let icon = NSImageView()
+    private let name = NSTextField(labelWithString: "")
+    private let badge = NSTextField(labelWithString: String(localized: "PROD"))
+
+    init() {
+        super.init(frame: .zero)
+        icon.symbolConfiguration = .init(pointSize: 12, weight: .medium)
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        name.lineBreakMode = .byTruncatingTail
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        badge.font = .systemFont(ofSize: 8.5, weight: .heavy)
+        badge.textColor = .white
+        badge.drawsBackground = true
+        badge.backgroundColor = .systemRed
+        badge.wantsLayer = true
+        badge.layer?.cornerRadius = 2.5
+        badge.layer?.masksToBounds = true
+        badge.setContentHuggingPriority(.required, for: .horizontal)
+        let row = NSStackView(views: [icon, name, badge])
+        row.spacing = 6
+        row.alignment = .centerY
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        textField = name
+        imageView = icon
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            row.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
+            row.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 18),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func show(folder title: String) {
+        icon.image = NSImage(systemSymbolName: "folder.fill", accessibilityDescription: nil)
+        icon.contentTintColor = NSColor(srgbRed: 0.36, green: 0.62, blue: 0.95, alpha: 1)
+        name.stringValue = title
+        name.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        badge.isHidden = true
+    }
+
+    func show(favorite: Favorite) {
+        icon.image = NSImage(systemSymbolName: favorite.ssh == nil ? "server.rack" : "lock.shield.fill", accessibilityDescription: nil)
+        icon.contentTintColor = favoriteColor(favorite.color) ?? .secondaryLabelColor
+        name.stringValue = favorite.name
+        name.font = .systemFont(ofSize: 13, weight: .regular)
+        badge.isHidden = !favorite.production
+        toolTip = favoriteSummary(favorite)
     }
 }
 

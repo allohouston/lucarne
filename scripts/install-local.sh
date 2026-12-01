@@ -18,7 +18,7 @@ fi
 osascript -e 'quit app "Lucarne"' 2>/dev/null || true
 for _ in 1 2 3 4 5; do pgrep -xq Lucarne || break; sleep 1; done
 if pgrep -xq Lucarne; then
-  echo "Lucarne is still running (an open sheet can block Quit): close it, then run this script again." >&2
+  echo "Lucarne is still running: an open sheet, or the confirmation asked while connections are open, blocks Quit. Quit it, then run this script again." >&2
   exit 1
 fi
 rm -rf /Applications/Lucarne.app

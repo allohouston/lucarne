@@ -1,12 +1,16 @@
 import BSON
 import Foundation
 
-/// Turns documents into the text of an export file, one document at a time: a JSON array in relaxed or canonical
-/// Extended JSON, or CSV with chosen fields, subdocuments flattened to `a.b` paths.
 public struct DocumentExporter {
     public enum Format: Equatable {
         case json(canonical: Bool)
-        case csv(fields: [String])
+        /// One document per line, as `mongoexport` writes them.
+        case jsonLines(canonical: Bool)
+        case csv(fields: [String], separator: String = ",")
+        /// The rows of one worksheet, as SpreadsheetML; `XLSXPackage` wraps them into a workbook.
+        case xlsx(fields: [String])
+        /// Each document's BSON, one after the other: the `.bson` file of `mongodump`.
+        case bson
     }
 
     let format: Format
@@ -16,24 +20,50 @@ public struct DocumentExporter {
         self.format = format
     }
 
-    /// `format`: "json" (with `canonical`) or "csv" (with a non-empty `fields`).
     init(params: [String: Any]) throws {
+        let canonical = params["canonical"] as? Bool == true
+        let fields = (params["fields"] as? [Any])?.compactMap { $0 as? String }.filter { !$0.isEmpty } ?? []
         switch params["format"] as? String {
         case "json", nil:
-            self.init(format: .json(canonical: params["canonical"] as? Bool == true))
+            self.init(format: .json(canonical: canonical))
+        case "jsonl":
+            self.init(format: .jsonLines(canonical: canonical))
         case "csv":
-            let fields = (params["fields"] as? [Any])?.compactMap { $0 as? String }.filter { !$0.isEmpty } ?? []
             guard !fields.isEmpty else { throw SwiftEngineError.failure(String(localized: "aucun champ à exporter", bundle: .module)) }
-            self.init(format: .csv(fields: fields))
+            let separator = params["separator"] as? String ?? ","
+            guard [",", ";", "\t"].contains(separator) else {
+                throw SwiftEngineError.failure(String(localized: "séparateur inconnu", bundle: .module))
+            }
+            self.init(format: .csv(fields: fields, separator: separator))
+        case "xlsx":
+            guard !fields.isEmpty else { throw SwiftEngineError.failure(String(localized: "aucun champ à exporter", bundle: .module)) }
+            self.init(format: .xlsx(fields: fields))
+        case "bson":
+            self.init(format: .bson)
         case let other?:
             throw SwiftEngineError.failure(String(localized: "format inconnu : \(other)", bundle: .module))
         }
     }
 
+    /// Whether the format needs a list of fields, found in the first documents when none is given.
+    static func needsFields(_ params: [String: Any]) -> Bool {
+        ["csv", "xlsx"].contains(params["format"] as? String ?? "")
+    }
+
+    /// Excel stops at 1 048 576 rows, the header included.
+    public static let xlsxRowLimit = 1_048_575
+
+    public var isFull: Bool {
+        if case .xlsx = format { return written >= Self.xlsxRowLimit }
+        return false
+    }
+
     public var header: String {
         switch format {
         case .json: return "["
-        case .csv(let fields): return fields.map(Self.csvCell).joined(separator: ",") + "\r\n"
+        case .jsonLines, .bson: return ""
+        case .csv(let fields, let separator): return fields.map { Self.csvCell($0, separator) }.joined(separator: separator) + "\r\n"
+        case .xlsx(let fields): return XLSXSheet.row(1, fields.map { .text($0) }, style: XLSXSheet.headerStyle)
         }
     }
 
@@ -42,19 +72,56 @@ public struct DocumentExporter {
         switch format {
         case .json(let canonical):
             return (written == 0 ? "\n" : ",\n") + EJSON.text(from: document, canonical: canonical)
-        case .csv(let fields):
-            return fields.map { Self.csvCell(Self.cellText(Self.value(at: $0, in: document))) }.joined(separator: ",") + "\r\n"
+        case .jsonLines(let canonical):
+            return EJSON.text(from: document, canonical: canonical) + "\n"
+        case .csv(let fields, let separator):
+            return fields.map { Self.csvCell(Self.cellText(Self.value(at: $0, in: document)), separator) }.joined(separator: separator) + "\r\n"
+        case .xlsx(let fields):
+            return XLSXSheet.row(written + 2, fields.map { XLSXSheet.cell(Self.value(at: $0, in: document)) })
+        case .bson:
+            return ""
         }
+    }
+
+    /// The bytes of one document in the file: its text, or its BSON.
+    public mutating func rowData(_ document: Document) -> Data {
+        if case .bson = format {
+            written += 1
+            return document.makeData()
+        }
+        return Data(row(document).utf8)
     }
 
     public var footer: String {
         switch format {
         case .json: return written == 0 ? "]\n" : "\n]\n"
-        case .csv: return ""
+        case .jsonLines, .csv, .xlsx, .bson: return ""
         }
     }
 
-    /// The value at a dotted path; a numeric segment steps into an array.
+    /// The paths of `documents`, subdocuments flattened (`address.city`), arrays kept whole, in the order the
+    /// fields first appear: the columns of a CSV or a worksheet when none were chosen.
+    public static func fieldPaths(_ documents: [Document]) -> [String] {
+        var seen = Set<String>()
+        var paths: [String] = []
+        func visit(_ document: Document, prefix: String) {
+            for pair in document.pairs {
+                let path = prefix.isEmpty ? pair.key : "\(prefix).\(pair.key)"
+                if let child = pair.value as? Document, !child.isArray, !child.keys.isEmpty {
+                    visit(child, prefix: path)
+                } else if seen.insert(path).inserted {
+                    paths.append(path)
+                }
+            }
+        }
+        documents.forEach { visit($0, prefix: "") }
+        if let index = paths.firstIndex(of: "_id"), index > 0 {
+            paths.remove(at: index)
+            paths.insert("_id", at: 0)
+        }
+        return paths
+    }
+
     static func value(at path: String, in document: Document) -> Primitive? {
         var current: Primitive? = document
         for segment in path.split(separator: ".", omittingEmptySubsequences: false).map(String.init) {
@@ -69,8 +136,6 @@ public struct DocumentExporter {
         return current
     }
 
-    /// What a spreadsheet reads best: plain text and numbers, ISO dates, ObjectId as hex,
-    /// Extended JSON for what remains (arrays, subdocuments not flattened, binary…). Missing and null are empty.
     static func cellText(_ value: Primitive?) -> String {
         switch value {
         case nil, is Null: return ""
@@ -90,8 +155,10 @@ public struct DocumentExporter {
         }
     }
 
-    static func csvCell(_ text: String) -> String {
-        guard text.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) else { return text }
+    static func csvCell(_ text: String, _ separator: String = ",") -> String {
+        // Scalars, not Characters: "\r\n" is one Character, equal to neither "\r" nor "\n".
+        let special = Set((separator + "\"\r\n").unicodeScalars)
+        guard text.unicodeScalars.contains(where: special.contains) else { return text }
         return "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 }

@@ -22,7 +22,7 @@ Default flow (Developer ID):
   1. xcodebuild archive (Release)
   2. export with method developer-id
   3. notarytool submit --wait, then stapler staple on the .app
-  4. hdiutil create the .dmg, sign it, notarize it and staple it
+  4. build the laid-out .dmg (scripts/make-dmg.sh), sign it, notarize it and staple it
 
 Options:
   --appstore  App Store Connect flow instead of Developer ID: archive, then
@@ -120,8 +120,8 @@ write_export_options() {
   <key>teamID</key>
   <string>$TEAM_ID</string>
   <key>signingStyle</key>
-  <string>automatic</string>
-</dict>
+  <string>$3</string>
+$4</dict>
 </plist>
 EOF
 }
@@ -147,31 +147,49 @@ staple() {
 
 # --- Archive -----------------------------------------------------------------------
 
-log "Archiving scheme $SCHEME (Release)"
+# The project signs with the self-signed "MongoExplorer Local" identity, used by
+# scripts/install-local.sh. A release overrides it: Developer ID signs manually
+# (the entitlements need no provisioning profile), and the App Store flow lets
+# Xcode manage certificates and profiles.
+if [ "$APPSTORE" -eq 1 ]; then
+  SIGNING=(CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development" -allowProvisioningUpdates)
+else
+  SIGNING=(CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=Developer ID Application" PROVISIONING_PROFILE_SPECIFIER=)
+fi
+
+# Each upload to App Store Connect needs a build number of its own: the date and time, always increasing.
+BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
+
+log "Archiving scheme $SCHEME (Release), build $BUILD_NUMBER"
 xcodebuild archive \
   -project "$PROJECT" \
   -scheme "$SCHEME" \
   -configuration Release \
   -destination "generic/platform=macOS" \
   -archivePath "$ARCHIVE" \
-  DEVELOPMENT_TEAM="$TEAM_ID"
+  DEVELOPMENT_TEAM="$TEAM_ID" \
+  CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+  "${SIGNING[@]}"
 
 # --- App Store Connect -------------------------------------------------------------
 
 if [ "$APPSTORE" -eq 1 ]; then
-  write_export_options "app-store-connect" "upload"
+  write_export_options "app-store-connect" "upload" "automatic" ""
   log "Exporting and uploading to App Store Connect"
   xcodebuild -exportArchive \
     -archivePath "$ARCHIVE" \
     -exportOptionsPlist "$TMP/ExportOptions.plist" \
-    -exportPath "$EXPORT_DIR"
+    -exportPath "$EXPORT_DIR" \
+    -allowProvisioningUpdates
   log "Upload sent. Check the build in App Store Connect > TestFlight."
   exit 0
 fi
 
 # --- Developer ID export -------------------------------------------------------------
 
-write_export_options "developer-id" "export"
+write_export_options "developer-id" "export" "manual" "  <key>signingCertificate</key>
+  <string>Developer ID Application</string>
+"
 log "Exporting with Developer ID"
 xcodebuild -exportArchive \
   -archivePath "$ARCHIVE" \
@@ -198,14 +216,8 @@ spctl --assess --type execute --verbose "$APP_PATH"
 # --- DMG -----------------------------------------------------------------------------
 
 DMG="$OUT/$APP_NAME.dmg"
-rm -f "$DMG"
-STAGE="$TMP/dmg"
-mkdir -p "$STAGE"
-ditto "$APP_PATH" "$STAGE/$APP_NAME.app"
-ln -s /Applications "$STAGE/Applications"
-
 log "Creating $DMG"
-hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+"$ROOT/scripts/make-dmg.sh" "$APP_PATH" "$DMG"
 
 IDENTITY="$(security find-identity -v -p codesigning | awk -v team="($TEAM_ID)" '/Developer ID Application/ && index($0, team) { print $2; exit }')"
 [ -n "$IDENTITY" ] || die "no \"Developer ID Application\" certificate for team $TEAM_ID in the keychain, cannot sign the .dmg."

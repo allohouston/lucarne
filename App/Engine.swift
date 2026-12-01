@@ -18,6 +18,19 @@ final class AppEngine {
     }
 
     /// The journal cap, from Settings.
+    /// Closes every connection before the app quits, waiting `timeout` seconds at most: a tunnel that does not
+    /// answer must not hold the quit. `done` runs once, on the main thread.
+    func closeAll(timeout: TimeInterval, done: @escaping () -> Void) {
+        var finished = false
+        let finish = {
+            guard !finished else { return }
+            finished = true
+            done()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: finish)
+        swift.closeAll { DispatchQueue.main.async(execute: finish) }
+    }
+
     var journalLimit: Int {
         get { swift.journalLimit }
         set { swift.journalLimit = newValue }
@@ -61,6 +74,15 @@ final class AppEngine {
         completion: @escaping (Result<Any, Error>) -> Void
     ) {
         swift.export(params: params, write: write, onProgress: onProgress, completion: completion)
+    }
+
+    /// Copies a collection, or what a filter matches, into another one; cancelled like an export.
+    func copyCollection(
+        params: [String: Any],
+        onProgress: @escaping (Int) -> Void,
+        completion: @escaping (Result<Any, Error>) -> Void
+    ) {
+        swift.copyCollection(params: params, onProgress: onProgress, completion: completion)
     }
 
     /// `SwiftEngine` never reads the disk: pass it the text of `~/.ssh/config` and the content of

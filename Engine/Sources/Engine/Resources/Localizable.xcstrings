@@ -1744,6 +1744,118 @@
           }
         }
       }
+    },
+    "la cible est la collection source" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the target is the source collection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "la cible est la collection source"
+          }
+        }
+      }
+    },
+    "copie interrompue après %lld documents écrits : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copy stopped after %1$lld documents written: %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copie interrompue après %lld documents écrits : %@"
+          }
+        }
+      }
+    },
+    "copie interrompue après %lld documents insérés : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copy stopped after %1$lld documents inserted: %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copie interrompue après %lld documents insérés : %@"
+          }
+        }
+      }
+    },
+    "l’index _id ne peut pas être modifié" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the _id index cannot be changed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "l’index _id ne peut pas être modifié"
+          }
+        }
+      }
+    },
+    "index introuvable : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "index not found: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "index introuvable : %@"
+          }
+        }
+      }
+    },
+    "BSON illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable BSON"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BSON illisible"
+          }
+        }
+      }
+    },
+    "commande non autorisée dans la console : %@ (lecture seule)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "command not allowed in the console: %@ (read only)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "commande non autorisée dans la console : %@ (lecture seule)"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

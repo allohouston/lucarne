@@ -270,21 +270,29 @@ private struct Parser {
             return ["$oid": hex]
         case "ISODate", "Date":
             return ["$date": try isoDate(argument, at: position)]
-        case "NumberLong":
+        case "NumberLong", "Long":
             guard let text = integerText(argument), Int64(text) != nil else {
                 throw fail("NumberLong expects a 64-bit integer", at: position)
             }
             return ["$numberLong": text]
-        case "NumberInt":
+        case "NumberInt", "Int32":
             guard let text = integerText(argument), Int32(text) != nil else {
                 throw fail("NumberInt expects a 32-bit integer", at: position)
             }
             return ["$numberInt": text]
-        case "NumberDecimal":
+        case "NumberDecimal", "Decimal128":
             guard let text = argument as? String, Double(text) != nil else {
                 throw fail("NumberDecimal expects a numeric string", at: position)
             }
             return ["$numberDecimal": text]
+        case "Double":
+            // mongosh writes a double that holds a whole number as `Double(5)`.
+            if let value = argument as? Int { return Double(value) }
+            if let value = argument as? Double { return value }
+            guard let text = argument as? String, let value = Double(text), value.isFinite else {
+                throw fail("Double expects a number", at: position)
+            }
+            return value
         case "UUID":
             guard let text = argument as? String, UUID(uuidString: text) != nil else {
                 throw fail("UUID expects a valid UUID string", at: position)
@@ -301,27 +309,16 @@ private struct Parser {
         return nil
     }
 
+    /// Pure calendar arithmetic, as EJSON reads `$date`: no drift of a millisecond through `Date`.
     private func isoDate(_ argument: Any?, at position: Int) throws -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let date: Date?
+        let milliseconds: Int64?
         switch argument {
-        case let milliseconds as Int:
-            date = Date(timeIntervalSince1970: Double(milliseconds) / 1000)
-        case let text as String:
-            date = formatter.date(from: text) ?? {
-                formatter.formatOptions = [.withInternetDateTime]
-                return formatter.date(from: text)
-            }() ?? {
-                formatter.formatOptions = [.withFullDate]
-                return formatter.date(from: text)
-            }()
-        default:
-            date = nil
+        case let value as Int: milliseconds = Int64(value)
+        case let text as String: milliseconds = EJSON.parseISO(text)
+        default: milliseconds = nil
         }
-        guard let date else { throw fail("invalid date", at: position) }
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: date)
+        guard let milliseconds else { throw fail("invalid date", at: position) }
+        return EJSON.isoText(milliseconds: milliseconds)
     }
 }
 
