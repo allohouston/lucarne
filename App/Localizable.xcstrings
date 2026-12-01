@@ -12272,6 +12272,150 @@
           }
         }
       }
+    },
+    "Arrêter" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter"
+          }
+        }
+      }
+    },
+    "Arrêter le script en cours" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop the running script"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter le script en cours"
+          }
+        }
+      }
+    },
+    "arrêt demandé : la commande en cours s’arrête à son prochain appel à la base" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "stop requested: the running command stops at its next database call"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "arrêt demandé : la commande en cours s’arrête à son prochain appel à la base"
+          }
+        }
+      }
+    },
+    "Shell JavaScript à la mongosh : variables, fonctions, boucles, find(…).forEach(…), aggregate([…]).toArray(), print, printjson, ObjectId, ISODate, use <base>, show collections. Les variables restent d’une exécution à l’autre." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A mongosh-like JavaScript shell: variables, functions, loops, find(…).forEach(…), aggregate([…]).toArray(), print, printjson, ObjectId, ISODate, use <database>, show collections. Variables last from one run to the next."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell JavaScript à la mongosh : variables, fonctions, boucles, find(…).forEach(…), aggregate([…]).toArray(), print, printjson, ObjectId, ISODate, use <base>, show collections. Les variables restent d’une exécution à l’autre."
+          }
+        }
+      }
+    },
+    " (ligne %d)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " (line %d)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " (ligne %d)"
+          }
+        }
+      }
+    },
+    "exécution interrompue" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "run stopped"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "exécution interrompue"
+          }
+        }
+      }
+    },
+    "paramètres illisibles : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable parameters: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "paramètres illisibles : %@"
+          }
+        }
+      }
+    },
+    "Ce script écrit sur la production « %@ » (%@). Continuer ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This script writes to production “%1$@” (%2$@). Continue?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce script écrit sur la production « %@ » (%@). Continuer ?"
+          }
+        }
+      }
+    },
+    "écriture annulée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "write cancelled"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "écriture annulée"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

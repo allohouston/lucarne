@@ -34,6 +34,7 @@
 		AA0000000000000000000063 /* Import.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000062 /* Import.swift */; };
 		AA0000000000000000000065 /* MapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000064 /* MapView.swift */; };
 		AA0000000000000000000067 /* Console.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000066 /* Console.swift */; };
+		AA0000000000000000000069 /* MongoShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000068 /* MongoShell.swift */; };
 		AA0000000000000000000031 /* ExplainPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000030 /* ExplainPanel.swift */; };
 		AA0000000000000000000033 /* AggregationEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000032 /* AggregationEditor.swift */; };
 		AA0000000000000000000035 /* Export.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000034 /* Export.swift */; };
@@ -73,6 +74,7 @@
 		AA0000000000000000000062 /* Import.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Import.swift; sourceTree = "<group>"; };
 		AA0000000000000000000064 /* MapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000066 /* Console.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Console.swift; sourceTree = "<group>"; };
+		AA0000000000000000000068 /* MongoShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MongoShell.swift; sourceTree = "<group>"; };
 		AA0000000000000000000030 /* ExplainPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExplainPanel.swift; sourceTree = "<group>"; };
 		AA0000000000000000000032 /* AggregationEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggregationEditor.swift; sourceTree = "<group>"; };
 		AA0000000000000000000034 /* Export.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Export.swift; sourceTree = "<group>"; };
@@ -134,6 +136,7 @@
 				AA0000000000000000000062 /* Import.swift */,
 				AA0000000000000000000064 /* MapView.swift */,
 				AA0000000000000000000066 /* Console.swift */,
+				AA0000000000000000000068 /* MongoShell.swift */,
 				AA0000000000000000000012 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -254,6 +257,7 @@
 				AA0000000000000000000063 /* Import.swift in Sources */,
 				AA0000000000000000000065 /* MapView.swift in Sources */,
 				AA0000000000000000000067 /* Console.swift in Sources */,
+				AA0000000000000000000069 /* MongoShell.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

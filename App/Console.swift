@@ -3,17 +3,6 @@ import Engine
 
 // MARK: - Parsing
 
-/// A console statement, as mongosh writes it.
-enum ConsoleStatement {
-    case showDatabases
-    case showCollections
-    case use(String)
-    case runCommand(Any)
-    case dropDatabase
-    /// `db.coll.method(args)` followed by chained calls (`.sort(…).limit(…)`).
-    case collection(name: String, method: String, args: [Any], chain: [(name: String, args: [Any])])
-}
-
 struct ConsoleError: Error {
     let message: String
 }
@@ -64,121 +53,6 @@ enum ConsoleParser {
         flush(characters.count)
         return result
     }
-
-    static func parse(_ raw: String) throws -> ConsoleStatement {
-        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        while text.hasSuffix(";") { text = String(text.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines) }
-        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
-        if words.first == "show", words.count == 2 {
-            switch words[1] {
-            case "dbs", "databases": return .showDatabases
-            case "collections", "tables": return .showCollections
-            default: throw ConsoleError(message: String(localized: "show \(words[1]) : inconnu (show dbs, show collections)"))
-            }
-        }
-        if words.first == "use", words.count == 2 { return .use(words[1]) }
-        guard text.hasPrefix("db.") || text.hasPrefix("db[") else {
-            throw ConsoleError(message: String(localized: "commande inconnue : elle commence par db., show ou use"))
-        }
-        let chars = Array(text)
-        var index = 2
-        let collection: String
-        if chars[index] == "[" {
-            guard let close = chars[index...].firstIndex(of: "]") else { throw ConsoleError(message: String(localized: "crochet non fermé")) }
-            collection = try stringArgument(String(chars[(index + 1)..<close]))
-            index = close + 1
-        } else {
-            index += 1
-            var name = ""
-            while index < chars.count, chars[index] != ".", chars[index] != "(" {
-                name.append(chars[index])
-                index += 1
-            }
-            if index < chars.count, chars[index] == "(" {
-                // A method of db itself: runCommand, getCollection, dropDatabase, getCollectionNames.
-                let (args, next) = try callArguments(chars, from: index)
-                switch name {
-                case "runCommand", "adminCommand":
-                    guard let command = args.first else { throw ConsoleError(message: String(localized: "runCommand : une commande { … } attendue")) }
-                    return .runCommand(command)
-                case "getCollectionNames": return .showCollections
-                case "dropDatabase": return .dropDatabase
-                case "getCollection":
-                    guard let name = args.first as? String else { throw ConsoleError(message: String(localized: "getCollection : un nom attendu")) }
-                    return try collectionCalls(name, chars, from: next)
-                default:
-                    throw ConsoleError(message: String(localized: "db.\(name)() n’est pas pris en charge"))
-                }
-            }
-            collection = name
-        }
-        return try collectionCalls(collection, chars, from: index)
-    }
-
-    private static func collectionCalls(_ collection: String, _ chars: [Character], from start: Int) throws -> ConsoleStatement {
-        var calls: [(String, [Any])] = []
-        var index = start
-        while index < chars.count {
-            while index < chars.count, chars[index].isWhitespace { index += 1 }
-            guard index < chars.count else { break }
-            guard chars[index] == "." else { throw ConsoleError(message: String(localized: "un appel .méthode(…) attendu")) }
-            index += 1
-            var name = ""
-            while index < chars.count, chars[index] != "(", !chars[index].isWhitespace {
-                name.append(chars[index])
-                index += 1
-            }
-            while index < chars.count, chars[index].isWhitespace { index += 1 }
-            guard index < chars.count, chars[index] == "(" else {
-                throw ConsoleError(message: String(localized: "\(name) : des parenthèses attendues"))
-            }
-            let (args, next) = try callArguments(chars, from: index)
-            calls.append((name, args))
-            index = next
-        }
-        guard let first = calls.first else { throw ConsoleError(message: String(localized: "db.\(collection) : une méthode attendue (find, aggregate…)")) }
-        return .collection(name: collection, method: first.0, args: first.1, chain: Array(calls.dropFirst()))
-    }
-
-    /// The arguments between the parentheses at `start`, read as the shell does, and the index after `)`.
-    private static func callArguments(_ chars: [Character], from start: Int) throws -> ([Any], Int) {
-        var depth = 0
-        var quote: Character?
-        var escaped = false
-        var index = start
-        while index < chars.count {
-            let c = chars[index]
-            if let open = quote {
-                if escaped { escaped = false } else if c == "\\" { escaped = true } else if c == open { quote = nil }
-            } else if c == "\"" || c == "'" {
-                quote = c
-            } else if c == "(" || c == "[" || c == "{" {
-                depth += 1
-            } else if c == ")" || c == "]" || c == "}" {
-                depth -= 1
-                if depth == 0, c == ")" {
-                    let inside = String(chars[(start + 1)..<index]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    let args = inside.isEmpty ? [] : try array("[" + inside + "]")
-                    return (args, index + 1)
-                }
-            }
-            index += 1
-        }
-        throw ConsoleError(message: String(localized: "parenthèse non fermée"))
-    }
-
-    private static func array(_ text: String) throws -> [Any] {
-        do {
-            return try ShellSyntax.parseArray(text)
-        } catch ShellSyntax.Error.syntax(let message, let position) {
-            throw ConsoleError(message: String(localized: "\(message) (position \(position))"))
-        }
-    }
-
-    private static func stringArgument(_ text: String) throws -> String {
-        guard let value = try array("[" + text + "]").first as? String else { throw ConsoleError(message: String(localized: "un nom de collection attendu")) }
-        return value
-    }
 }
 
 // MARK: - Window
@@ -205,6 +79,12 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
     private let placeLabel = NSTextField(labelWithString: "")
     private let openButton = NSButton(title: String(localized: "Ouvrir dans la table"), target: nil, action: nil)
     private let spinner = NSProgressIndicator()
+    private lazy var stopButton: NSButton = {
+        let button = symbolButton("stop.fill", title: String(localized: "Arrêter"), tip: String(localized: "Arrêter le script en cours"), target: self, action: #selector(stopRun(_:)))
+        button.contentTintColor = .systemRed
+        button.isHidden = true
+        return button
+    }()
     private var lastFind: (collection: String, query: MongoQuery)?
     private var queue: [String] = []
     private var running = false
@@ -271,7 +151,7 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
-        let toolbar = NSStackView(views: [icon, placeLabel, toolbarDivider(), run, runAll, toolbarDivider(), openButton, clear, NSView(), spinner])
+        let toolbar = NSStackView(views: [icon, placeLabel, toolbarDivider(), run, runAll, toolbarDivider(), openButton, clear, NSView(), stopButton, spinner])
         toolbar.spacing = 6
         toolbar.alignment = .centerY
         toolbar.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
@@ -293,6 +173,7 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         editor.autoresizingMask = [.width]
         editor.textContainer?.widthTracksTextView = true
         editor.string = initial ?? ""
+        editor.highlight()
         editor.onRun = { [weak self] all in all ? self?.runAll(nil) : self?.runCurrent(nil) }
         editor.onHistory = { [weak self] step in self?.browseHistory(step) }
         let editorScroll = NSScrollView()
@@ -392,7 +273,7 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         window.initialFirstResponder = editor
         print(String(localized: "Console sur \(favorite.name) › \(database)."), style: .note)
         print(String(localized: "⌘↩ exécute la commande sous le curseur (ou la sélection), ⇧⌘↩ tout le script, ⌥↑ ⌥↓ l’historique."), style: .note)
-        print(String(localized: "find, findOne, aggregate, distinct, countDocuments, insertOne/Many, updateOne/Many, deleteOne/Many, createIndex, getIndexes, stats, db.runCommand({…}), show dbs, show collections, use <base>."), style: .note)
+        print(String(localized: "Shell JavaScript à la mongosh : variables, fonctions, boucles, find(…).forEach(…), aggregate([…]).toArray(), print, printjson, ObjectId, ISODate, use <base>, show collections. Les variables restent d’une exécution à l’autre."), style: .note)
         if favorite.production {
             print(String(localized: "Production : chaque écriture demande le nom de la base."), style: .warning)
         }
@@ -490,7 +371,8 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         let range = editor.selectedRange()
         let text = editor.string
         if range.length > 0 {
-            enqueue(ConsoleParser.statements(in: (text as NSString).substring(with: range)).map(\.text))
+            // The selection runs as one script: its variables and functions see each other.
+            enqueue([(text as NSString).substring(with: range)])
             return
         }
         let statements = ConsoleParser.statements(in: text)
@@ -501,7 +383,8 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func runAll(_ sender: Any?) {
-        enqueue(ConsoleParser.statements(in: editor.string).map(\.text))
+        let script = editor.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !script.isEmpty { enqueue([script]) }
     }
 
     private func enqueue(_ statements: [String]) {
@@ -540,6 +423,7 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         let index = max(0, min(history.count - 1, (historyIndex ?? history.count) + step))
         historyIndex = index
         editor.string = history[index]
+        editor.highlight()
         editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
     }
 
@@ -548,324 +432,58 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         onOpenInTable?(database, lastFind.collection, lastFind.query)
     }
 
-    private var base: [String: Any] { ["connection": favorite.id, "database": database] }
-
-    private func request(_ method: String, _ params: [String: Any], done: @escaping (Result<Any, Error>) -> Void) {
-        rpc.request(method: method, params: params) { result in
-            DispatchQueue.main.async { done(result) }
+    private lazy var shell: MongoShell = {
+        let shell = MongoShell(rpc: rpc, favorite: favorite, database: database)
+        shell.onPrint = { [weak self] text, style in
+            switch style {
+            case .result: self?.print(text, style: .result)
+            case .note: self?.print(text, style: .note)
+            case .error: self?.print(text, style: .error)
+            }
         }
-    }
+        shell.onDocuments = { [weak self] documents, summary, query in
+            guard let self else { return }
+            self.print(summary, style: .note)
+            self.showDocuments(documents, fields: columnKeys(in: documents), summary: summary)
+            if let query, let parsed = try? MongoQueryText.parse(query),
+               let collection = Self.collectionName(in: query) {
+                self.lastFind = (collection, parsed)
+                self.openButton.isEnabled = true
+            }
+        }
+        shell.onDatabaseChange = { [weak self] name in
+            self?.database = name
+            self?.updatePlace()
+        }
+        shell.onWrote = { [weak self] database, collection in self?.onWrote?(database, collection) }
+        shell.confirm = { [weak self] message, requireName, _, answer in
+            guard let self else { return answer(false) }
+            self.confirm(message, requireName: requireName, then: answer)
+        }
+        return shell
+    }()
 
-    private func fail(_ error: Error, _ done: () -> Void) {
-        print((error as? ConsoleError)?.message ?? error.localizedDescription, style: .error)
-        done()
+    /// The collection of `db.getCollection("name").find(…)`, as the shell writes a find for the table.
+    private static func collectionName(in query: String) -> String? {
+        guard let start = query.range(of: "db.getCollection("), let end = query.range(of: ").find(") else { return nil }
+        let quoted = String(query[start.upperBound..<end.lowerBound])
+        return (try? JSONSerialization.jsonObject(with: Data(quoted.utf8), options: [.fragmentsAllowed])) as? String
     }
 
     private func execute(_ text: String, done: @escaping () -> Void) {
-        let statement: ConsoleStatement
-        do {
-            statement = try ConsoleParser.parse(text)
-        } catch {
-            return fail(error, done)
-        }
-        switch statement {
-        case .showDatabases:
-            request("databases.list", ["connection": favorite.id]) { [weak self] result in
-                guard let self else { return }
-                switch result {
-                case .success(let value): self.print(stringList(value).joined(separator: "\n"), style: .result)
-                case .failure(let error): return self.fail(error, done)
-                }
-                done()
-            }
-        case .showCollections:
-            request("collections.list", base) { [weak self] result in
-                guard let self else { return }
-                switch result {
-                case .success(let value): self.print(stringList(value).joined(separator: "\n"), style: .result)
-                case .failure(let error): return self.fail(error, done)
-                }
-                done()
-            }
-        case .use(let name):
-            database = name
-            updatePlace()
-            print(String(localized: "base courante : \(name)"), style: .note)
-            done()
-        case .runCommand(let command):
-            request("database.command", base.merging(["command": command]) { $1 }) { [weak self] result in
-                guard let self else { return }
-                switch result {
-                case .success(let value): self.print(prettyJSON((value as? [String: Any])?["result"] ?? value), style: .result)
-                case .failure(let error): return self.fail(error, done)
-                }
-                done()
-            }
-        case .dropDatabase:
-            guard AppSettings.allowDestructive else {
-                return fail(ConsoleError(message: String(localized: "dropDatabase : opération destructive désactivée dans les Réglages")), done)
-            }
-            confirm(String(localized: "Supprimer la base « \(database) » ?"), requireName: true) { [weak self] ok in
-                guard let self, ok else { return done() }
-                self.write("databases.drop", self.base, done: done) { _ in String(localized: "base supprimée") }
-            }
-        case .collection(let name, let method, let args, let chain):
-            runCollection(name, method, args, chain, text: text, done: done)
-        }
-    }
-
-    private func object(_ value: Any?) -> Any? {
-        value is OrderedObject || value is [String: Any] ? value : nil
-    }
-
-    // swiftlint:disable:next function_body_length cyclomatic_complexity
-    private func runCollection(_ name: String, _ method: String, _ args: [Any], _ chain: [(name: String, args: [Any])], text: String, done: @escaping () -> Void) {
-        var params = base
-        params["collection"] = name
-        let filter = object(args.first) ?? [String: Any]()
-        switch method {
-        case "find", "findOne":
-            params["filter"] = filter
-            if let projection = object(args.dropFirst().first) { params["projection"] = projection }
-            var limit: Int? = method == "findOne" ? 1 : nil
-            var countOnly = false
-            for call in chain {
-                switch call.name {
-                case "sort": params["sort"] = object(call.args.first)
-                case "limit": limit = (call.args.first as? NSNumber)?.intValue
-                case "skip": params["skip"] = (call.args.first as? NSNumber)?.intValue
-                case "projection": params["projection"] = object(call.args.first)
-                case "count", "size", "itcount": countOnly = true
-                case "pretty", "toArray": break
-                default: return fail(ConsoleError(message: String(localized: ".\(call.name)() n’est pas pris en charge après find")), done)
-                }
-            }
-            if countOnly {
-                return count(params, done: done)
-            }
-            params["limit"] = limit ?? Self.shownLimit
-            if method == "find" {
-                lastFind = (name, (try? MongoQueryText.parse(text)) ?? MongoQuery())
-                openButton.isEnabled = true
-            }
-            request("documents.find", params) { [weak self] result in
-                guard let self else { return }
-                switch result {
-                case .success(let value):
-                    let documents = documentList(value)
-                    let shown = countText(documents.count, one: String(localized: "document"), many: String(localized: "documents"))
-                    let summary = limit == nil && documents.count >= Self.shownLimit
-                        ? String(localized: "\(shown) affichés : .limit(n) pour en voir plus, ou « Ouvrir dans la table »") : shown
-                    self.print(summary, style: .note)
-                    self.showDocuments(documents, fields: fieldList(value), summary: "\(name) · \(summary)")
-                case .failure(let error): return self.fail(error, done)
-                }
-                done()
-            }
-        case "countDocuments", "count":
-            params["filter"] = filter
-            count(params, done: done)
-        case "estimatedDocumentCount":
-            count(params, done: done)
-        case "distinct":
-            guard let field = args.first as? String else { return fail(ConsoleError(message: String(localized: "distinct : un nom de champ attendu")), done) }
-            var pipeline: [Any] = []
-            if let match = object(args.dropFirst().first) { pipeline.append(["$match": match]) }
-            pipeline.append(["$group": ["_id": "$" + field]])
-            pipeline.append(["$sort": ["_id": 1]])
-            params["pipeline"] = pipeline
-            request("aggregate.run", params) { [weak self] result in
-                guard let self else { return }
-                switch result {
-                case .success(let value):
-                    let values = documentList(value).map { $0["_id"] ?? NSNull() }
-                    self.print(prettyJSON(values), style: .result)
-                    self.print(countText(values.count, one: String(localized: "valeur"), many: String(localized: "valeurs")), style: .note)
-                case .failure(let error): return self.fail(error, done)
-                }
-                done()
-            }
-        case "aggregate":
-            guard let pipeline = args.first as? [Any] else { return fail(ConsoleError(message: String(localized: "aggregate : un pipeline […] attendu")), done) }
-            params["pipeline"] = pipeline
-            let writes = pipeline.contains { stage in
-                let keys: [String] = (stage as? OrderedObject)?.keys ?? (stage as? [String: Any]).map { Array($0.keys) } ?? []
-                return keys.contains("$out") || keys.contains("$merge")
-            }
-            let send = { [weak self] in
-                self?.request("aggregate.run", params) { [weak self] result in
-                    guard let self else { return }
-                    switch result {
-                    case .success(let value):
-                        let documents = documentList(value)
-                        let summary = countText(documents.count, one: String(localized: "document"), many: String(localized: "documents"))
-                        self.print(summary, style: .note)
-                        self.showDocuments(documents, fields: fieldList(value), summary: "\(name) · aggregate · \(summary)")
-                        if writes { self.onWrote?(self.database, name) }
-                    case .failure(let error): return self.fail(error, done)
-                    }
-                    done()
-                }
-            }
-            if writes {
-                confirm(String(localized: "Ce pipeline écrit ($out ou $merge) dans « \(database) ». Continuer ?"), requireName: favorite.production) { ok in
-                    ok ? send() : done()
-                }
-            } else {
-                send()
-            }
-        case "insertOne":
-            guard let document = object(args.first) else { return fail(ConsoleError(message: String(localized: "insertOne : un document { … } attendu")), done) }
-            params["document"] = document
-            confirmProduction(String(localized: "Insérer un document dans « \(name) » ?")) { [weak self] ok in
-                guard let self, ok else { return done() }
-                self.write("documents.insert", params, collection: name, done: done) { value in
-                    String(localized: "inséré : \(prettyJSON((value as? [String: Any])?["insertedId"] ?? ""))")
-                }
-            }
-        case "insertMany":
-            guard let documents = args.first as? [Any], !documents.isEmpty else {
-                return fail(ConsoleError(message: String(localized: "insertMany : un tableau de documents attendu")), done)
-            }
-            params["text"] = "[" + documents.map(Self.shellText).joined(separator: ",") + "]"
-            params["mode"] = "skip"
-            confirmProduction(String(localized: "Insérer \(documents.count) documents dans « \(name) » ?")) { [weak self] ok in
-                guard let self, ok else { return done() }
-                self.write("documents.import", params, collection: name, done: done) { value in
-                    let object = value as? [String: Any]
-                    let inserted = intValue(object?["inserted"]) ?? 0
-                    let skipped = intValue(object?["skipped"]) ?? 0
-                    return String(localized: "\(inserted) insérés") + (skipped > 0 ? String(localized: ", \(skipped) _id déjà présents ignorés") : "")
-                }
-            }
-        case "updateOne", "updateMany", "deleteOne", "deleteMany":
-            let isUpdate = method.hasPrefix("update")
-            let many = method.hasSuffix("Many")
-            guard object(args.first) != nil else { return fail(ConsoleError(message: String(localized: "\(method) : un filtre { … } attendu")), done) }
-            if isUpdate {
-                guard let update = object(args.dropFirst().first) else {
-                    return fail(ConsoleError(message: String(localized: "\(method) : un update { $set: … } attendu")), done)
-                }
-                params["update"] = update
-            }
-            params["filter"] = filter
-            // updateOne and deleteOne: the first matching document, by its _id.
-            resolveTarget(params, many: many) { [weak self] target in
-                guard let self else { return done() }
-                guard let target, let count = target.count, count > 0 else {
-                    self.print(String(localized: "aucun document ne correspond"), style: .note)
-                    return done()
-                }
-                var params = params
-                params["filter"] = target.filter
-                let verb = isUpdate ? String(localized: "Modifier") : String(localized: "Supprimer")
-                let what = countText(count, one: String(localized: "document"), many: String(localized: "documents"))
-                self.confirm(String(localized: "\(verb) \(what) de « \(name) » ?"), requireName: self.favorite.production, always: many) { ok in
-                    guard ok else { return done() }
-                    self.write(isUpdate ? "documents.updateMany" : "documents.deleteMany", params, collection: name, done: done) { value in
-                        let object = value as? [String: Any]
-                        if isUpdate {
-                            return String(localized: "\(intValue(object?["modifiedCount"]) ?? 0) modifiés sur \(intValue(object?["matchedCount"]) ?? 0) trouvés · journalisé")
-                        }
-                        return String(localized: "\(intValue(object?["deletedCount"]) ?? 0) supprimés · journalisé")
-                    }
-                }
-            }
-        case "createIndex":
-            guard let keys = args.first as? OrderedObject else { return fail(ConsoleError(message: String(localized: "createIndex : des clés { champ: 1 } attendues")), done) }
-            params["keys"] = keys.pairs.map { [$0.key, $0.value] }
-            if let options = args.dropFirst().first as? OrderedObject {
-                for (key, value) in options.pairs where ["name", "unique", "sparse", "hidden", "expireAfterSeconds", "partialFilterExpression", "collation"].contains(key) {
-                    params[key] = value
-                }
-            }
-            confirmProduction(String(localized: "Créer cet index sur « \(name) » ?")) { [weak self] ok in
-                guard let self, ok else { return done() }
-                self.write("indexes.create", params, collection: name, done: done) { value in
-                    String(localized: "index créé : \((value as? [String: Any])?["name"] as? String ?? "")")
-                }
-            }
-        case "getIndexes":
-            request("indexes.list", params) { [weak self] result in
-                guard let self else { return }
-                switch result {
-                case .success(let value): self.print(prettyJSON((value as? [String: Any])?["indexes"] ?? []), style: .result)
-                case .failure(let error): return self.fail(error, done)
-                }
-                done()
-            }
-        case "stats":
-            request("database.command", base.merging(["command": OrderedObject([("collStats", name)])]) { $1 }) { [weak self] result in
-                guard let self else { return }
-                switch result {
-                case .success(let value): self.print(prettyJSON((value as? [String: Any])?["result"] ?? value), style: .result)
-                case .failure(let error): return self.fail(error, done)
-                }
-                done()
-            }
-        case "drop":
-            guard AppSettings.allowDestructive else {
-                return fail(ConsoleError(message: String(localized: "drop : opération destructive désactivée dans les Réglages")), done)
-            }
-            confirm(String(localized: "Supprimer la collection « \(name) » ?"), requireName: true) { [weak self] ok in
-                guard let self, ok else { return done() }
-                self.write("collections.drop", params, collection: name, done: done) { _ in String(localized: "collection supprimée") }
-            }
-        default:
-            fail(ConsoleError(message: String(localized: ".\(method)() n’est pas pris en charge dans la console")), done)
-        }
-    }
-
-    private func count(_ params: [String: Any], done: @escaping () -> Void) {
-        request("documents.count", params) { [weak self] result in
-            guard let self else { return }
-            switch result {
-            case .success(let value): self.print(grouped(intValue((value as? [String: Any])?["count"]) ?? 0), style: .result)
-            case .failure(let error): return self.fail(error, done)
-            }
+        stopButton.isHidden = false
+        shell.run(text) { [weak self] in
+            self?.stopButton.isHidden = true
             done()
         }
     }
 
-    /// The filter a write goes to and how many documents it touches: all those matching, or the first one.
-    private func resolveTarget(_ params: [String: Any], many: Bool, done: @escaping ((filter: Any, count: Int?)?) -> Void) {
-        if many {
-            request("documents.count", params) { result in
-                let count = (try? result.get()).flatMap { intValue(($0 as? [String: Any])?["count"]) }
-                done(count.map { (params["filter"] ?? [String: Any](), $0) })
-            }
-            return
-        }
-        var find = params
-        find["limit"] = 1
-        find["projection"] = ["_id": 1]
-        find["update"] = nil
-        request("documents.find", find) { result in
-            guard let id = (try? result.get()).flatMap({ documentList($0).first?["_id"] }) else { return done(nil) }
-            done((["_id": id], 1))
-        }
+    @objc private func stopRun(_ sender: Any?) {
+        shell.cancel()
+        queue.removeAll()
+        print(String(localized: "arrêt demandé : la commande en cours s’arrête à son prochain appel à la base"), style: .warning)
     }
 
-    private func write(
-        _ method: String, _ params: [String: Any], collection: String? = nil, done: @escaping () -> Void, message: @escaping (Any) -> String
-    ) {
-        request(method, params) { [weak self] result in
-            guard let self else { return }
-            switch result {
-            case .success(let value):
-                self.print(message(value), style: .result)
-                self.onWrote?(self.database, collection ?? "")
-            case .failure(let error):
-                return self.fail(error, done)
-            }
-            done()
-        }
-    }
-
-    private func confirmProduction(_ question: String, then: @escaping (Bool) -> Void) {
-        guard favorite.production else { return then(true) }
-        confirm(question, requireName: true, then: then)
-    }
 
     /// Asks before a write: on production (or for `requireName`), the database name must be typed.
     private func confirm(_ question: String, requireName: Bool, always: Bool = true, then: @escaping (Bool) -> Void) {
@@ -892,18 +510,6 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             self.productionGate = nil
             then(response == .alertFirstButtonReturn && (!requireName || field?.stringValue == self.database))
-        }
-    }
-
-    /// A parsed value back to shell text, for the engine's paste reader (ordered objects keep their key order).
-    private static func shellText(_ value: Any) -> String {
-        switch value {
-        case let object as OrderedObject:
-            return "{" + object.pairs.map { compactJSON($0.key) + ":" + shellText($0.value) }.joined(separator: ",") + "}"
-        case let array as [Any]:
-            return "[" + array.map(shellText).joined(separator: ",") + "]"
-        default:
-            return compactJSON(value)
         }
     }
 }
@@ -1017,6 +623,44 @@ final class ConsoleEditor: NSTextView {
     override func mouseDown(with event: NSEvent) {
         anchor = nil
         super.mouseDown(with: event)
+    }
+
+    // MARK: Colors
+
+    private static let rules: [(NSRegularExpression, NSColor)] = {
+        func color(light: UInt32, dark: UInt32) -> NSColor {
+            NSColor(name: nil) { appearance in
+                let hex = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+                return NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+            }
+        }
+        let patterns: [(String, NSColor)] = [
+            (#"\b(const|let|var|function|return|if|else|for|while|do|of|in|new|this|typeof|instanceof|break|continue|throw|try|catch|finally|switch|case|default|class|async|await)\b"#, color(light: 0xAD3DA4, dark: 0xFF7AB2)),
+            (#"\b(db|ObjectId|ISODate|NumberLong|NumberInt|NumberDecimal|Long|Decimal128|print|printjson|use|show)\b"#, color(light: 0x3E6FB0, dark: 0x6BB8FF)),
+            (#"\$[A-Za-z_]+"#, color(light: 0x7A4BC2, dark: 0xD0A8FF)),
+            (#"\b(true|false|null|undefined)\b|\b-?\d+(\.\d+)?\b"#, color(light: 0x1C59C9, dark: 0xD9C97C)),
+            (#""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`"#, color(light: 0xC41A16, dark: 0xFC6A5D)),
+            (#"//[^\n]*"#, color(light: 0x707F8C, dark: 0x7F8C98)),
+        ]
+        return patterns.compactMap { pattern, color in (try? NSRegularExpression(pattern: pattern)).map { ($0, color) } }
+    }()
+
+    override func didChangeText() {
+        super.didChangeText()
+        highlight()
+    }
+
+    /// Keywords, the shell's names, operators, numbers, strings and comments, as temporary colors (not in the undo).
+    func highlight() {
+        guard let layout = layoutManager else { return }
+        let text = string
+        let whole = NSRange(location: 0, length: (text as NSString).length)
+        layout.removeTemporaryAttribute(.foregroundColor, forCharacterRange: whole)
+        for (expression, color) in Self.rules {
+            for match in expression.matches(in: text, range: whole) {
+                layout.addTemporaryAttribute(.foregroundColor, value: color, forCharacterRange: match.range)
+            }
+        }
     }
 }
 
