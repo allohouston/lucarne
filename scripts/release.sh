@@ -157,7 +157,10 @@ else
   SIGNING=(CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=Developer ID Application" PROVISIONING_PROFILE_SPECIFIER=)
 fi
 
-log "Archiving scheme $SCHEME (Release)"
+# Each upload to App Store Connect needs a build number of its own: the date and time, always increasing.
+BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
+
+log "Archiving scheme $SCHEME (Release), build $BUILD_NUMBER"
 xcodebuild archive \
   -project "$PROJECT" \
   -scheme "$SCHEME" \
@@ -165,6 +168,7 @@ xcodebuild archive \
   -destination "generic/platform=macOS" \
   -archivePath "$ARCHIVE" \
   DEVELOPMENT_TEAM="$TEAM_ID" \
+  CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
   "${SIGNING[@]}"
 
 # --- App Store Connect -------------------------------------------------------------
