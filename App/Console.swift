@@ -197,6 +197,11 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
     private var database: String
     private let editor = ConsoleEditor()
     private let output = NSTextView()
+    private let outputScroll = NSScrollView()
+    private let outputTabs = NSSegmentedControl()
+    private let resultSummary = NSTextField(labelWithString: "")
+    private let resultsTable = ResultsTable()
+    private let split = NSSplitView()
     private let placeLabel = NSTextField(labelWithString: "")
     private let openButton = NSButton(title: String(localized: "Ouvrir dans la table"), target: nil, action: nil)
     private let spinner = NSProgressIndicator()
@@ -241,49 +246,49 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
     private func build(initial: String?) {
         guard let window else { return }
         let accent = favoriteColor(favorite.color) ?? .controlAccentColor
+
+        // Toolbar: where the console runs, then its actions.
         let icon = NSImageView(image: NSImage(systemSymbolName: "terminal.fill", accessibilityDescription: nil) ?? NSImage())
-        icon.symbolConfiguration = .init(pointSize: 15, weight: .semibold)
+        icon.symbolConfiguration = .init(pointSize: 13, weight: .semibold)
         icon.contentTintColor = accent
-        placeLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+        placeLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         placeLabel.lineBreakMode = .byTruncatingMiddle
         placeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let run = NSButton(title: String(localized: "Exécuter"), target: self, action: #selector(runCurrent(_:)))
-        run.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
-        run.imagePosition = .imageLeading
-        run.bezelColor = .controlAccentColor
-        run.controlSize = .large
-        run.font = .systemFont(ofSize: 13, weight: .semibold)
-        run.toolTip = String(localized: "Exécuter la commande sous le curseur, ou la sélection (⌘↩)")
-        let runAll = NSButton(title: String(localized: "Tout exécuter"), target: self, action: #selector(runAll(_:)))
-        runAll.controlSize = .large
-        runAll.toolTip = String(localized: "Exécuter toutes les commandes, dans l’ordre (⇧⌘↩)")
+        let run = toolbarButton("play.fill", String(localized: "Exécuter"), String(localized: "Exécuter la commande sous le curseur, ou la sélection (⌘↩)"), #selector(runCurrent(_:)))
+        run.contentTintColor = .systemGreen
+        let runAll = toolbarButton("forward.end.fill", String(localized: "Tout exécuter"), String(localized: "Exécuter toutes les commandes, dans l’ordre (⇧⌘↩)"), #selector(runAll(_:)))
+        runAll.contentTintColor = .systemGreen
+        openButton.image = NSImage(systemSymbolName: "tablecells", accessibilityDescription: nil)
+        openButton.imagePosition = .imageLeading
+        openButton.bezelStyle = .accessoryBarAction
         openButton.target = self
         openButton.action = #selector(openInTable(_:))
-        openButton.controlSize = .large
         openButton.isEnabled = false
         openButton.toolTip = String(localized: "Ouvrir le dernier find dans la table de la fenêtre principale")
-        let clear = NSButton(image: NSImage(systemSymbolName: "trash", accessibilityDescription: String(localized: "Effacer la sortie")) ?? NSImage(),
-                             target: self, action: #selector(clearOutput(_:)))
-        clear.bezelStyle = .accessoryBarAction
-        clear.toolTip = String(localized: "Effacer la sortie (⌘K)")
+        let clear = toolbarButton("trash", String(localized: "Effacer"), String(localized: "Effacer la sortie (⌘K)"), #selector(clearOutput(_:)))
         clear.keyEquivalent = "k"
         clear.keyEquivalentModifierMask = .command
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
-        let header = NSStackView(views: [icon, placeLabel, spinner, NSView(), clear, openButton, runAll, run])
-        header.spacing = 8
-        header.alignment = .centerY
-        header.edgeInsets = NSEdgeInsets(top: 10, left: 14, bottom: 10, right: 14)
-        header.translatesAutoresizingMaskIntoConstraints = false
+        let toolbar = NSStackView(views: [icon, placeLabel, toolbarDivider(), run, runAll, toolbarDivider(), openButton, clear, NSView(), spinner])
+        toolbar.spacing = 6
+        toolbar.alignment = .centerY
+        toolbar.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
+        let toolbarBand = ToolbarBand()
+        toolbarBand.translatesAutoresizingMaskIntoConstraints = false
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+        toolbarBand.addSubview(toolbar)
 
+        // Editor, with line numbers.
         editor.font = .monospacedSystemFont(ofSize: 13.5, weight: .regular)
         editor.isRichText = false
         editor.allowsUndo = true
         editor.isAutomaticQuoteSubstitutionEnabled = false
         editor.isAutomaticDashSubstitutionEnabled = false
         editor.isAutomaticTextReplacementEnabled = false
-        editor.textContainerInset = NSSize(width: 8, height: 10)
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.textContainerInset = NSSize(width: 6, height: 8)
         editor.isVerticallyResizable = true
         editor.autoresizingMask = [.width]
         editor.textContainer?.widthTracksTextView = true
@@ -293,66 +298,145 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         let editorScroll = NSScrollView()
         editorScroll.hasVerticalScroller = true
         editorScroll.documentView = editor
-        let hint = NSTextField(labelWithString: String(localized: "db.coll.find({…}).sort({…}).limit(n) · aggregate([…]) · countDocuments · distinct · insertOne/Many · updateOne/Many · deleteOne/Many · createIndex · getIndexes · db.runCommand({…}) · show collections · use base   —   ⌘↩ exécute · ⌥↑ ⌥↓ historique"))
-        hint.font = .systemFont(ofSize: 11)
-        hint.textColor = .tertiaryLabelColor
-        hint.lineBreakMode = .byTruncatingTail
-        let editorBox = NSStackView(views: [editorScroll, hint])
-        editorBox.orientation = .vertical
-        editorBox.spacing = 4
-        editorBox.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 6, right: 0)
-        hint.leadingAnchor.constraint(equalTo: editorBox.leadingAnchor, constant: 12).isActive = true
-        editorScroll.widthAnchor.constraint(equalTo: editorBox.widthAnchor).isActive = true
+        editorScroll.hasVerticalRuler = true
+        editorScroll.verticalRulerView = LineNumberRuler(textView: editor)
+        editorScroll.rulersVisible = true
+
+        // Below: the documents in a table, or the raw output.
+        outputTabs.segmentStyle = .automatic
+        outputTabs.segmentCount = 2
+        outputTabs.setLabel(String(localized: "Résultats"), forSegment: 0)
+        outputTabs.setLabel(String(localized: "Sortie"), forSegment: 1)
+        outputTabs.setImage(NSImage(systemSymbolName: "tablecells", accessibilityDescription: nil), forSegment: 0)
+        outputTabs.setImage(NSImage(systemSymbolName: "text.alignleft", accessibilityDescription: nil), forSegment: 1)
+        outputTabs.selectedSegment = 1
+        outputTabs.target = self
+        outputTabs.action = #selector(outputTabChanged(_:))
+        outputTabs.controlSize = .small
+        resultSummary.font = .systemFont(ofSize: 12, weight: .medium)
+        resultSummary.textColor = .secondaryLabelColor
+        resultSummary.lineBreakMode = .byTruncatingTail
+        resultSummary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let outputBar = NSStackView(views: [outputTabs, resultSummary])
+        outputBar.spacing = 10
+        outputBar.alignment = .centerY
+        outputBar.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
+        let outputBand = ToolbarBand()
+        outputBand.translatesAutoresizingMaskIntoConstraints = false
+        outputBar.translatesAutoresizingMaskIntoConstraints = false
+        outputBand.addSubview(outputBar)
 
         output.isEditable = false
         output.isSelectable = true
         output.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
-        output.textContainerInset = NSSize(width: 8, height: 10)
+        output.textContainerInset = NSSize(width: 8, height: 8)
         output.isVerticallyResizable = true
         output.autoresizingMask = [.width]
         output.textContainer?.widthTracksTextView = true
         output.backgroundColor = NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.1, alpha: 1) : NSColor(white: 0.975, alpha: 1)
         }
-        let outputScroll = NSScrollView()
         outputScroll.hasVerticalScroller = true
         outputScroll.documentView = output
+        outputScroll.translatesAutoresizingMaskIntoConstraints = false
+        resultsTable.translatesAutoresizingMaskIntoConstraints = false
+        resultsTable.isHidden = true
 
-        let split = NSSplitView()
+        let bottom = NSView()
+        for view in [outputBand, outputScroll, resultsTable] { bottom.addSubview(view) }
+        NSLayoutConstraint.activate([
+            outputBand.topAnchor.constraint(equalTo: bottom.topAnchor),
+            outputBand.leadingAnchor.constraint(equalTo: bottom.leadingAnchor),
+            outputBand.trailingAnchor.constraint(equalTo: bottom.trailingAnchor),
+            outputBand.heightAnchor.constraint(equalToConstant: 32),
+            outputBar.leadingAnchor.constraint(equalTo: outputBand.leadingAnchor),
+            outputBar.trailingAnchor.constraint(equalTo: outputBand.trailingAnchor),
+            outputBar.centerYAnchor.constraint(equalTo: outputBand.centerYAnchor),
+            outputScroll.topAnchor.constraint(equalTo: outputBand.bottomAnchor),
+            outputScroll.leadingAnchor.constraint(equalTo: bottom.leadingAnchor),
+            outputScroll.trailingAnchor.constraint(equalTo: bottom.trailingAnchor),
+            outputScroll.bottomAnchor.constraint(equalTo: bottom.bottomAnchor),
+            resultsTable.topAnchor.constraint(equalTo: outputBand.bottomAnchor),
+            resultsTable.leadingAnchor.constraint(equalTo: bottom.leadingAnchor),
+            resultsTable.trailingAnchor.constraint(equalTo: bottom.trailingAnchor),
+            resultsTable.bottomAnchor.constraint(equalTo: bottom.bottomAnchor),
+        ])
+
         split.isVertical = false
-        split.dividerStyle = .thin
-        split.addArrangedSubview(editorBox)
-        split.addArrangedSubview(outputScroll)
+        split.dividerStyle = .paneSplitter
+        split.addArrangedSubview(editorScroll)
+        split.addArrangedSubview(bottom)
+        split.setHoldingPriority(.init(260), forSubviewAt: 0)
+        split.setHoldingPriority(.init(250), forSubviewAt: 1)
         split.translatesAutoresizingMaskIntoConstraints = false
-        let rule = NSBox()
-        rule.boxType = .separator
-        rule.translatesAutoresizingMaskIntoConstraints = false
+        editorScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
+        bottom.heightAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
 
         let content = NSView()
-        content.addSubview(header)
-        content.addSubview(rule)
+        content.addSubview(toolbarBand)
         content.addSubview(split)
         window.contentView = content
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: content.topAnchor),
-            header.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            rule.topAnchor.constraint(equalTo: header.bottomAnchor),
-            rule.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            rule.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            split.topAnchor.constraint(equalTo: rule.bottomAnchor),
+            toolbarBand.topAnchor.constraint(equalTo: content.topAnchor),
+            toolbarBand.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            toolbarBand.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            toolbarBand.heightAnchor.constraint(equalToConstant: 40),
+            toolbar.leadingAnchor.constraint(equalTo: toolbarBand.leadingAnchor),
+            toolbar.trailingAnchor.constraint(equalTo: toolbarBand.trailingAnchor),
+            toolbar.centerYAnchor.constraint(equalTo: toolbarBand.centerYAnchor),
+            split.topAnchor.constraint(equalTo: toolbarBand.bottomAnchor),
             split.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             split.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             split.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            editorBox.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
         ])
-        content.layoutSubtreeIfNeeded()
-        split.setPosition(220, ofDividerAt: 0)
         window.initialFirstResponder = editor
         print(String(localized: "Console sur \(favorite.name) › \(database)."), style: .note)
+        print(String(localized: "⌘↩ exécute la commande sous le curseur (ou la sélection), ⇧⌘↩ tout le script, ⌥↑ ⌥↓ l’historique."), style: .note)
+        print(String(localized: "find, findOne, aggregate, distinct, countDocuments, insertOne/Many, updateOne/Many, deleteOne/Many, createIndex, getIndexes, stats, db.runCommand({…}), show dbs, show collections, use <base>."), style: .note)
         if favorite.production {
             print(String(localized: "Production : chaque écriture demande le nom de la base."), style: .warning)
         }
+    }
+
+    override func showWindow(_ sender: Any?) {
+        super.showWindow(sender)
+        // Once laid out: the editor gets about a third of the height, the results the rest.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.split.setPosition(max(140, self.split.bounds.height * 0.34), ofDividerAt: 0)
+        }
+    }
+
+    private func toolbarButton(_ symbol: String, _ title: String, _ tip: String, _ action: Selector) -> NSButton {
+        let button = symbolButton(symbol, title: title, tip: tip, target: self, action: action)
+        button.font = .systemFont(ofSize: 12.5, weight: .medium)
+        return button
+    }
+
+    @objc private func outputTabChanged(_ sender: NSSegmentedControl) {
+        showTab(sender.selectedSegment)
+    }
+
+    /// 0: the documents in a table; 1: the raw output.
+    private func showTab(_ index: Int) {
+        outputTabs.selectedSegment = index
+        resultsTable.isHidden = index != 0
+        outputScroll.isHidden = index != 0 ? false : true
+    }
+
+    /// Documents a command returned: in the table, the tab brought to the front.
+    private func showDocuments(_ documents: [[String: Any]], fields: [String], summary: String) {
+        resultSummary.textColor = .secondaryLabelColor
+        resultsTable.rootTitle = String(localized: "Résultats")
+        resultsTable.show(documents: documents, fields: fields.isEmpty ? columnKeys(in: documents) : fields)
+        resultSummary.stringValue = summary
+        showTab(0)
+    }
+
+    /// A count or a message: in the raw output, and in the bar.
+    private func showMessage(_ summary: String) {
+        resultSummary.stringValue = summary
+        showTab(1)
     }
 
     private func updatePlace() {
@@ -387,6 +471,13 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         let storage = output.textStorage
         storage?.append(NSAttributedString(string: text + "\n", attributes: [.font: font, .foregroundColor: color]))
         output.scrollToEndOfDocument(nil)
+        // A count, a write's outcome or an error: shown in the bar too, the raw output in front.
+        if style == .result || style == .error {
+            let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+            resultSummary.stringValue = String(line.prefix(160))
+            resultSummary.textColor = style == .error ? .systemRed : .secondaryLabelColor
+            showTab(1)
+        }
     }
 
     @objc private func clearOutput(_ sender: Any?) {
@@ -562,17 +653,11 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
                 switch result {
                 case .success(let value):
                     let documents = documentList(value)
-                    if method == "findOne" {
-                        self.print(documents.first.map(prettyJSON) ?? "null", style: .result)
-                    } else {
-                        for document in documents { self.print(prettyJSON(document), style: .result) }
-                        let shown = countText(documents.count, one: String(localized: "document"), many: String(localized: "documents"))
-                        if limit == nil, documents.count >= Self.shownLimit {
-                            self.print(String(localized: "\(shown) affichés : .limit(n) pour en voir plus, ou « Ouvrir dans la table »"), style: .note)
-                        } else {
-                            self.print(shown, style: .note)
-                        }
-                    }
+                    let shown = countText(documents.count, one: String(localized: "document"), many: String(localized: "documents"))
+                    let summary = limit == nil && documents.count >= Self.shownLimit
+                        ? String(localized: "\(shown) affichés : .limit(n) pour en voir plus, ou « Ouvrir dans la table »") : shown
+                    self.print(summary, style: .note)
+                    self.showDocuments(documents, fields: fieldList(value), summary: "\(name) · \(summary)")
                 case .failure(let error): return self.fail(error, done)
                 }
                 done()
@@ -613,9 +698,9 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
                     switch result {
                     case .success(let value):
                         let documents = documentList(value)
-                        for document in documents.prefix(Self.shownLimit) { self.print(prettyJSON(document), style: .result) }
-                        let more = documents.count > Self.shownLimit ? String(localized: " (\(Self.shownLimit) affichés)") : ""
-                        self.print(countText(documents.count, one: String(localized: "document"), many: String(localized: "documents")) + more, style: .note)
+                        let summary = countText(documents.count, one: String(localized: "document"), many: String(localized: "documents"))
+                        self.print(summary, style: .note)
+                        self.showDocuments(documents, fields: fieldList(value), summary: "\(name) · aggregate · \(summary)")
                         if writes { self.onWrote?(self.database, name) }
                     case .failure(let error): return self.fail(error, done)
                     }
@@ -839,5 +924,66 @@ final class ConsoleEditor: NSTextView {
             return
         }
         super.keyDown(with: event)
+    }
+}
+
+/// Line numbers beside the console's editor.
+final class LineNumberRuler: NSRulerView {
+    private weak var textView: NSTextView?
+
+    init(textView: NSTextView) {
+        self.textView = textView
+        super.init(scrollView: textView.enclosingScrollView, orientation: .verticalRuler)
+        clientView = textView
+        ruleThickness = 40
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: NSText.didChangeNotification, object: textView)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(refresh), name: NSView.boundsDidChangeNotification, object: textView.enclosingScrollView?.contentView
+        )
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    @objc private func refresh() {
+        needsDisplay = true
+    }
+
+    override func drawHashMarksAndLabels(in rect: NSRect) {
+        guard let textView, let layout = textView.layoutManager, let container = textView.textContainer else { return }
+        NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.13, alpha: 1) : NSColor(white: 0.955, alpha: 1)
+        }.setFill()
+        bounds.fill()
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.tertiaryLabelColor,
+        ]
+        let text = textView.string as NSString
+        let visible = textView.visibleRect
+        let glyphs = layout.glyphRange(forBoundingRect: visible, in: container)
+        let characters = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        var line = text.substring(to: characters.location).components(separatedBy: "\n").count
+        var index = characters.location
+        let inset = textView.textContainerInset.height
+        func draw(_ number: Int, at y: CGFloat) {
+            let label = "\(number)" as NSString
+            let size = label.size(withAttributes: attributes)
+            let point = convert(NSPoint(x: 0, y: y), from: textView)
+            label.draw(at: NSPoint(x: ruleThickness - size.width - 8, y: point.y + 1), withAttributes: attributes)
+        }
+        while index < NSMaxRange(characters) {
+            let lineRange = text.lineRange(for: NSRange(location: index, length: 0))
+            let glyph = layout.glyphIndexForCharacter(at: lineRange.location)
+            let fragment = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            draw(line, at: fragment.minY + inset)
+            line += 1
+            index = NSMaxRange(lineRange)
+        }
+        if text.length == 0 || text.hasSuffix("\n") {
+            let fragment = layout.extraLineFragmentRect
+            draw(line, at: (text.length == 0 ? 0 : fragment.minY) + inset)
+        }
     }
 }

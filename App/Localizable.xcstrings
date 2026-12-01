@@ -12192,6 +12192,86 @@
           }
         }
       }
+    },
+    "Résultats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Results"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résultats"
+          }
+        }
+      }
+    },
+    "Sortie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sortie"
+          }
+        }
+      }
+    },
+    "Effacer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacer"
+          }
+        }
+      }
+    },
+    "⌘↩ exécute la commande sous le curseur (ou la sélection), ⇧⌘↩ tout le script, ⌥↑ ⌥↓ l’historique." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘↩ runs the command at the cursor (or the selection), ⇧⌘↩ the whole script, ⌥↑ ⌥↓ the history."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘↩ exécute la commande sous le curseur (ou la sélection), ⇧⌘↩ tout le script, ⌥↑ ⌥↓ l’historique."
+          }
+        }
+      }
+    },
+    "find, findOne, aggregate, distinct, countDocuments, insertOne/Many, updateOne/Many, deleteOne/Many, createIndex, getIndexes, stats, db.runCommand({…}), show dbs, show collections, use <base>." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "find, findOne, aggregate, distinct, countDocuments, insertOne/Many, updateOne/Many, deleteOne/Many, createIndex, getIndexes, stats, db.runCommand({…}), show dbs, show collections, use <database>."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "find, findOne, aggregate, distinct, countDocuments, insertOne/Many, updateOne/Many, deleteOne/Many, createIndex, getIndexes, stats, db.runCommand({…}), show dbs, show collections, use <base>."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
