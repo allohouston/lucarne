@@ -52,7 +52,7 @@ enum SideAction: Equatable {
     case exportCollection, exportDatabase, analyzeSchema
     case collectionStats, openWithPageSize, openAggregation, duplicateCollection, emptyCollection
     case refreshCollection, refreshAll, disconnectOthers, disconnectAll
-    case importCollection, importDatabase
+    case importCollection, importDatabase, openConsole
     case setColor(String?)
 }
 
@@ -551,6 +551,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             add(String(localized: "Nouvelle collection…"), .createCollection, enabled: writable)
             add(String(localized: "Exporter la base…"), .exportDatabase)
             add(String(localized: "Importer…"), .importDatabase, enabled: writable)
+            add(String(localized: "Ouvrir une console"), .openConsole)
             copy(String(localized: "Copier le nom"), node.name)
             if AppSettings.allowDestructive {
                 menu.addItem(.separator())
@@ -563,6 +564,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             add(String(localized: "Ouvrir dans un nouvel onglet"), .openInTab)
             add(String(localized: "Ouvrir avec une taille de page…"), .openWithPageSize)
             add(String(localized: "Ouvrir l’éditeur d’agrégation"), .openAggregation)
+            add(String(localized: "Ouvrir une console"), .openConsole)
             menu.addItem(.separator())
             add(String(localized: "Statistiques de la collection…"), .collectionStats)
             add(String(localized: "Index…"), .showIndexes)

@@ -1840,6 +1840,22 @@
           }
         }
       }
+    },
+    "commande non autorisée dans la console : %@ (lecture seule)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "command not allowed in the console: %@ (read only)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "commande non autorisée dans la console : %@ (lecture seule)"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

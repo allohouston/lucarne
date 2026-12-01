@@ -2357,6 +2357,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.sidebar.reloadDatabase(connection: id, database: database)
                 }
             }
+        case .openConsole:
+            guard let favorite = sessions.first(where: { $0.id == id }) else { return }
+            let initial = node.kind == .collection ? "db.\(Self.consoleName(node.name)).find({})" : nil
+            showConsole(favorite: favorite, database: database, initial: initial)
         case .importCollection, .importDatabase:
             guard let favorite = sessions.first(where: { $0.id == id }) else { return }
             let collection: String? = action == .importCollection ? node.name : nil
@@ -2455,6 +2459,52 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     private var importer: ImportController?
+    private var consoles: [ConsoleController] = []
+
+    /// A collection name as the console writes it: `db.name`, or `db["odd-name"]`.
+    private static func consoleName(_ name: String) -> String {
+        let plain = name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "$" } && !(name.first?.isNumber ?? true)
+        return plain ? name : "[" + compactJSON(name) + "]"
+    }
+
+    /// The console on the open connection: the database on screen, prefilled with a find on its collection.
+    @objc func openConsole(_ sender: Any?) {
+        guard let id = activeId, let favorite = sessions.first(where: { $0.id == id }) else {
+            showStatus(String(localized: "aucune connexion"), ok: false)
+            return
+        }
+        let database = selection?.database ?? databasesByConnection[id]?.first ?? "test"
+        let initial = selection.map { "db.\(Self.consoleName($0.collection)).find({})" }
+        showConsole(favorite: favorite, database: database, initial: initial)
+    }
+
+    private func showConsole(favorite: Favorite, database: String, initial: String?) {
+        guard let rpc else { return }
+        let console = ConsoleController(rpc: rpc, favorite: favorite, database: database, initial: initial)
+        console.onClose = { [weak self, weak console] in self?.consoles.removeAll { $0 === console } }
+        console.onWrote = { [weak self] database, collection in
+            guard let self else { return }
+            self.sidebar.reloadDatabase(connection: favorite.id, database: database)
+            if self.activeId == favorite.id, self.selection?.database == database, self.selection?.collection == collection {
+                self.runFind(database: database, collection: collection, record: false)
+            }
+        }
+        console.onOpenInTable = { [weak self] database, collection, query in
+            guard let self else { return }
+            self.window?.makeKeyAndOrderFront(nil)
+            self.focus(favorite.id)
+            self.moveToTab(of: favorite.id, browsing: true, title: collection)
+            self.selection = (database, collection)
+            self.queryFields.write(query)
+            if query.limit == nil { self.limitField.stringValue = "50" }
+            self.queryBuilder.load(text: self.filterField.stringValue)
+            self.resetPage()
+            self.runFind(database: database, collection: collection, record: true)
+        }
+        consoles.append(console)
+        console.window?.center()
+        console.showWindow(nil)
+    }
 
     private func startImport(_ target: ImportTarget) {
         guard let rpc, let window else { return }

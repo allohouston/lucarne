@@ -112,6 +112,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         execute.keyEquivalentModifierMask = .command
         queryMenu.addItem(withTitle: String(localized: "Recharger"), action: #selector(MainWindowController.reloadPage(_:)), keyEquivalent: "r")
         queryMenu.addItem(withTitle: String(localized: "Constructeur de requête"), action: #selector(MainWindowController.toggleQueryBuilder(_:)), keyEquivalent: "b")
+        let console = queryMenu.addItem(
+            withTitle: String(localized: "Console…"), action: #selector(MainWindowController.openConsole(_:)), keyEquivalent: "k"
+        )
+        console.keyEquivalentModifierMask = [.command, .option]
         let editQuery = queryMenu.addItem(
             withTitle: String(localized: "Éditer la requête…"), action: #selector(MainWindowController.editQueryText(_:)), keyEquivalent: "e"
         )

@@ -47,7 +47,7 @@ public final class SwiftEngine {
             "collections.list", "collections.stats", "collections.create", "collections.rename", "collections.drop",
             "databases.drop", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
             "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.stats", "export.metadata", "schema.analyze", "schema.sample", "indexes.create", "indexes.modify", "indexes.drop", "indexes.hide", "explain.find",
-            "documents.canonical", "documents.paste", "documents.import", "journal.operations",
+            "documents.canonical", "documents.paste", "documents.import", "database.command", "journal.operations",
             "journal.documents", "journal.restore", "queries.cancel":
             return true
         default:
@@ -566,6 +566,22 @@ public final class SwiftEngine {
                     count += 1
                 }
                 return ["text": text + exporter.footer, "count": count]
+            }
+        case "database.command":
+            // db.runCommand() from the console: commands that only read. A write (or a drop) goes through the
+            // app's own writes, journaled and confirmed.
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let command = try Self.requiredDocument(params, "command")
+                guard let name = command.keys.first, Self.readCommands.contains(name.lowercased()) else {
+                    let name = command.keys.first ?? ""
+                    throw SwiftEngineError.failure(String(localized: "commande non autorisée dans la console : \(name) (lecture seule)", bundle: .module))
+                }
+                let reply = try await self.reconnecting(id) { session in
+                    try await Self.command(session, database, command, writable: false)
+                }
+                return ["result": EJSON.object(from: reply)]
             }
         case "documents.paste":
             run(completion) {
@@ -1785,6 +1801,13 @@ public final class SwiftEngine {
             jumpPrivateKey: ssh["jumpPrivateKey"] as? Data
         )
     }
+
+    /// The commands `db.runCommand` may send from the console: reading only.
+    static let readCommands: Set<String> = [
+        "ping", "buildinfo", "serverstatus", "hostinfo", "dbstats", "collstats", "listcollections", "listindexes",
+        "count", "distinct", "find", "explain", "currentop", "connectionstatus", "getparameter", "ismaster", "hello",
+        "top", "listdatabases", "getlog", "replsetgetstatus", "datasize", "features",
+    ]
 
     private static let pageLimit = 50
 

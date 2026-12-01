@@ -11840,6 +11840,358 @@
           }
         }
       }
+    },
+    "Console…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Console…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Console…"
+          }
+        }
+      }
+    },
+    "Ouvrir une console" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open a Console"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir une console"
+          }
+        }
+      }
+    },
+    "Tout exécuter" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run All"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout exécuter"
+          }
+        }
+      }
+    },
+    "Ouvrir dans la table" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in Table"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir dans la table"
+          }
+        }
+      }
+    },
+    "Exécuter la commande sous le curseur, ou la sélection (⌘↩)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run the command at the cursor, or the selection (⌘↩)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exécuter la commande sous le curseur, ou la sélection (⌘↩)"
+          }
+        }
+      }
+    },
+    "Exécuter toutes les commandes, dans l’ordre (⇧⌘↩)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run every command, in order (⇧⌘↩)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exécuter toutes les commandes, dans l’ordre (⇧⌘↩)"
+          }
+        }
+      }
+    },
+    "Ouvrir le dernier find dans la table de la fenêtre principale" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the last find in the main window's table"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir le dernier find dans la table de la fenêtre principale"
+          }
+        }
+      }
+    },
+    "Effacer la sortie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Output"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacer la sortie"
+          }
+        }
+      }
+    },
+    "Effacer la sortie (⌘K)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear output (⌘K)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacer la sortie (⌘K)"
+          }
+        }
+      }
+    },
+    "Console sur %@ › %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Console on %1$@ › %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Console sur %@ › %@."
+          }
+        }
+      }
+    },
+    "Production : chaque écriture demande le nom de la base." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Production: every write asks for the database name."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Production : chaque écriture demande le nom de la base."
+          }
+        }
+      }
+    },
+    "Console · %@ › %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Console · %1$@ › %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Console · %@ › %@"
+          }
+        }
+      }
+    },
+    "base courante : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "current database: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "base courante : %@"
+          }
+        }
+      }
+    },
+    "aucun document ne correspond" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no document matches"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aucun document ne correspond"
+          }
+        }
+      }
+    },
+    "%@ affichés : .limit(n) pour en voir plus, ou « Ouvrir dans la table »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ shown: .limit(n) to see more, or “Open in Table”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ affichés : .limit(n) pour en voir plus, ou « Ouvrir dans la table »"
+          }
+        }
+      }
+    },
+    "commande inconnue : elle commence par db., show ou use" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unknown command: it starts with db., show or use"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "commande inconnue : elle commence par db., show ou use"
+          }
+        }
+      }
+    },
+    "%@ insérés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ inserted"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ insérés"
+          }
+        }
+      }
+    },
+    "%lld insérés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld inserted"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld insérés"
+          }
+        }
+      }
+    },
+    "%lld modifiés sur %lld trouvés · journalisé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld modified of %2$lld matched · journaled"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld modifiés sur %lld trouvés · journalisé"
+          }
+        }
+      }
+    },
+    "%lld supprimés · journalisé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld deleted · journaled"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld supprimés · journalisé"
+          }
+        }
+      }
+    },
+    "%@ › %@. Tapez le nom de la base pour confirmer." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ › %2$@. Type the database name to confirm."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ › %@. Tapez le nom de la base pour confirmer."
+          }
+        }
+      }
+    },
+    "%@ › %@. Les documents sont journalisés avant l’écriture." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ › %2$@. The documents are journaled before the write."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ › %@. Les documents sont journalisés avant l’écriture."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
