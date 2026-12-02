@@ -92,6 +92,7 @@ final class CollisionSheet: NSObject {
     private let copyButton = NSButton()
     private let taken: Set<String>
     private var targetProduction = false
+    private var presented: CollisionSheet?
     private var done: ((Answer?) -> Void)?
 
     /// `sameCollection`: the source is the target itself (same connection and database): only another name or skip.
@@ -238,6 +239,8 @@ final class CollisionSheet: NSObject {
 
     func begin(on parent: NSWindow, done: @escaping (Answer?) -> Void) {
         self.done = done
+        // The buttons and popups only point weakly at this object: it keeps itself alive while shown.
+        presented = self
         window.initialFirstResponder = modePopup
         parent.beginSheet(window)
     }
@@ -302,6 +305,7 @@ final class CollisionSheet: NSObject {
         let callback = done
         done = nil
         callback?(answer)
+        presented = nil
     }
 }
 
