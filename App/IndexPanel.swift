@@ -57,6 +57,7 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         table.dataSource = self
         table.delegate = self
         table.usesAlternatingRowBackgroundColors = true
+        table.rowHeight = 24
         table.setAccessibilityLabel(String(localized: "Index de la collection"))
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
@@ -126,9 +127,10 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         let name = selectedIndex?["name"] as? String
         createButton.isEnabled = writable
         hideButton.isEnabled = writable && name != nil && name != "_id_"
-        dropButton.isEnabled = hideButton.isEnabled
-        // « Supprimer… » only when the Settings allow destructive operations; masking an index is the safe way.
-        dropButton.isHidden = !AppSettings.allowDestructive
+        // « Supprimer… » only when the Settings allow destructive operations (masking an index is the safe way);
+        // otherwise greyed, with where to allow it.
+        dropButton.isEnabled = hideButton.isEnabled && AppSettings.allowDestructive
+        dropButton.toolTip = AppSettings.allowDestructive ? nil : String(localized: "Activer dans Réglages › Sécurité")
         modifyButton.isEnabled = hideButton.isEnabled
         hideButton.title = selectedIndex?["hidden"] as? Bool == true ? String(localized: "Afficher") : String(localized: "Masquer")
     }
@@ -219,12 +221,11 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let identifier = tableColumn?.identifier else { return nil }
         let index = indexes[row]
-        let field = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTextField ?? {
-            let field = NSTextField(labelWithString: "")
-            field.identifier = identifier
-            field.lineBreakMode = .byTruncatingTail
-            return field
-        }()
+        // In a cell view, centred in the row.
+        let cell = reusedCell(in: tableView, identifier: "index-\(identifier.rawValue)")
+        guard let field = cell.textField else { return cell }
+        field.alignment = identifier.rawValue == "size" ? .right : .natural
+        field.toolTip = nil
         let hidden = index["hidden"] as? Bool == true
         switch identifier.rawValue {
         case "name":
@@ -232,7 +233,7 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
             field.font = .systemFont(ofSize: 12)
         case "keys":
             field.stringValue = Self.keysText(index)
-            field.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         case "size":
             let name = index["name"] as? String ?? ""
             field.stringValue = sizes[name].map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? ""
@@ -243,13 +244,13 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
             field.stringValue = shown.text
             field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
             field.textColor = shown.unused ? .systemOrange : (hidden ? .secondaryLabelColor : .labelColor)
-            return field
+            return cell
         default:
             field.stringValue = Self.optionsText(index)
             field.font = .systemFont(ofSize: 12)
         }
         field.textColor = hidden ? .secondaryLabelColor : .labelColor
-        return field
+        return cell
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {

@@ -22,8 +22,11 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
     private var productionGate: BulkProductionGate?
     /// Each reload and each new selection drops the answer of the one before.
     private var operationsToken = 0
-    /// Over the empty list of operations, once it has loaded with nothing in it.
+    /// In place of the tables, once the list of operations has loaded with nothing in it.
     private let emptyLabel = NSTextField(labelWithString: String(localized: "Aucune écriture journalisée sur cette connexion."))
+    private let emptyState = NSStackView()
+    /// The tables, hidden (their room kept) while the empty state shows.
+    private var panes: [NSView] = []
     private var documentsToken = 0
 
     init(rpc: AppEngine, favorite: Favorite, collection: (database: String, collection: String)?) {
@@ -59,18 +62,27 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
             ("date", String(localized: "Date"), 200), ("kind", String(localized: "Opération"), 160), ("collection", String(localized: "Collection"), 180),
             ("filter", String(localized: "Filtre"), 220), ("count", String(localized: "Documents"), 80), ("status", String(localized: "Statut"), 100),
         ])
-        emptyLabel.font = .systemFont(ofSize: 13, weight: .regular)
-        emptyLabel.textColor = .secondaryLabelColor
+        let emptyIcon = NSImageView(image: NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil) ?? NSImage())
+        emptyIcon.symbolConfiguration = .init(pointSize: 28, weight: .regular)
+        emptyIcon.contentTintColor = .tertiaryLabelColor
+        emptyIcon.setAccessibilityElement(false)
+        emptyLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        emptyLabel.textColor = .labelColor
         emptyLabel.alignment = .center
-        emptyLabel.isHidden = true
-        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
-        operationsScroll.addSubview(emptyLabel)
-        NSLayoutConstraint.activate([
-            emptyLabel.centerXAnchor.constraint(equalTo: operationsScroll.centerXAnchor),
-            emptyLabel.centerYAnchor.constraint(equalTo: operationsScroll.centerYAnchor, constant: 10),
-            emptyLabel.leadingAnchor.constraint(greaterThanOrEqualTo: operationsScroll.leadingAnchor, constant: 12),
-            emptyLabel.trailingAnchor.constraint(lessThanOrEqualTo: operationsScroll.trailingAnchor, constant: -12),
-        ])
+        let emptySubtitle = NSTextField(wrappingLabelWithString: String(
+            localized: "Les modifications, remplacements et suppressions faits dans Lucarne apparaissent ici, avec de quoi revenir en arrière."
+        ))
+        emptySubtitle.font = .systemFont(ofSize: 11, weight: .regular)
+        emptySubtitle.textColor = .secondaryLabelColor
+        emptySubtitle.alignment = .center
+        emptySubtitle.preferredMaxLayoutWidth = 380
+        emptyState.setViews([emptyIcon, emptyLabel, emptySubtitle], in: .center)
+        emptyState.orientation = .vertical
+        emptyState.alignment = .centerX
+        emptyState.spacing = 6
+        emptyState.setCustomSpacing(10, after: emptyIcon)
+        emptyState.isHidden = true
+        emptyState.translatesAutoresizingMaskIntoConstraints = false
         let documentsScroll = scroll(documentsTable, columns: [("_id", "_id", 160), ("document", String(localized: "Document"), 260)])
         jsonView.isEditable = false
         jsonView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -91,6 +103,9 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         status.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         let content = NSStackView(views: [top, operationsScroll, detail, bottom])
+        // Hidden panes keep their room: the empty state shows over it.
+        content.detachesHiddenViews = false
+        panes = [operationsScroll, detail, restoreDocumentButton, restoreBatchButton]
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 10
@@ -99,6 +114,10 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         let contentView = NSView()
         window.contentView = contentView
         contentView.addSubview(content)
+        contentView.addSubview(emptyState)
+        // The room of the tables, where the empty state is centred.
+        let emptyArea = NSLayoutGuide()
+        contentView.addLayoutGuide(emptyArea)
         let operationsHeight = operationsScroll.heightAnchor.constraint(equalToConstant: 200)
         operationsHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
@@ -112,6 +131,14 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
             operationsHeight,
             operationsScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
             detail.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
+            emptyArea.topAnchor.constraint(equalTo: operationsScroll.topAnchor),
+            emptyArea.bottomAnchor.constraint(equalTo: detail.bottomAnchor),
+            emptyArea.leadingAnchor.constraint(equalTo: operationsScroll.leadingAnchor),
+            emptyArea.trailingAnchor.constraint(equalTo: operationsScroll.trailingAnchor),
+            emptyState.centerXAnchor.constraint(equalTo: emptyArea.centerXAnchor),
+            emptyState.centerYAnchor.constraint(equalTo: emptyArea.centerYAnchor),
+            emptyState.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: 24),
+            emptyState.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -24),
         ])
         if favorite.readOnly { show(String(localized: "connexion en lecture seule : restauration impossible"), ok: true) }
         updateButtons()
@@ -148,6 +175,12 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
     private func show(_ text: String, ok: Bool) {
         status.stringValue = text
         status.textColor = ok ? .secondaryLabelColor : .systemRed
+    }
+
+    /// Nothing journaled: the empty state in place of the tables and the restore buttons.
+    private func showEmptyState(_ empty: Bool) {
+        emptyState.isHidden = !empty
+        panes.forEach { $0.isHidden = empty }
     }
 
     private func updateButtons() {
@@ -190,7 +223,7 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
                     self.emptyLabel.stringValue = self.collection != nil && self.scopePopup.indexOfSelectedItem == 0
                         ? String(localized: "Aucune écriture journalisée sur cette collection.")
                         : String(localized: "Aucune écriture journalisée sur cette connexion.")
-                    self.emptyLabel.isHidden = !self.operations.isEmpty
+                    self.showEmptyState(self.operations.isEmpty)
                     let row = self.operations.firstIndex { intValue($0["id"]) == operation } ?? (self.operations.isEmpty ? nil : 0)
                     if let row {
                         self.operationsTable.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
@@ -202,7 +235,7 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
                 case .failure(let error):
                     self.operations = []
                     self.operationsTable.reloadData()
-                    self.emptyLabel.isHidden = true
+                    self.showEmptyState(false)
                     self.loadDocuments()
                     self.show(error.localizedDescription, ok: false)
                 }

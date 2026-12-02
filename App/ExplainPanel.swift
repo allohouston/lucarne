@@ -25,12 +25,30 @@ final class ExplainPanelController: NSWindowController {
         }
 
         let summary = ExplainSummary(explain: explain)
-        let headline = NSTextField(labelWithString: Self.headline(summary))
-        headline.font = .systemFont(ofSize: 17, weight: .semibold)
-        headline.textColor = summary.collectionScan ? .systemRed : (summary.indexes.isEmpty ? .labelColor : .systemGreen)
-        headline.lineBreakMode = .byWordWrapping
+        let headline = NSTextField(wrappingLabelWithString: Self.headline(summary))
+        headline.font = .systemFont(ofSize: 15, weight: .semibold)
+        headline.textColor = .labelColor
         headline.maximumNumberOfLines = 2
         headline.setAccessibilityLabel(Self.headline(summary))
+        headline.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // The color is in the mark beside the title, not in its text: orange for a full scan, green for an index.
+        var headViews: [NSView] = []
+        let markSymbol: (name: String, tint: NSColor)? = summary.collectionScan
+            ? ("exclamationmark.triangle.fill", .systemOrange)
+            : (summary.indexes.isEmpty ? nil : ("checkmark.circle.fill", .systemGreen))
+        if let (symbol, tint) = markSymbol.map({ ($0.name, $0.tint) }) {
+            let mark = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+            mark.symbolConfiguration = .init(pointSize: 15, weight: .semibold)
+            mark.contentTintColor = tint
+            mark.setAccessibilityElement(false)
+            mark.setContentHuggingPriority(.required, for: .horizontal)
+            headViews.append(mark)
+        }
+        headViews.append(headline)
+        let head = NSStackView(views: headViews)
+        head.orientation = .horizontal
+        head.alignment = .firstBaseline
+        head.spacing = 8
         let advice = NSTextField(wrappingLabelWithString: Self.advice(summary))
         advice.font = .systemFont(ofSize: 12)
         advice.textColor = .secondaryLabelColor
@@ -43,24 +61,23 @@ final class ExplainPanelController: NSWindowController {
 
         let figures = NSGridView(views: [
             Self.row(String(localized: "Documents renvoyés"), summary.returned.map(Self.number) ?? "—"),
-            Self.row(String(localized: "Documents examinés"), summary.docsExamined.map(Self.number) ?? "—", alert: summary.collectionScan),
+            Self.row(String(localized: "Documents examinés"), summary.docsExamined.map(Self.number) ?? "—", alert: Self.wasteful(summary)),
             Self.row(String(localized: "Clés d’index examinées"), summary.keysExamined.map(Self.number) ?? "—"),
             Self.row(String(localized: "Examinés par document renvoyé"), summary.examinedPerReturned.map { String(format: "%.1f", $0) } ?? "—"),
             Self.row(String(localized: "Temps d’exécution"), summary.milliseconds.map { String(localized: "\($0) ms") } ?? "—"),
             Self.row(String(localized: "Étapes"), summary.stages.isEmpty ? "—" : summary.stages.joined(separator: " ← ")),
             Self.row(String(localized: "Plans écartés"), String(summary.rejectedPlans)),
         ])
-        figures.column(at: 0).xPlacement = .trailing
+        figures.column(at: 0).xPlacement = .leading
+        figures.column(at: 1).xPlacement = .leading
         figures.rowSpacing = 6
         figures.columnSpacing = 12
 
         rawButton.target = self
         rawButton.action = #selector(toggleRaw(_:))
         rawButton.bezelStyle = .rounded
-        let close = NSButton(title: String(localized: "Fermer"), target: self, action: #selector(closePanel(_:)))
-        close.bezelStyle = .rounded
-        close.keyEquivalent = "\r"
-        let buttons = NSStackView(views: [rawButton, NSView(), close])
+        // No « Fermer »: the close box, Escape and ⌘W close the window.
+        let buttons = NSStackView(views: [rawButton, NSView()])
         buttons.orientation = .horizontal
 
         let textView = rawScroll.documentView as? NSTextView
@@ -70,7 +87,7 @@ final class ExplainPanelController: NSWindowController {
         rawScroll.borderType = .bezelBorder
         rawScroll.isHidden = true
 
-        let content = NSStackView(views: [headline, filterLabel, advice, figures, rawScroll, buttons])
+        let content = NSStackView(views: [head, filterLabel, advice, figures, rawScroll, buttons])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 10
@@ -86,7 +103,7 @@ final class ExplainPanelController: NSWindowController {
             content.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
             content.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            headline.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -32),
+            head.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -32),
             advice.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -32),
             filterLabel.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -32),
             rawScroll.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -32),
@@ -110,6 +127,13 @@ final class ExplainPanelController: NSWindowController {
         }
         if summary.stages.contains("EOF") { return String(localized: "Collection inexistante : rien à lire") }
         return summary.stages.first.map { String(localized: "Plan : \($0)") } ?? String(localized: "Plan inconnu")
+    }
+
+    /// Worth a red figure: many documents read (over 1 000), and over 100 for each one returned.
+    private static func wasteful(_ summary: ExplainSummary) -> Bool {
+        guard let examined = summary.docsExamined, examined > 1000 else { return false }
+        guard let ratio = summary.examinedPerReturned else { return summary.returned == 0 }
+        return ratio > 100
     }
 
     /// The advice that goes with each case of `headline`.
@@ -163,10 +187,6 @@ final class ExplainPanelController: NSWindowController {
         frame.size.height += delta
         frame.origin.y -= delta
         window.setFrame(frame, display: true, animate: true)
-    }
-
-    @objc private func closePanel(_ sender: Any?) {
-        close()
     }
 }
 

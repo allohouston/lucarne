@@ -122,18 +122,30 @@ public struct DocumentExporter {
         return paths
     }
 
+    /// The value at a path: `a.b` is first the key "a.b" itself (a key may hold a dot), then `b` inside `a`;
+    /// the same at each level.
     static func value(at path: String, in document: Document) -> Primitive? {
-        var current: Primitive? = document
-        for segment in path.split(separator: ".", omittingEmptySubsequences: false).map(String.init) {
-            guard let container = current as? Document else { return nil }
+        value(at: path[...], in: document as Primitive)
+    }
+
+    private static func value(at path: Substring, in current: Primitive) -> Primitive? {
+        guard let container = current as? Document else { return nil }
+        func child(_ key: Substring) -> Primitive? {
             if container.isArray {
-                guard let index = Int(segment), container.values.indices.contains(index) else { return nil }
-                current = container.values[index]
-            } else {
-                current = container[segment]
+                guard let index = Int(key), container.values.indices.contains(index) else { return nil }
+                return container.values[index]
             }
+            return container[String(key)]
         }
-        return current
+        if let whole = child(path) { return whole }
+        var dot = path.firstIndex(of: ".")
+        while let found = dot {
+            if let head = child(path[..<found]), let value = value(at: path[path.index(after: found)...], in: head) {
+                return value
+            }
+            dot = path[path.index(after: found)...].firstIndex(of: ".")
+        }
+        return nil
     }
 
     static func cellText(_ value: Primitive?) -> String {

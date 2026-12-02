@@ -209,31 +209,22 @@ func connectionPathView(_ favorite: Favorite, database: String, collection: Stri
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return field
     }
-    func badge(_ string: String, text color: NSColor, back: NSColor) -> NSView {
-        let field = NSTextField(labelWithString: string)
-        field.font = .systemFont(ofSize: 9, weight: .heavy)
-        field.textColor = color
-        let box = NSStackView(views: [field])
-        box.edgeInsets = NSEdgeInsets(top: 1, left: 4, bottom: 1, right: 4)
-        box.wantsLayer = true
-        box.layer?.backgroundColor = back.cgColor
-        box.layer?.cornerRadius = 3
-        return box
-    }
     var views: [NSView] = []
+    let showsBadge = favorite.production && !nameMentionsProduction(favorite.name)
     if let color = favoriteColor(favorite.color) {
-        let pill = NSStackView(views: [symbolView("server.rack", tint: .white, size: 10), text(favorite.name, color: .white, weight: .bold)])
-        if favorite.production { pill.addArrangedSubview(badge("PROD", text: .systemRed, back: .white)) }
+        let colors = connectionPillColors(color)
+        let pill = NSStackView(views: [symbolView("server.rack", tint: colors.text, size: 10), text(favorite.name, color: colors.text, weight: .bold)])
+        if showsBadge { pill.addArrangedSubview(ProdBadge(onColor: true)) }
         pill.spacing = 5
         pill.edgeInsets = NSEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
         pill.wantsLayer = true
-        pill.layer?.backgroundColor = color.cgColor
+        pill.layer?.backgroundColor = colors.fill.cgColor
         pill.layer?.cornerRadius = 6
         views.append(pill)
     } else {
         views.append(symbolView("server.rack", tint: .secondaryLabelColor, size: 11))
         views.append(text(favorite.name, color: .labelColor, weight: .semibold))
-        if favorite.production { views.append(badge("PROD", text: .white, back: .systemRed)) }
+        if showsBadge { views.append(ProdBadge()) }
     }
     views.append(symbolView("chevron.right", tint: .tertiaryLabelColor, size: 9))
     views.append(symbolView("cylinder", tint: .secondaryLabelColor, size: 11))
@@ -251,6 +242,7 @@ func connectionPathView(_ favorite: Favorite, database: String, collection: Stri
     row.layer?.borderWidth = 1
     row.layer?.borderColor = NSColor.separatorColor.cgColor
     row.setAccessibilityElement(true)
-    row.setAccessibilityLabel("\(title) : \(favorite.name), \(database), \(collection)")
+    let production = favorite.production ? ", " + String(localized: "production") : ""
+    row.setAccessibilityLabel("\(title) : \(favorite.name)\(production), \(database), \(collection)")
     return row
 }

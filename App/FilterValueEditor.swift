@@ -187,7 +187,8 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         tokens.font = .systemFont(ofSize: 13)
         tokens.delegate = self
         tokens.tokenizingCharacterSet = CharacterSet(charactersIn: ",\n")
-        tokens.objectValue = rule.values.map(tokenText)
+        // Each token holds its value: editing one does not read the others again from their text.
+        tokens.objectValue = rule.values.map(TokenValue.init)
         tokens.setAccessibilityLabel(String(localized: "Valeurs"))
         tokens.placeholderString = String(localized: "valeurs, séparées par des virgules")
         tokens.translatesAutoresizingMaskIntoConstraints = false
@@ -310,7 +311,10 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
 
     func controlTextDidChange(_ obj: Notification) {
         if let tokens = obj.object as? NSTokenField {
-            setValues(((tokens.objectValue as? [Any]) ?? []).compactMap { ($0 as? String).flatMap(parseToken) })
+            setValues(((tokens.objectValue as? [Any]) ?? []).compactMap { token -> MongoValue? in
+                if let token = token as? TokenValue { return token.value }
+                return (token as? String).flatMap(parseToken)
+            })
             return
         }
         guard let field = obj.object as? ValueTextField else { return }
@@ -352,7 +356,20 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
     }
 
     func tokenField(_ tokenField: NSTokenField, displayStringForRepresentedObject representedObject: Any) -> String? {
-        representedObject as? String
+        if let token = representedObject as? TokenValue { return tokenText(token.value) }
+        return representedObject as? String
+    }
+
+    /// A token typed (or edited): its value, read once.
+    func tokenField(_ tokenField: NSTokenField, representedObjectForEditing editingString: String) -> Any? {
+        guard let value = parseToken(editingString) else { return editingString }
+        return TokenValue(value)
+    }
+
+    /// The text a token is edited as: what reads back as the same value.
+    func tokenField(_ tokenField: NSTokenField, editingStringForRepresentedObject representedObject: Any) -> String? {
+        guard let token = representedObject as? TokenValue else { return representedObject as? String }
+        return editingText(token.value)
     }
 
     /// ⌥↩: from the typed editor to the shell text of the value, and back, without losing it.
@@ -588,18 +605,32 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         .date(Int64((date.timeIntervalSince1970 * 1000).rounded()))
     }
 
-    /// A token of « est parmi » as a value: text for a text field, else what its shell syntax says.
+    /// A token of « est parmi » as a value: text for a text field, else what its shell syntax says. On a text
+    /// field, a quoted token is read as shell text (`""` is the empty text).
     private func parseToken(_ token: String) -> MongoValue? {
         let text = token.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return nil }
-        if fieldKind == .text, !text.hasPrefix("\"") { return .string(text) }
+        if fieldKind == .text, !text.hasPrefix("\""), !text.hasPrefix("'") { return .string(text) }
         if fieldKind == .objectId, let id = Self.objectId(text) { return id }
         return Self.shellValue(text) ?? .string(text)
     }
 
+    /// How a token shows its value: a text bare on a text field (quoted when empty, or elsewhere when it would read
+    /// as another type: `"001"` on a number field).
     private func tokenText(_ value: MongoValue) -> String {
-        if case .string(let text) = value { return text }
+        if case .string(let text) = value {
+            if text.isEmpty { return "\"\"" }
+            if fieldKind == .text || parseToken(text) == value { return text }
+            return MongoQueryText.format(value, style: .shellCompact)
+        }
         if case .objectId(let hex) = value, fieldKind == .objectId { return hex }
+        return MongoQueryText.format(value, style: .shellCompact)
+    }
+
+    /// The text of a token being edited: one `parseToken` reads back as the same value.
+    private func editingText(_ value: MongoValue) -> String {
+        let shown = tokenText(value)
+        if parseToken(shown) == value { return shown }
         return MongoQueryText.format(value, style: .shellCompact)
     }
 }
@@ -654,5 +685,14 @@ private final class ValueDatePicker: NSDatePicker {
             return
         }
         super.keyDown(with: event)
+    }
+}
+
+/// A token of a list editor: the value it stands for, kept as is while other tokens are edited.
+private final class TokenValue: NSObject {
+    let value: MongoValue
+
+    init(_ value: MongoValue) {
+        self.value = value
     }
 }

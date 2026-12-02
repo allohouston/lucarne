@@ -82,6 +82,8 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     /// `documents`) then by Mongo path, so that a sort, an expansion or a Step Into keeps them on their cell.
     private var edits: [Int: [String: PendingEdit]] = [:]
     private var keepNavigation = false
+    /// After a write elsewhere in the table the documents are read again: edits not saved yet follow their document.
+    private var keepEditsOnNextShow = false
     private let tableScroll = OverscrollView()
     /// The table was pulled past its last row: the window may load what comes next and `append` it.
     var onReachEnd: (() -> Void)? {
@@ -254,6 +256,13 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             localSort = nil
         }
         let drillLevel = expanded.first ?? []
+        // Pending edits by document _id, to put them back on the same documents in the new rows.
+        let carried: [String: [String: PendingEdit]] = keepEditsOnNextShow
+            ? Dictionary(edits.compactMap { root, fields in
+                self.documents.indices.contains(root) ? (cellText(self.documents[root]["_id"], truncate: false), fields) : nil
+            }, uniquingKeysWith: { first, _ in first })
+            : [:]
+        keepEditsOnNextShow = false
         self.documents = documents
         self.fields = fields
         trail = []
@@ -269,7 +278,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
                 expanded = saved.expanded
             }
         }
-        setEdits([:])
+        var remapped: [Int: [String: PendingEdit]] = [:]
+        for (index, document) in documents.enumerated() {
+            if let fields = carried[cellText(document["_id"], truncate: false)] { remapped[index] = fields }
+        }
+        setEdits(remapped)
         rebuild()
         reloadTree()
         // The answer of a query (or a collection's tab) with nothing in it says so instead of a blank table.
@@ -337,10 +350,15 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         loadingPill.isHidden = !loading
     }
 
+    /// Redraws the rows (after a failed write, the edited value goes back to the stored one); pending edits stay.
     func refresh() {
         keepNavigation = false
-        setEdits([:])
         table.reloadData()
+    }
+
+    /// The next `show(documents:)` is the same query read again after a write: pending edits are kept.
+    func keepPendingEditsOnNextShow() {
+        keepEditsOnNextShow = true
     }
 
     // MARK: Modifications en attente
@@ -1072,12 +1090,14 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     // MARK: Tri
 
-    /// A click on a header sorts the rows on screen; with ⌥, the whole collection on the server.
+    /// A click on a header sorts the whole collection on the server, as in Studio 3T: sorting only the page on screen
+    /// looked sorted while it was not. With ⌥, or where the server cannot sort (inside a document, an aggregation),
+    /// the rows on screen.
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
         guard !buildingColumns, let descriptor = tableView.sortDescriptors.first, let key = descriptor.key,
               let index = Int(key), columns.indices.contains(index) else { return }
         let column = columns[index]
-        if NSEvent.modifierFlags.contains(.option), let path = serverSortPath(column) {
+        if !NSEvent.modifierFlags.contains(.option), let path = serverSortPath(column) {
             sortCollection(path, descriptor.ascending ? 1 : -1) { [weak self] in
                 // Kept the edits: the header goes back to the sort it showed.
                 guard let self else { return }

@@ -399,22 +399,8 @@ public enum MongoQueryText {
         }
     }
 
-    /// `/…/i` reads back as the same pattern only if it has no bare `/`, no line break and no trailing lone `\`,
-    /// and options the shell knows.
     private static func regexLiteralFits(pattern: String, options: String) -> Bool {
-        guard !pattern.isEmpty, options.allSatisfy({ "gimsuy".contains($0) }) else { return false }
-        var escaped = false
-        for character in pattern {
-            if character == "\n" || character == "\r" { return false }
-            if escaped {
-                escaped = false
-            } else if character == "\\" {
-                escaped = true
-            } else if character == "/" {
-                return false
-            }
-        }
-        return !escaped
+        ShellSyntax.regexLiteralFits(pattern: pattern, options: options)
     }
 
     // MARK: Reading

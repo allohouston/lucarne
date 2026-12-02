@@ -82,7 +82,9 @@ final class WelcomeView: NSView {
             button.bezelStyle = .rounded
             button.controlSize = .large
         }
-        buttons.setViews([openButton, createButton, importButton], in: .center)
+        // One primary action, in the accent color: create. Open and import stay plain.
+        createButton.keyEquivalent = "\r"
+        buttons.setViews([createButton, openButton, importButton], in: .center)
         buttons.spacing = 10
 
         let stack = NSStackView(views: [icon, title, tagline, chips, subtitle, recentCard, buttons])
@@ -182,9 +184,6 @@ final class WelcomeView: NSView {
             ? String(localized: "Ouvrez une connexion enregistrée, ou créez-en une nouvelle.")
             : String(localized: "Créez une première connexion (MongoDB local proposé par défaut), ou importez vos connexions Studio 3T et Compass.")
         openButton.isHidden = !hasFavorites
-        // The main action is the blue button: open when there are favorites, create otherwise.
-        openButton.keyEquivalent = hasFavorites ? "\r" : ""
-        createButton.keyEquivalent = hasFavorites ? "" : "\r"
 
         let compact = !recent.isEmpty
         subtitle.isHidden = compact
@@ -281,15 +280,10 @@ private final class RecentConnectionRow: NSView {
         detail.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
         detail.setContentHuggingPriority(.defaultLow, for: .horizontal)
         var views: [NSView] = [dot, title, detail]
-        if favorite.production {
-            let badge = NSTextField(labelWithString: String(localized: "PROD"))
-            badge.font = .systemFont(ofSize: 9, weight: .heavy)
-            badge.textColor = .white
-            badge.drawsBackground = true
-            badge.backgroundColor = .systemRed
-            badge.wantsLayer = true
-            badge.layer?.cornerRadius = 3
-            badge.layer?.masksToBounds = true
+        // Not twice: a name that already says PROD goes without the badge.
+        if favorite.production, !nameMentionsProduction(favorite.name) {
+            let badge = ProdBadge()
+            badge.setAccessibilityElement(false)
             views.insert(badge, at: 2)
         }
         let stack = NSStackView(views: views)
@@ -322,7 +316,7 @@ private final class RecentConnectionRow: NSView {
         NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
     }
 
-    /// Return on the focused row connects to it, before the window's default button (« Ouvrir une connexion… ») gets it.
+    /// Return on the focused row connects to it, before the window's default button (« Nouvelle connexion… ») gets it.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard window?.firstResponder === self, event.keyCode == 36 || event.keyCode == 76,
               event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function]).isEmpty

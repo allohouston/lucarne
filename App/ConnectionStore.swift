@@ -218,7 +218,7 @@ final class ConnectionStore {
 
     /// SSH password authentication was removed: drop the item an older version stored.
     private func deleteLegacySshPassword(_ id: String) {
-        SecItemDelete(itemQuery(account: "\(id).sshPassword") as CFDictionary)
+        SecItemDelete(itemQuery(account: "\(id).sshPassword", modern: false) as CFDictionary)
     }
 
     @discardableResult
@@ -310,15 +310,18 @@ final class ConnectionStore {
     func secret(_ id: String, kind: SecretKind) -> String? {
         let key = account(id, kind)
         if let cached = memory[key] { return cached }
-        guard let text = readItem(itemQuery(account: key)) else { return nil }
+        guard let text = readItem(itemQuery(account: key, modern: Self.modernKeychain)) ?? migratedLegacyItem(account: key) else {
+            return nil
+        }
         memory[key] = text
         if markPresent(id, kind) { try? persist() }
         return text
     }
 
     func setSecret(_ id: String, kind: SecretKind, value: String?) throws {
-        let query = itemQuery(account: account(id, kind))
+        let query = itemQuery(account: account(id, kind), modern: Self.modernKeychain)
         SecItemDelete(query as CFDictionary)
+        if Self.modernKeychain { SecItemDelete(itemQuery(account: account(id, kind), modern: false) as CFDictionary) }
         let key = account(id, kind)
         guard let value, !value.isEmpty else {
             memory.removeValue(forKey: key)
@@ -350,12 +353,45 @@ final class ConnectionStore {
         "\(id).\(kind.rawValue)"
     }
 
-    private func itemQuery(account: String) -> [String: Any] {
-        [
+    /// The data protection keychain (the one of App Store apps): items belong to the app's identifier, so no
+    /// « Autoriser l’accès au trousseau » question, whatever build reads them. It needs the application identifier a
+    /// provisioning profile gives (App Store, TestFlight); a build signed without one keeps the legacy keychain.
+    static let modernKeychain: Bool = {
+        // A real write, removed at once: a read of a missing item says « not found » even without the entitlement.
+        let probe: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "app.lucarne.probe",
+            kSecAttrAccount as String: "probe",
+            kSecUseDataProtectionKeychain as String: true,
+        ]
+        var add = probe
+        add[kSecValueData as String] = Data("probe".utf8)
+        let status = SecItemAdd(add as CFDictionary, nil)
+        SecItemDelete(probe as CFDictionary)
+        return status == errSecSuccess || status == errSecDuplicateItem
+    }()
+
+    private func itemQuery(account: String, modern: Bool = ConnectionStore.modernKeychain) -> [String: Any] {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "app.lucarne",
             kSecAttrAccount as String: account,
         ]
+        if modern { query[kSecUseDataProtectionKeychain as String] = true }
+        return query
+    }
+
+    /// A secret saved by an earlier version in the legacy keychain: read once (macOS may ask one last time), moved to
+    /// the data protection keychain, and removed from the old one.
+    private func migratedLegacyItem(account: String) -> String? {
+        guard Self.modernKeychain, let text = readItem(itemQuery(account: account, modern: false)) else { return nil }
+        var add = itemQuery(account: account, modern: true)
+        add[kSecValueData as String] = Data(text.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+        if SecItemAdd(add as CFDictionary, nil) == errSecSuccess {
+            SecItemDelete(itemQuery(account: account, modern: false) as CFDictionary)
+        }
+        return text
     }
 
     private func readItem(_ query: [String: Any]) -> String? {

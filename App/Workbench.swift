@@ -153,6 +153,8 @@ final class JsonSheetController: NSObject {
     static let valueValidator: (String) -> String? = { jsonValueError($0) }
 
     /// `accepts` returns why the text cannot be committed; the editor then stays open and says it.
+    /// `context`: where the text goes; the editor then opens on its title and the connection › database ›
+    /// collection path, under a band of the connection's color.
     func show(
         on window: NSWindow,
         title: String,
@@ -160,9 +162,12 @@ final class JsonSheetController: NSObject {
         commitTitle: String?,
         windowed: Bool = false,
         accepts: ((String) -> String?)? = nil,
+        context: (favorite: Favorite, database: String, collection: String)? = nil,
         onCommit: ((String) -> Void)?
     ) {
-        let session = JsonEditorSession(title: title, body: body, commitTitle: commitTitle, windowed: windowed, accepts: accepts, onCommit: onCommit)
+        let session = JsonEditorSession(
+            title: title, body: body, commitTitle: commitTitle, windowed: windowed, accepts: accepts, context: context, onCommit: onCommit
+        )
         session.onClose = { [weak self, weak session] in
             self?.sessions.removeAll { $0 === session }
         }
@@ -185,11 +190,16 @@ private final class JsonEditorSession: NSObject, NSTextViewDelegate, NSWindowDel
     private var coloring = false
     private var closed = false
 
-    init(title: String, body: String, commitTitle: String?, windowed: Bool, accepts: ((String) -> String?)?, onCommit: ((String) -> Void)?) {
+    init(
+        title: String, body: String, commitTitle: String?, windowed: Bool, accepts: ((String) -> String?)?,
+        context: (favorite: Favorite, database: String, collection: String)?, onCommit: ((String) -> Void)?
+    ) {
         self.windowed = windowed
         self.onCommit = onCommit
         self.accepts = accepts
-        let size = windowed ? NSSize(width: 760, height: 560) : NSSize(width: 640, height: 480)
+        // The header (title and path) takes its own room above the text.
+        let extra: CGFloat = context == nil ? 0 : 72
+        let size = windowed ? NSSize(width: 760, height: 560 + extra) : NSSize(width: 640, height: 480 + extra)
         let view = NSTextView(frame: NSRect(x: 0, y: 0, width: size.width - 24, height: size.height - 60))
         view.font = jsonFont
         view.isRichText = true
@@ -219,41 +229,93 @@ private final class JsonEditorSession: NSObject, NSTextViewDelegate, NSWindowDel
         let scroll = NSScrollView(frame: NSRect(x: 12, y: 48, width: size.width - 24, height: size.height - 60))
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
-        scroll.autoresizingMask = [.width, .height]
         scroll.documentView = view
 
         panel.title = title
         panel.isReleasedWhenClosed = false
         panel.delegate = self
-        panel.contentView?.addSubview(scroll)
+        if let content = panel.contentView {
+            content.addSubview(scroll)
+            scroll.translatesAutoresizingMaskIntoConstraints = false
+            var top = content.topAnchor
+            if let context {
+                // As on the paste sheet: a band of the connection's color, the title, then where the text goes.
+                let accent = favoriteColor(context.favorite.color)
+                let band = NSView()
+                band.wantsLayer = true
+                band.layer?.backgroundColor = (accent ?? .clear).cgColor
+                band.isHidden = accent == nil
+                band.translatesAutoresizingMaskIntoConstraints = false
+                let heading = NSTextField(labelWithString: title)
+                heading.font = .systemFont(ofSize: 15, weight: .semibold)
+                heading.textColor = .labelColor
+                heading.lineBreakMode = .byTruncatingTail
+                heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                heading.setAccessibilityRole(.staticText)
+                let path = connectionPathView(
+                    context.favorite, database: context.database, collection: context.collection,
+                    title: String(localized: "Destination")
+                )
+                let header = NSStackView(views: [heading, path])
+                header.orientation = .vertical
+                header.alignment = .leading
+                header.spacing = 8
+                header.translatesAutoresizingMaskIntoConstraints = false
+                content.addSubview(band)
+                content.addSubview(header)
+                NSLayoutConstraint.activate([
+                    band.topAnchor.constraint(equalTo: content.topAnchor),
+                    band.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+                    band.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+                    band.heightAnchor.constraint(equalToConstant: 3),
+                    header.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+                    header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+                    header.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -12),
+                    path.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -12),
+                ])
+                top = header.bottomAnchor
+            }
+            NSLayoutConstraint.activate([
+                scroll.topAnchor.constraint(equalTo: top, constant: 12),
+                scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+                scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+                scroll.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -48),
+            ])
+        }
 
         // Each button as wide as its title: « Appliquer et exécuter » must not be cut.
         func fit(_ button: NSButton, minimum: CGFloat) -> CGFloat {
             button.sizeToFit()
             return max(minimum, ceil(button.frame.width) + 8)
         }
+        // As macOS lays them out: the action (default) at the right edge, Annuler on its left.
         let cancel = NSButton(title: String(localized: "Annuler"), target: self, action: #selector(cancel(_:)))
         if commitTitle == nil { cancel.title = String(localized: "Fermer") }
         let cancelWidth = fit(cancel, minimum: 88)
-        cancel.frame = NSRect(x: size.width - 12 - cancelWidth, y: 12, width: cancelWidth, height: 28)
-        cancel.autoresizingMask = [.minXMargin]
-        panel.contentView?.addSubview(cancel)
-        var left = cancel.frame.minX
+        var left = size.width - 12
         if let commitTitle {
             let commit = NSButton(title: commitTitle, target: self, action: #selector(commit(_:)))
             commit.keyEquivalent = "\r"
             commit.keyEquivalentModifierMask = .command
             commit.toolTip = "⌘↩"
             let commitWidth = fit(commit, minimum: 100)
-            commit.frame = NSRect(x: left - 8 - commitWidth, y: 12, width: commitWidth, height: 28)
+            commit.frame = NSRect(x: left - commitWidth, y: 12, width: commitWidth, height: 28)
             commit.autoresizingMask = [.minXMargin]
             panel.contentView?.addSubview(commit)
-            left = commit.frame.minX
+            left = commit.frame.minX - 8
+            cancel.frame = NSRect(x: left - cancelWidth, y: 12, width: cancelWidth, height: 28)
+            cancel.autoresizingMask = [.minXMargin]
+            panel.contentView?.addSubview(cancel)
+            left = cancel.frame.minX
             // Editable: Return writes a new line, ⌘↩ commits, Escape cancels.
             panel.returnButton = commit
             panel.returnNeedsCommand = true
             panel.cancelButton = cancel
         } else {
+            cancel.frame = NSRect(x: left - cancelWidth, y: 12, width: cancelWidth, height: 28)
+            cancel.autoresizingMask = [.minXMargin]
+            panel.contentView?.addSubview(cancel)
+            left = cancel.frame.minX
             // Read only: Return and Escape close.
             panel.returnButton = cancel
             panel.cancelButton = cancel
@@ -466,10 +528,13 @@ func fieldDragImage(_ text: String) -> NSImage {
     }
 }
 
+/// One value as compact JSON: an object or an array, and a lone string, number, boolean or null too
+/// (`"Paris"` → `"\"Paris\""`, `3` → `3`). A value JSON cannot hold gives `{}` for a dictionary, `null` otherwise.
 func compactJSON(_ value: Any) -> String {
-    guard JSONSerialization.isValidJSONObject(value),
-          let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
-          let text = String(data: data, encoding: .utf8) else { return "{}" }
+    // Checked inside an array: `isValidJSONObject` refuses a lone fragment, and serialising an invalid value raises.
+    guard JSONSerialization.isValidJSONObject([value]),
+          let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed, .withoutEscapingSlashes]),
+          let text = String(data: data, encoding: .utf8) else { return value is [String: Any] ? "{}" : "null" }
     return text
 }
 

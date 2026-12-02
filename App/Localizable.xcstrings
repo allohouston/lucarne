@@ -16800,6 +16800,550 @@
           }
         }
       }
+    },
+    "« %@ » trié sur les documents affichés seulement (⌥-clic) · un clic sur l’en-tête trie toute la collection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” sorted on the documents shown only (⌥-click) · a click on the header sorts the whole collection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » trié sur les documents affichés seulement (⌥-clic) · un clic sur l’en-tête trie toute la collection"
+          }
+        }
+      }
+    },
+    "document illisible : %@ (ligne %lld, colonne %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable document: %@ (line %lld, column %lld)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document illisible : %@ (ligne %lld, colonne %lld)"
+          }
+        }
+      }
+    },
+    "Annuler l’écriture…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo the Write…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler l’écriture…"
+          }
+        }
+      }
+    },
+    "Ouvre l’historique des écritures, d’où l’on restaure les documents d’avant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the write history, where the former documents can be restored"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre l’historique des écritures, d’où l’on restaure les documents d’avant"
+          }
+        }
+      }
+    },
+    "Enregistrer les cellules modifiées (⌘S)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save the edited cells (⌘S)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer les cellules modifiées (⌘S)"
+          }
+        }
+      }
+    },
+    "Supprimer les documents sélectionnés (⌫)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the selected documents (⌫)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer les documents sélectionnés (⌫)"
+          }
+        }
+      }
+    },
+    "Les délais d’une connexion, dans sa section Avancé, priment sur ceux-ci. Vide : valeur par défaut." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A connection’s own timeouts, in its Advanced section, win over these. Empty: default value."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les délais d’une connexion, dans sa section Avancé, priment sur ceux-ci. Vide : valeur par défaut."
+          }
+        }
+      }
+    },
+    "Connexion de production" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Production connection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion de production"
+          }
+        }
+      }
+    },
+    "Activer dans Réglages › Sécurité" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enable in Settings › Security"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activer dans Réglages › Sécurité"
+          }
+        }
+      }
+    },
+    "Les modifications, remplacements et suppressions faits dans Lucarne apparaissent ici, avec de quoi revenir en arrière." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edits, replacements and deletions made in Lucarne appear here, with a way to undo them."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les modifications, remplacements et suppressions faits dans Lucarne apparaissent ici, avec de quoi revenir en arrière."
+          }
+        }
+      }
+    },
+    "Fichier" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fichier"
+          }
+        }
+      }
+    },
+    "Aide" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Help"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aide"
+          }
+        }
+      }
+    },
+    "Aide de %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Help"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aide de %@"
+          }
+        }
+      }
+    },
+    "Explain…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explain…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explain…"
+          }
+        }
+      }
+    },
+    "updateMany et deleteMany sans filtre (ou avec $expr), $out et $merge demandent confirmation." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "updateMany and deleteMany without a filter (or with $expr), $out and $merge ask for confirmation."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "updateMany et deleteMany sans filtre (ou avec $expr), $out et $merge demandent confirmation."
+          }
+        }
+      }
+    },
+    "%@ › %@ › %@. Tapez le nom de la collection pour confirmer." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ › %@ › %@. Type the collection’s name to confirm."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ › %@ › %@. Tapez le nom de la collection pour confirmer."
+          }
+        }
+      }
+    },
+    "%@ › %@. Cette écriture n’est pas journalisée : elle ne pourra pas être annulée depuis l’historique." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ › %@. This write is not journaled: it cannot be undone from the history."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ › %@. Cette écriture n’est pas journalisée : elle ne pourra pas être annulée depuis l’historique."
+          }
+        }
+      }
+    },
+    "écriture non autorisée sans confirmation : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "write not allowed without confirmation: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "écriture non autorisée sans confirmation : %@"
+          }
+        }
+      }
+    },
+    "méthode non disponible dans la console : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "method not available in the console: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "méthode non disponible dans la console : %@"
+          }
+        }
+      }
+    },
+    "Cette agrégation fusionne son résultat dans la collection « %@ » ($merge). Continuer ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This aggregation merges its result into the collection “%@” ($merge). Continue?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette agrégation fusionne son résultat dans la collection « %@ » ($merge). Continuer ?"
+          }
+        }
+      }
+    },
+    "Cette agrégation remplace la collection « %@ » par son résultat ($out). Continuer ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This aggregation replaces the collection “%@” with its result ($out). Continue?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette agrégation remplace la collection « %@ » par son résultat ($out). Continuer ?"
+          }
+        }
+      }
+    },
+    "%@ avec un filtre $expr ou $where : il peut concerner tous les documents de « %@ ». Continuer ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ with a $expr or $where filter: it may affect every document of “%@”. Continue?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ avec un filtre $expr ou $where : il peut concerner tous les documents de « %@ ». Continuer ?"
+          }
+        }
+      }
+    },
+    "%@ : les options doivent être un objet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: the options must be an object"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ : les options doivent être un objet"
+          }
+        }
+      }
+    },
+    "option « %@ » non prise en charge par %@ dans la console" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "option “%@” is not supported by %@ in the console"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "option « %@ » non prise en charge par %@ dans la console"
+          }
+        }
+      }
+    },
+    "upsert : l’update doit n’avoir que des opérateurs ($set, $inc…)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "upsert: the update must contain only operators ($set, $inc…)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "upsert : l’update doit n’avoir que des opérateurs ($set, $inc…)"
+          }
+        }
+      }
+    },
+    "replaceOne : le document de remplacement ne peut pas contenir d’opérateur $" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "replaceOne: the replacement document cannot contain a $ operator"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "replaceOne : le document de remplacement ne peut pas contenir d’opérateur $"
+          }
+        }
+      }
+    },
+    "Champ absent de l’échantillon. Vouliez-vous dire « %@ » ? Cliquez pour l’utiliser." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Field not in the sample. Did you mean “%@”? Click to use it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Champ absent de l’échantillon. Vouliez-vous dire « %@ » ? Cliquez pour l’utiliser."
+          }
+        }
+      }
+    },
+    "Champ absent de l’échantillon" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Field not in the sample"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Champ absent de l’échantillon"
+          }
+        }
+      }
+    },
+    "%lld / %lld documents placés · %lld coordonnées invalides" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld documents placed · %lld invalid coordinates"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld documents placés · %lld coordonnées invalides"
+          }
+        }
+      }
+    },
+    "Géométries laissées de côté : une coordonnée hors des bornes (longitude −180…180, latitude −90…90) ou illisible." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geometries left out: a coordinate out of bounds (longitude −180…180, latitude −90…90) or unreadable."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Géométries laissées de côté : une coordonnée hors des bornes (longitude −180…180, latitude −90…90) ou illisible."
+          }
+        }
+      }
+    },
+    "Aucune géométrie dans ces documents.\nLa carte lit le GeoJSON (Point, LineString, Polygon, Feature…), le WKT (POINT(…)…), les paires { X, Y } ou { lng, lat } et [lng, lat]." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No geometry in these documents.\nThe map reads GeoJSON (Point, LineString, Polygon, Feature…), WKT (POINT(…)…), { X, Y } or { lng, lat } pairs and [lng, lat]."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune géométrie dans ces documents.\nLa carte lit le GeoJSON (Point, LineString, Polygon, Feature…), le WKT (POINT(…)…), les paires { X, Y } ou { lng, lat } et [lng, lat]."
+          }
+        }
+      }
+    },
+    "Passphrase incorrecte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incorrect Passphrase"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passphrase incorrecte"
+          }
+        }
+      }
+    },
+    "La clé SSH de « %@ » est protégée par une passphrase." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The SSH key of “%@” is protected by a passphrase."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clé SSH de « %@ » est protégée par une passphrase."
+          }
+        }
+      }
+    },
+    "Enregistrer dans le trousseau" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save in the Keychain"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer dans le trousseau"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

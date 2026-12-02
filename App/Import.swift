@@ -422,7 +422,7 @@ final class ImportController: NSObject {
             return .success(chunks)
         case .jsonLines:
             var chunks: [Chunk] = []
-            for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline) {
+            for line in String(decoding: data, as: UTF8.self).split(whereSeparator: { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }) {
                 if chunks.count % 1000 == 999, stop?() == true { break }
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
                 guard !trimmed.isEmpty else { continue }

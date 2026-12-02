@@ -9,21 +9,62 @@ struct GeoShape {
     var parts: [[CLLocationCoordinate2D]]
 }
 
-/// Reads GeoJSON (`{ type: "Point", coordinates: [lng, lat] }` and the other types), WKT (`POINT(lng lat)`,
-/// `LINESTRING(…)`, `POLYGON((…))`, `MULTI…`) and coordinate pairs (`{ X, Y }`, `{ lng, lat }`, `{ lon, lat }`).
+/// Reads GeoJSON (`{ type: "Point", coordinates: [lng, lat] }` and the other types, `Feature` and
+/// `FeatureCollection` too), WKT (`POINT(lng lat)`, `LINESTRING(…)`, `POLYGON((…))`, `MULTI…`, on one line or
+/// several), coordinate pairs (`{ X, Y }`, `{ lng, lat }`, `{ lon, lat }`, even beside a `type` that is not
+/// GeoJSON's, such as `{ type: "magasin", lat, lng }`) and legacy pairs `[lng, lat]`. Numbers may be stored as
+/// text (`"45.68"`). A geometry with a coordinate out of range or unreadable is not drawn in part: it is left out
+/// whole and counted as invalid.
 enum GeoReader {
-    static func shapes(_ value: Any?) -> [GeoShape] {
-        if let object = value as? [String: Any] {
-            if let type = object["type"] as? String { return geoJSON(type: type, object: object) }
-            if let pair = pair(object) { return [GeoShape(kind: .point, parts: [[pair]])] }
-            return []
+    /// The geometries of a value, and how many were left out for invalid coordinates.
+    struct Reading {
+        var shapes: [GeoShape] = []
+        var invalid = 0
+
+        /// One geometry: all of it, or none of it and one invalid more.
+        mutating func add(_ make: () throws -> [GeoShape]) {
+            do { shapes += try make() } catch { invalid += 1 }
         }
-        if let text = value as? String { return wkt(text) }
-        return []
+
+        mutating func merge(_ other: Reading) {
+            shapes += other.shapes
+            invalid += other.invalid
+        }
     }
 
+    private struct InvalidGeometry: Error {}
+
+    static let geoJSONTypes: Set<String> = [
+        "Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon", "GeometryCollection", "Feature", "FeatureCollection",
+    ]
+
+    static func shapes(_ value: Any?) -> [GeoShape] { read(value).shapes }
+
+    static func read(_ value: Any?) -> Reading {
+        var reading = Reading()
+        if let object = value as? [String: Any] {
+            if let type = object["type"] as? String, geoJSONTypes.contains(type) {
+                return geoJSON(type: type, object: object)
+            }
+            if hasPair(object) { reading.add { [GeoShape(kind: .point, parts: [[try pair(object)]])] } }
+            return reading
+        }
+        if let array = value as? [Any], isLegacyPair(array) {
+            reading.add { [GeoShape(kind: .point, parts: [[try position(array)]])] }
+            return reading
+        }
+        if let text = value as? String { return wkt(text) }
+        return reading
+    }
+
+    /// A number, from a number, Extended JSON or a text holding one.
     private static func number(_ value: Any?) -> Double? {
         if let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() { return number.doubleValue }
+        if let text = value as? String {
+            let trimmed = text.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, let number = Double(trimmed), number.isFinite else { return nil }
+            return number
+        }
         if let object = value as? [String: Any] {
             for key in ["$numberDouble", "$numberDecimal", "$numberInt", "$numberLong"] {
                 if let text = object[key] as? String { return Double(text) }
@@ -32,69 +73,116 @@ enum GeoReader {
         return nil
     }
 
-    private static func coordinate(longitude: Double, latitude: Double) -> CLLocationCoordinate2D? {
-        guard (-180...180).contains(longitude), (-90...90).contains(latitude) else { return nil }
+    private static func coordinate(longitude: Double, latitude: Double) throws -> CLLocationCoordinate2D {
+        guard (-180...180).contains(longitude), (-90...90).contains(latitude) else { throw InvalidGeometry() }
         return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
     }
 
-    private static func pair(_ object: [String: Any]) -> CLLocationCoordinate2D? {
-        for (x, y) in [("X", "Y"), ("x", "y"), ("lng", "lat"), ("lon", "lat"), ("longitude", "latitude")] {
-            if let longitude = number(object[x]), let latitude = number(object[y]) {
-                return coordinate(longitude: longitude, latitude: latitude)
-            }
+    private static let pairKeys = [("X", "Y"), ("x", "y"), ("lng", "lat"), ("lon", "lat"), ("longitude", "latitude")]
+
+    private static func hasPair(_ object: [String: Any]) -> Bool {
+        pairKeys.contains { object[$0.0] != nil && object[$0.1] != nil }
+    }
+
+    private static func pair(_ object: [String: Any]) throws -> CLLocationCoordinate2D {
+        for (x, y) in pairKeys where object[x] != nil && object[y] != nil {
+            guard let longitude = number(object[x]), let latitude = number(object[y]) else { throw InvalidGeometry() }
+            return try coordinate(longitude: longitude, latitude: latitude)
         }
-        return nil
+        throw InvalidGeometry()
     }
 
-    private static func position(_ value: Any?) -> CLLocationCoordinate2D? {
-        guard let array = value as? [Any], array.count >= 2, let longitude = number(array[0]), let latitude = number(array[1]) else { return nil }
-        return coordinate(longitude: longitude, latitude: latitude)
+    /// `[lng, lat]` of a 2d index: two numbers, one at least with decimals (`[3, 4]` is more likely a pair of counts).
+    private static func isLegacyPair(_ array: [Any]) -> Bool {
+        guard array.count == 2, array.allSatisfy({ $0 is NSNumber || $0 is [String: Any] }),
+              let longitude = number(array[0]), let latitude = number(array[1]) else { return false }
+        return longitude.rounded() != longitude || latitude.rounded() != latitude
     }
 
-    private static func line(_ value: Any?) -> [CLLocationCoordinate2D] {
-        (value as? [Any])?.compactMap(position) ?? []
+    private static func position(_ value: Any?) throws -> CLLocationCoordinate2D {
+        guard let array = value as? [Any], array.count >= 2, let longitude = number(array[0]), let latitude = number(array[1]) else {
+            throw InvalidGeometry()
+        }
+        return try coordinate(longitude: longitude, latitude: latitude)
     }
 
-    private static func geoJSON(type: String, object: [String: Any]) -> [GeoShape] {
+    private static func line(_ value: Any?) throws -> [CLLocationCoordinate2D] {
+        guard let array = value as? [Any] else { throw InvalidGeometry() }
+        return try array.map(position)
+    }
+
+    private static func list(_ value: Any?) throws -> [Any] {
+        guard let array = value as? [Any] else { throw InvalidGeometry() }
+        return array
+    }
+
+    /// The rings of a polygon, each of three points at least.
+    private static func rings(_ value: Any?) throws -> [[CLLocationCoordinate2D]] {
+        let rings = try list(value).map(line)
+        guard !rings.isEmpty, rings.allSatisfy({ $0.count > 2 }) else { throw InvalidGeometry() }
+        return rings
+    }
+
+    private static func geoJSON(type: String, object: [String: Any]) -> Reading {
+        var reading = Reading()
         let coordinates = object["coordinates"]
         switch type {
         case "Point":
-            return position(coordinates).map { [GeoShape(kind: .point, parts: [[$0]])] } ?? []
+            reading.add { [GeoShape(kind: .point, parts: [[try position(coordinates)]])] }
         case "MultiPoint":
-            return line(coordinates).map { GeoShape(kind: .point, parts: [[$0]]) }
+            reading.add { try line(coordinates).map { GeoShape(kind: .point, parts: [[$0]]) } }
         case "LineString":
-            let points = line(coordinates)
-            return points.count > 1 ? [GeoShape(kind: .line, parts: [points])] : []
-        case "MultiLineString":
-            return ((coordinates as? [Any]) ?? []).map(line).filter { $0.count > 1 }.map { GeoShape(kind: .line, parts: [$0]) }
-        case "Polygon":
-            let rings = ((coordinates as? [Any]) ?? []).map(line).filter { $0.count > 2 }
-            return rings.isEmpty ? [] : [GeoShape(kind: .polygon, parts: rings)]
-        case "MultiPolygon":
-            return ((coordinates as? [Any]) ?? []).compactMap { polygon in
-                let rings = ((polygon as? [Any]) ?? []).map(line).filter { $0.count > 2 }
-                return rings.isEmpty ? nil : GeoShape(kind: .polygon, parts: rings)
+            reading.add {
+                let points = try line(coordinates)
+                guard points.count > 1 else { throw InvalidGeometry() }
+                return [GeoShape(kind: .line, parts: [points])]
             }
+        case "MultiLineString":
+            reading.add {
+                try list(coordinates).map { part in
+                    let points = try line(part)
+                    guard points.count > 1 else { throw InvalidGeometry() }
+                    return GeoShape(kind: .line, parts: [points])
+                }
+            }
+        case "Polygon":
+            reading.add { [GeoShape(kind: .polygon, parts: try rings(coordinates))] }
+        case "MultiPolygon":
+            reading.add { try list(coordinates).map { GeoShape(kind: .polygon, parts: try rings($0)) } }
         case "GeometryCollection":
-            return ((object["geometries"] as? [Any]) ?? []).flatMap(shapes)
+            for geometry in (object["geometries"] as? [Any]) ?? [] { reading.merge(read(geometry)) }
         case "Feature":
-            return shapes(object["geometry"])
+            reading.merge(read(object["geometry"]))
+        case "FeatureCollection":
+            for feature in (object["features"] as? [Any]) ?? [] { reading.merge(read(feature)) }
         default:
-            return []
+            break
         }
+        return reading
     }
 
-    /// `POINT(0.17 45.68)`, `LINESTRING(…)`, `POLYGON((…), (…))` and their MULTI forms, with an optional SRID prefix.
-    private static func wkt(_ raw: String) -> [GeoShape] {
-        var text = raw.trimmingCharacters(in: .whitespaces).uppercased()
-        if text.hasPrefix("SRID="), let semicolon = text.firstIndex(of: ";") { text = String(text[text.index(after: semicolon)...]) }
-        guard let open = text.firstIndex(of: "("), text.hasSuffix(")") else { return [] }
-        let type = text[..<open].trimmingCharacters(in: .whitespaces).replacingOccurrences(of: " Z", with: "")
+    private static let wktTypes: Set<String> = ["POINT", "MULTIPOINT", "LINESTRING", "MULTILINESTRING", "POLYGON", "MULTIPOLYGON"]
+
+    /// `POINT(0.17 45.68)`, `LINESTRING(…)`, `POLYGON((…), (…))` and their MULTI forms, with an optional SRID prefix,
+    /// on one line or several.
+    private static func wkt(_ raw: String) -> Reading {
+        var reading = Reading()
+        // Line ends and runs of spaces count as one space.
+        var text = raw.uppercased().split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+        if text.hasPrefix("SRID="), let semicolon = text.firstIndex(of: ";") {
+            text = String(text[text.index(after: semicolon)...]).trimmingCharacters(in: .whitespaces)
+        }
+        guard let open = text.firstIndex(of: "("), text.hasSuffix(")") else { return reading }
+        var type = text[..<open].trimmingCharacters(in: .whitespaces)
+        for suffix in [" ZM", " Z", " M"] where type.hasSuffix(suffix) { type = String(type.dropLast(suffix.count)) }
+        guard wktTypes.contains(type) else { return reading }
         let body = String(text[open...])
-        func points(_ list: String) -> [CLLocationCoordinate2D] {
-            list.trimmingCharacters(in: CharacterSet(charactersIn: "() ")).split(separator: ",").compactMap { pair in
-                let numbers = pair.split(separator: " ").compactMap { Double($0) }
-                return numbers.count >= 2 ? coordinate(longitude: numbers[0], latitude: numbers[1]) : nil
+        func points(_ list: String) throws -> [CLLocationCoordinate2D] {
+            try list.trimmingCharacters(in: CharacterSet(charactersIn: "() ")).split(separator: ",").map { pair in
+                let words = pair.split(separator: " ")
+                let numbers = words.compactMap { Double($0) }
+                guard words.count >= 2, numbers.count == words.count else { throw InvalidGeometry() }
+                return try coordinate(longitude: numbers[0], latitude: numbers[1])
             }
         }
         /// The groups one level inside the parentheses: `((a), (b))` gives `(a)` and `(b)`.
@@ -115,27 +203,44 @@ enum GeoReader {
             }
             return result
         }
+        func rings(_ text: String) throws -> [[CLLocationCoordinate2D]] {
+            let rings = try groups(text).map(points)
+            guard !rings.isEmpty, rings.allSatisfy({ $0.count > 2 }) else { throw InvalidGeometry() }
+            return rings
+        }
         switch type {
         case "POINT":
-            return points(body).prefix(1).map { GeoShape(kind: .point, parts: [[$0]]) }
-        case "MULTIPOINT":
-            return points(body.replacingOccurrences(of: "(", with: "").replacingOccurrences(of: ")", with: "")).map { GeoShape(kind: .point, parts: [[$0]]) }
-        case "LINESTRING":
-            let line = points(body)
-            return line.count > 1 ? [GeoShape(kind: .line, parts: [line])] : []
-        case "MULTILINESTRING":
-            return groups(body).map(points).filter { $0.count > 1 }.map { GeoShape(kind: .line, parts: [$0]) }
-        case "POLYGON":
-            let rings = groups(body).map(points).filter { $0.count > 2 }
-            return rings.isEmpty ? [] : [GeoShape(kind: .polygon, parts: rings)]
-        case "MULTIPOLYGON":
-            return groups(body).compactMap { polygon in
-                let rings = groups(polygon).map(points).filter { $0.count > 2 }
-                return rings.isEmpty ? nil : GeoShape(kind: .polygon, parts: rings)
+            reading.add {
+                let found = try points(body)
+                guard found.count == 1 else { throw InvalidGeometry() }
+                return [GeoShape(kind: .point, parts: [found])]
             }
+        case "MULTIPOINT":
+            reading.add {
+                try points(body.replacingOccurrences(of: "(", with: "").replacingOccurrences(of: ")", with: "")).map { GeoShape(kind: .point, parts: [[$0]]) }
+            }
+        case "LINESTRING":
+            reading.add {
+                let line = try points(body)
+                guard line.count > 1 else { throw InvalidGeometry() }
+                return [GeoShape(kind: .line, parts: [line])]
+            }
+        case "MULTILINESTRING":
+            reading.add {
+                try groups(body).map { group in
+                    let line = try points(group)
+                    guard line.count > 1 else { throw InvalidGeometry() }
+                    return GeoShape(kind: .line, parts: [line])
+                }
+            }
+        case "POLYGON":
+            reading.add { [GeoShape(kind: .polygon, parts: try rings(body))] }
+        case "MULTIPOLYGON":
+            reading.add { try groups(body).map { GeoShape(kind: .polygon, parts: try rings($0)) } }
         default:
-            return []
+            break
         }
+        return reading
     }
 
     /// The paths of fields holding geometries in these documents, the most frequent first; one level of sub-document.
@@ -146,7 +251,9 @@ enum GeoReader {
             for key in object.keys.sorted() {
                 let path = prefix.isEmpty ? key : prefix + "." + key
                 let value = object[key]
-                if !shapes(value).isEmpty {
+                // A field with a readable geometry somewhere (`{ x, y }` all out of range is more likely a position
+                // on a screen); its invalid geometries are counted on the map.
+                if !read(value).shapes.isEmpty {
                     if counts[path] == nil { order.append(path) }
                     counts[path, default: 0] += 1
                 } else if depth < 1, let child = value as? [String: Any], !child.keys.contains(where: { $0.hasPrefix("$") }) {
@@ -158,7 +265,7 @@ enum GeoReader {
         // GeoJSON first (it is what 2dsphere indexes use), then by how many documents have it.
         func rank(_ path: String) -> Int {
             let sample = documents.lazy.compactMap { value(at: path, in: $0) }.first
-            return (sample as? [String: Any])?["type"] != nil ? 0 : 1
+            return ((sample as? [String: Any])?["type"] as? String).map(geoJSONTypes.contains) == true ? 0 : 1
         }
         return order.sorted { a, b in
             let (ra, rb) = (rank(a), rank(b))
@@ -246,7 +353,7 @@ final class GeoMapView: NSView, MKMapViewDelegate {
         empty.font = .systemFont(ofSize: 14, weight: .medium)
         empty.textColor = .secondaryLabelColor
         empty.translatesAutoresizingMaskIntoConstraints = false
-        empty.stringValue = String(localized: "Aucune géométrie dans ces documents.\nLa carte lit le GeoJSON (Point, LineString, Polygon…), le WKT (POINT(…)…) et les paires { X, Y } ou { lng, lat }.")
+        empty.stringValue = String(localized: "Aucune géométrie dans ces documents.\nLa carte lit le GeoJSON (Point, LineString, Polygon, Feature…), le WKT (POINT(…)…), les paires { X, Y } ou { lng, lat } et [lng, lat].")
         addSubview(empty)
 
         NSLayoutConstraint.activate([
@@ -307,6 +414,7 @@ final class GeoMapView: NSView, MKMapViewDelegate {
             return
         }
         var placed = 0
+        var invalid = 0
         var rect = MKMapRect.null
         func include(_ coordinates: [CLLocationCoordinate2D]) {
             for coordinate in coordinates {
@@ -315,7 +423,9 @@ final class GeoMapView: NSView, MKMapViewDelegate {
             }
         }
         for (index, document) in documents.enumerated() {
-            let shapes = GeoReader.shapes(GeoReader.value(at: field, in: document))
+            let reading = GeoReader.read(GeoReader.value(at: field, in: document))
+            let shapes = reading.shapes
+            invalid += reading.invalid
             if !shapes.isEmpty { placed += 1 }
             for shape in shapes {
                 switch shape.kind {
@@ -345,7 +455,11 @@ final class GeoMapView: NSView, MKMapViewDelegate {
                 }
             }
         }
-        summary.stringValue = String(localized: "\(placed) / \(documents.count) documents placés")
+        summary.stringValue = invalid == 0
+            ? String(localized: "\(placed) / \(documents.count) documents placés")
+            : String(localized: "\(placed) / \(documents.count) documents placés · \(invalid) coordonnées invalides")
+        summary.toolTip = invalid == 0 ? nil
+            : String(localized: "Géométries laissées de côté : une coordonnée hors des bornes (longitude −180…180, latitude −90…90) ou illisible.")
         guard fit, !rect.isNull else { return }
         // A lone point gets a street-level view rather than an infinite zoom.
         let padded = rect.size.width < 2000 && rect.size.height < 2000

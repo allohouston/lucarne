@@ -13,6 +13,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let reloadButton = NSButton(title: String(localized: "Recharger"), target: nil, action: nil)
     private let reconnectButton = NSButton(title: String(localized: "Reconnecter"), target: nil, action: nil)
     private let cancelButton = NSButton(title: String(localized: "Annuler"), target: nil, action: nil)
+    /// Shown for a while after a write: the write history, where it can be undone.
+    private let undoHintButton = NSButton(title: String(localized: "Annuler l’écriture…"), target: nil, action: nil)
+    private var undoHintTimer: Timer?
     /// The find or aggregation the cancel button and Escape cancel; nil when none runs or it was left behind.
     private var runningRequestId: String?
     private lazy var statusBeforeCancel = status.trailingAnchor.constraint(
@@ -34,6 +37,21 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     /// The panel shown while a connection opens, and the connections stopped with its Annuler.
     private var connecting: ConnectingPanel?
     private var cancelledConnects: Set<String> = []
+    /// A passphrase typed with « Enregistrer dans le trousseau »: stored once the connection works.
+    private var passphraseToKeep: [String: String] = [:]
+
+    /// A failed connection's session and tabs, gone.
+    private func dropFailedSession(_ id: String) {
+        storeFields()
+        sessions.removeAll { $0.id == id }
+        databasesByConnection[id] = nil
+        if activeId == id {
+            activeId = sessions.last?.id
+            findToken += 1
+        }
+        dropTabs(of: id)
+        reloadSidebar()
+    }
     /// Insert, save and delete in the results bar: off on a read-only connection.
     private var writeButtons: [NSButton] = []
     private var sessions: [Favorite] = []
@@ -188,6 +206,15 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         reconnectButton.isHidden = true
         reconnectButton.translatesAutoresizingMaskIntoConstraints = false
 
+        undoHintButton.target = self
+        undoHintButton.action = #selector(showWriteHistory(_:))
+        undoHintButton.bezelStyle = .rounded
+        undoHintButton.controlSize = .small
+        undoHintButton.font = .systemFont(ofSize: 11, weight: .regular)
+        undoHintButton.toolTip = String(localized: "Ouvre l’historique des écritures, d’où l’on restaure les documents d’avant")
+        undoHintButton.isHidden = true
+        undoHintButton.translatesAutoresizingMaskIntoConstraints = false
+
         cancelButton.target = self
         cancelButton.action = #selector(cancelRunningQuery(_:))
         cancelButton.bezelStyle = .rounded
@@ -287,10 +314,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             "bookmark", title: String(localized: "Enregistrer sous…"), tip: String(localized: "Enregistrer la requête (⇧⌘S)"),
             target: self, action: #selector(saveQueryAs(_:))
         )
-        let insertButton = symbolButton("plus.rectangle", tip: String(localized: "Insérer un document (⌘D)"), target: self, action: #selector(insertDocument(_:)))
-        let documentButton = symbolButton("curlybraces", tip: String(localized: "Éditer le document en JSON (⌘J)"), target: self, action: #selector(editDocument(_:)))
-        let saveButton = symbolButton("checkmark.rectangle", tip: String(localized: "Enregistrer la ligne modifiée (⌘S)"), target: self, action: #selector(saveRow(_:)))
-        let deleteButton = symbolButton("trash", tip: String(localized: "Supprimer le document"), target: self, action: #selector(deleteRow(_:)))
+        let insertButton = symbolButton("plus.rectangle", title: String(localized: "Insérer…"), tip: String(localized: "Insérer un document (⌘D)"), target: self, action: #selector(insertDocument(_:)))
+        let documentButton = symbolButton("curlybraces", title: String(localized: "JSON…"), tip: String(localized: "Éditer le document en JSON (⌘J)"), target: self, action: #selector(editDocument(_:)))
+        let saveButton = symbolButton("checkmark.rectangle", title: String(localized: "Enregistrer"), tip: String(localized: "Enregistrer les cellules modifiées (⌘S)"), target: self, action: #selector(saveRow(_:)))
+        let deleteButton = symbolButton("trash", title: String(localized: "Supprimer…"), tip: String(localized: "Supprimer les documents sélectionnés (⌫)"), target: self, action: #selector(deleteRow(_:)))
         deleteButton.contentTintColor = .systemRed
         writeButtons = [insertButton, saveButton, deleteButton]
         insertButton.toolTip = String(localized: "Insérer un document… (⌘D)")
@@ -301,6 +328,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         historyPopup.action = #selector(historyChosen(_:))
         historyPopup.font = .systemFont(ofSize: 12, weight: .regular)
         historyPopup.translatesAutoresizingMaskIntoConstraints = false
+        // The filter gets the width, not the recent queries menu.
+        historyPopup.widthAnchor.constraint(lessThanOrEqualToConstant: 160).isActive = true
+        historyPopup.setContentHuggingPriority(.required, for: .horizontal)
+        filterField.setContentHuggingPriority(.defaultLow - 1, for: .horizontal)
         reloadHistory()
         tabBar.onSelect = { [weak self] index in
             guard let self, self.proceedDroppingEdits({ [weak self] in self?.selectTab(index) }) else { return }
@@ -493,6 +524,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         content.addSubview(countButton)
         content.addSubview(reconnectButton)
         content.addSubview(cancelButton)
+        content.addSubview(undoHintButton)
         window.contentView = content
 
         NSLayoutConstraint.activate([
@@ -516,6 +548,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             reconnectButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
             cancelButton.trailingAnchor.constraint(equalTo: countButton.leadingAnchor, constant: -8),
             cancelButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
+            undoHintButton.trailingAnchor.constraint(equalTo: countButton.leadingAnchor, constant: -8),
+            undoHintButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
         ])
 
         sidebar.onSelectConnection = { [weak self] id in
@@ -587,7 +621,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
         results.onLocalSort = { [weak self] column in
             self?.showStatus(
-                String(localized: "« \(column) » trié sur les documents affichés · ⌥-clic sur l’en-tête pour trier toute la collection"), ok: true
+                String(localized: "« \(column) » trié sur les documents affichés seulement (⌥-clic) · un clic sur l’en-tête trie toute la collection"), ok: true
             )
         }
         results.onOpenValue = { [weak self] id, path, value in
@@ -710,6 +744,19 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
+    /// Fichier › Nouvelle connexion… (⌘N): the manager on an empty form.
+    @objc func newConnection(_ sender: Any?) {
+        guard let window, window.attachedSheet == nil else { return }
+        connectionSheet?.presentNew(on: window)
+    }
+
+    /// Fichier › Importer… (⌘I): a file into the collection on screen.
+    @objc func importIntoCurrent(_ sender: Any?) {
+        guard let id = activeId, let selection else { return showStatus(String(localized: "aucune collection"), ok: false) }
+        let node = SideNode(kind: .collection, id: selection.collection, name: selection.collection, connectionId: id, database: selection.database)
+        sideAction(.importCollection, node)
+    }
+
     @objc func showConnectionSheet(_ sender: Any?) {
         guard let window else { return }
         connectionSheet?.present(on: window)
@@ -775,23 +822,32 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
+    /// Asked only when the key needs it (a key without passphrase connects without any question). « Enregistrer dans
+    /// le trousseau » keeps it, as ssh-add --apple-use-keychain does, so the next connections ask nothing.
     private func askPassphrase(
-        for favorite: Favorite, on parent: NSWindow?, action: String, done: @escaping (String?) -> Void
+        for favorite: Favorite, on parent: NSWindow?, action: String, wrong: Bool = false,
+        done: @escaping (String?, Bool) -> Void
     ) {
         let alert = NSAlert()
-        alert.messageText = String(localized: "Passphrase de la clé SSH")
-        alert.informativeText = String(localized: "\(favorite.name). Laisser vide si la clé n’en a pas. Elle n’est pas enregistrée.")
+        alert.messageText = wrong
+            ? String(localized: "Passphrase incorrecte")
+            : String(localized: "Passphrase de la clé SSH")
+        alert.informativeText = String(localized: "La clé SSH de « \(favorite.name) » est protégée par une passphrase.")
         alert.addButton(withTitle: action)
         alert.addButton(withTitle: String(localized: "Annuler"))
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.setAccessibilityLabel(String(localized: "Passphrase de la clé SSH"))
         alert.accessoryView = field
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = String(localized: "Enregistrer dans le trousseau")
+        alert.suppressionButton?.state = .on
         alert.window.initialFirstResponder = field
         guard let parent else {
-            done(nil)
+            done(nil, false)
             return
         }
         alert.beginSheetModal(for: parent) { response in
-            done(response == .alertFirstButtonReturn ? field.stringValue : nil)
+            done(response == .alertFirstButtonReturn ? field.stringValue : nil, alert.suppressionButton?.state == .on)
         }
     }
 
@@ -841,6 +897,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         _ secrets: ConnectSecrets,
         on parent: NSWindow?,
         action: String,
+        askFirst: Bool = false,
         cancelled: @escaping () -> Void,
         proceed: @escaping (Favorite, ConnectSecrets) -> Void
     ) {
@@ -850,7 +907,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
         if !SSHFolderAccess.coversSSHDirectory, !SSHFolderAccess.declined {
             SSHFolderAccess.request(on: parent) { [weak self] _ in
-                self?.prepareSSH(favorite, secrets, on: parent, action: action, cancelled: cancelled, proceed: proceed)
+                self?.prepareSSH(favorite, secrets, on: parent, action: action, askFirst: askFirst, cancelled: cancelled, proceed: proceed)
             }
             return
         }
@@ -866,16 +923,18 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     cancelled()
                     return
                 }
-                self?.prepareSSH(chosen, secrets, on: parent, action: action, cancelled: cancelled, proceed: proceed)
+                self?.prepareSSH(chosen, secrets, on: parent, action: action, askFirst: askFirst, cancelled: cancelled, proceed: proceed)
             }
             return
         }
-        askPassphrase(for: favorite, on: parent, action: action) { passphrase in
+        var next = secrets
+        if next.passphrase.isEmpty, let stored = store.secret(favorite.id, kind: .passphrase) { next.passphrase = stored }
+        guard askFirst, next.passphrase.isEmpty else { return proceed(favorite, next) }
+        askPassphrase(for: favorite, on: parent, action: action) { passphrase, _ in
             guard let passphrase else {
                 cancelled()
                 return
             }
-            var next = secrets
             next.passphrase = passphrase
             proceed(favorite, next)
         }
@@ -953,7 +1012,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             return
         }
         prepareSSH(
-            favorite, secrets, on: connectionSheet?.window, action: String(localized: "Tester"), cancelled: { done(nil) }
+            favorite, secrets, on: connectionSheet?.window, action: String(localized: "Tester"), askFirst: true, cancelled: { done(nil) }
         ) { [weak self] favorite, secrets in
             guard let self else { return }
             let built: (params: [String: Any], access: SSHIdentityAccess?)
@@ -1040,8 +1099,29 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                         rpc.request(method: "connections.disconnect", params: ["connection": requested]) { _ in }
                         return
                     }
+                    if let passphrase = self.passphraseToKeep.removeValue(forKey: favorite.id) {
+                        try? self.store.setSecret(favorite.id, kind: .passphrase, value: passphrase)
+                    }
                     self.listDatabases(requested)
                 case .failure(let error):
+                    // The SSH key is protected: ask its passphrase now (or again if the stored one is wrong) and retry.
+                    if !wasCancelled, favorite.ssh != nil, error.localizedDescription.lowercased().contains("passphrase") {
+                        let wrong = !secrets.passphrase.isEmpty
+                        if wrong { try? self.store.setSecret(favorite.id, kind: .passphrase, value: nil) }
+                        self.askPassphrase(for: favorite, on: self.window, action: String(localized: "Connecter"), wrong: wrong) { passphrase, remember in
+                            guard let passphrase, !passphrase.isEmpty else {
+                                self.dropFailedSession(requested)
+                                self.showStatus(String(localized: "connexion annulée"), ok: true)
+                                return
+                            }
+                            if remember, self.store.contains(favorite.id) { self.passphraseToKeep[favorite.id] = passphrase }
+                            var next = secrets
+                            next.passphrase = passphrase
+                            self.openConnection(favorite, secrets: next)
+                        }
+                        return
+                    }
+                    self.passphraseToKeep[favorite.id] = nil
                     self.storeFields()
                     self.sessions.removeAll { $0.id == requested }
                     self.databasesByConnection[requested] = nil
@@ -1189,7 +1269,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
         var connectionTitle = favorite.name
         if favorite.readOnly { connectionTitle += String(localized: " · lecture seule") }
-        if favorite.production { connectionTitle += " · PROD" }
+        if favorite.production, !nameMentionsProduction(favorite.name) { connectionTitle += " · PROD" }
         connectionLabel.stringValue = connectionTitle
         connectionLabel.textColor = connectionTextColor(favorite.color)
         colorBar.layer?.backgroundColor = (favoriteColor(favorite.color) ?? .clear).cgColor
@@ -1384,6 +1464,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             params["id"] = updates[index].id
             if !updates[index].set.isEmpty { params["set"] = updates[index].set }
             if !updates[index].unset.isEmpty { params["unset"] = updates[index].unset }
+            params["keepNumericTypes"] = true
             rpc.request(method: "documents.update", params: params) { [weak self] result in
                 DispatchQueue.main.async {
                     guard let self else { return }
@@ -1406,6 +1487,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         params["id"] = update.id
         if !update.set.isEmpty { params["set"] = update.set }
         if !update.unset.isEmpty { params["unset"] = update.unset }
+        // A NumberLong edited to 6 stays a NumberLong, a 3.0 edited to 4 stays a double.
+        params["keepNumericTypes"] = true
         mutate("documents.update", params)
     }
 
@@ -2022,6 +2105,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             // Only while this query still runs: a fast one has already answered and cleared runningRequestId.
             guard let self, self.findToken == token, self.runningRequestId == requestId else { return }
+            self.hideUndoHint()
             self.cancelButton.isHidden = false
             self.statusBeforeCancel.isActive = true
         }
@@ -2081,6 +2165,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         hideCancel()
         results.clearLoading()
         rpc.request(method: "queries.cancel", params: ["requestId": requestId]) { _ in }
+    }
+
+    private func hideUndoHint() {
+        undoHintTimer?.invalidate()
+        undoHintButton.isHidden = true
     }
 
     private func hideCancel() {
@@ -2156,41 +2245,71 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     /// Opens a copy of the selected document without its `_id`, inserted as a new one.
+    /// The text of a document in shell syntax, as the editor shows it: field order and types kept
+    /// (NumberLong, 3.0, ISODate, ObjectId…), so that saving it unchanged writes back the same document.
+    private func withShellText(of id: Any, omitId: Bool = false, _ done: @escaping (String) -> Void) {
+        guard let rpc, var params = contextParams() else { return }
+        params["id"] = id
+        if omitId { params["omitId"] = true }
+        rpc.request(method: "documents.shellText", params: params) { [weak self] result in
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let value):
+                    done((value as? [String: Any])?["text"] as? String ?? "{\n}")
+                case .failure(let error):
+                    self?.showStatus(error.localizedDescription, ok: false)
+                }
+            }
+        }
+    }
+
+    /// Where an editor writes: shown at the top of the sheet with the connection's color and PROD badge.
+    private func editorContext() -> (favorite: Favorite, database: String, collection: String)? {
+        guard let favorite = sessions.first(where: { $0.id == activeId }), let selection else { return nil }
+        return (favorite, selection.database, selection.collection)
+    }
+
+    /// The editor accepts shell syntax (ObjectId(…), ISODate(…), NumberLong(…), unquoted keys) as well as JSON.
+    private static func shellDocumentError(_ text: String) -> String? {
+        do {
+            _ = try ShellSyntax.parseOrdered(text)
+            return nil
+        } catch ShellSyntax.Error.syntax(let message, let position) {
+            let place = lineColumn(text, position)
+            return String(localized: "document illisible : \(message) (ligne \(place.line), colonne \(place.column))")
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Opens a copy of the selected document without its `_id`, inserted as a new one.
     @objc func duplicateDocument(_ sender: Any?) {
         guard let window, contextParams() != nil else { return }
-        guard !results.isSteppedInto, var document = results.selectedDocument() else {
+        guard !results.isSteppedInto, let id = results.selectedDocument()?["_id"] else {
             showStatus(String(localized: "aucune ligne"), ok: false)
             return
         }
-        document["_id"] = nil
-        jsonSheet.show(
-            on: window, title: String(localized: "Dupliquer le document"), body: prettyJSON(document), commitTitle: String(localized: "Insérer"),
-            accepts: { jsonObjectError($0) }
-        ) { [weak self] text in
+        withShellText(of: id, omitId: true) { [weak self] body in
             guard let self else { return }
-            guard let copy = parseJSONObject(text) else {
-                self.showStatus(String(localized: "document JSON invalide"), ok: false)
-                return
+            self.jsonSheet.show(
+                on: window, title: String(localized: "Dupliquer le document"), body: body, commitTitle: String(localized: "Insérer"),
+                accepts: { Self.shellDocumentError($0) }, context: self.editorContext()
+            ) { [weak self] text in
+                guard let self, var params = self.contextParams() else { return }
+                params["text"] = text
+                self.mutate("documents.insert", params)
             }
-            guard var params = self.contextParams() else { return }
-            params["document"] = copy
-            self.mutate("documents.insert", params)
         }
     }
 
     @objc func insertDocument(_ sender: Any?) {
         guard let window, contextParams() != nil else { return }
         jsonSheet.show(
-            on: window, title: String(localized: "Nouveau document"), body: "{\n\n}", commitTitle: String(localized: "Insérer"),
-            accepts: { jsonObjectError($0) }
+            on: window, title: String(localized: "Nouveau document"), body: "{\n  \n}", commitTitle: String(localized: "Insérer"),
+            accepts: { Self.shellDocumentError($0) }, context: editorContext()
         ) { [weak self] text in
-            guard let self else { return }
-            guard let document = parseJSONObject(text) else {
-                self.showStatus(String(localized: "document JSON invalide"), ok: false)
-                return
-            }
-            guard var params = self.contextParams() else { return }
-            params["document"] = document
+            guard let self, var params = self.contextParams() else { return }
+            params["text"] = text
             self.mutate("documents.insert", params)
         }
     }
@@ -2209,19 +2328,25 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             showStatus(String(localized: "aucune ligne"), ok: false)
             return
         }
-        jsonSheet.show(
-            on: window,
-            title: String(localized: "Document"),
-            body: prettyJSON(document),
-            commitTitle: String(localized: "Mettre à jour"),
-            windowed: true,
-            accepts: { jsonObjectError($0) }
-        ) { [weak self] text in
-            guard let self, let replacement = parseJSONObject(text) else { return }
-            var params = self.baseParams(database: database, collection: collection, connection: connection)
-            params["id"] = id
-            params["document"] = replacement
-            self.mutate("documents.replace", params)
+        // A read-only connection opens the document to read it, without « Mettre à jour ».
+        let readOnly = sessions.first { $0.id == connection }?.readOnly ?? true
+        withShellText(of: id) { [weak self] body in
+            guard let self else { return }
+            self.jsonSheet.show(
+                on: window,
+                title: String(localized: "Document"),
+                body: body,
+                commitTitle: readOnly ? nil : String(localized: "Mettre à jour"),
+                windowed: true,
+                accepts: { Self.shellDocumentError($0) },
+                context: self.editorContext()
+            ) { [weak self] text in
+                guard let self else { return }
+                var params = self.baseParams(database: database, collection: collection, connection: connection)
+                params["id"] = id
+                params["text"] = text
+                self.mutate("documents.replace", params)
+            }
         }
     }
 
@@ -2389,7 +2514,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         guard let window else { return }
         jsonSheet.show(
             on: window, title: path, body: prettyJSON(current ?? NSNull()), commitTitle: String(localized: "Enregistrer"),
-            accepts: { parseJSONValue($0) == nil ? String(localized: "JSON invalide") : nil }
+            accepts: { parseJSONValue($0) == nil ? String(localized: "JSON invalide") : nil }, context: editorContext()
         ) { [weak self] text in
             guard let self else { return }
             guard let value = parseJSONValue(text) else {
@@ -2399,6 +2524,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             guard var params = self.contextParams() else { return }
             params["id"] = id
             params["set"] = [path: value]
+            params["keepNumericTypes"] = true
             self.results.keepNavigationOnNextShow()
             self.mutate("documents.update", params)
         }
@@ -2414,6 +2540,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 switch result {
                 case .success:
                     self.afterWrite(params)
+                    // Other cells edited and not saved yet survive this reload.
+                    self.results.keepPendingEditsOnNextShow()
                     if let selection = self.selection {
                         self.runFind(database: selection.database, collection: selection.collection, record: false)
                     }
@@ -2426,9 +2554,15 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
-    /// After a write: the total count and the sidebar figures of that collection are stale.
+    /// After a write: the total count and the sidebar figures of that collection are stale; and the way to undo it
+    /// is offered right there for 20 s.
     private func afterWrite(_ params: [String: Any]) {
         forgetCount()
+        undoHintButton.isHidden = false
+        undoHintTimer?.invalidate()
+        undoHintTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { [weak self] _ in
+            self?.undoHintButton.isHidden = true
+        }
         guard let connection = params["connection"] as? String, let database = params["database"] as? String,
               let collection = params["collection"] as? String else { return }
         loadStats(connection: connection, database: database, collections: [collection])
@@ -2973,7 +3107,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 self.runFind(database: database, collection: collection, record: false)
             }
         }
-        console.onOpenInTable = { [weak self] database, collection, query in
+        console.onOpenInTableSkipping = { [weak self] database, collection, query, skip in
             guard let self else { return }
             self.window?.makeKeyAndOrderFront(nil)
             self.focus(favorite.id)
@@ -2992,6 +3126,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             if query.limit == nil { self.limitField.stringValue = "50" }
             self.queryBuilder.load(text: self.filterField.stringValue)
             self.resetPage()
+            // The console's .skip(n): the table starts there.
+            if skip > 0 { self.pageStart = skip }
             self.runFind(database: database, collection: collection, record: true)
         }
         consoles.append(console)
@@ -3387,10 +3523,15 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     /// Filter, projection and sort: strict JSON first, then shell syntax (a bare ObjectId becomes `{_id: …}`).
     private func parseQueryObject(_ text: String) -> Result<[String: Any], QuerySyntaxError> {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let object = parseJSONObject(trimmed) { return .success(object) }
         let isBareHex = trimmed.count == 24 && trimmed.allSatisfy(\.isHexDigit)
         do {
-            return .success(try ShellSyntax.parse(isBareHex ? "ObjectId(\"\(trimmed)\")" : trimmed))
+            if isBareHex { return .success(try ShellSyntax.parse("ObjectId(\"\(trimmed)\")")) }
+            // Ordered parsing: a sub-document compared by equality ({mid: {z: 1, a: 2}}) keeps its key order,
+            // which MongoDB compares; a dictionary would sort the keys and match nothing.
+            let ordered = try ShellSyntax.parseOrdered(trimmed.isEmpty ? "{}" : trimmed)
+            var object: [String: Any] = [:]
+            for (key, value) in ordered.pairs { object[key] = value }
+            return .success(object)
         } catch ShellSyntax.Error.syntax(let message, let position) {
             return .failure(QuerySyntaxError(message: String(localized: "\(message) (position \(position))")))
         } catch {
@@ -4043,6 +4184,9 @@ extension MainWindowController: NSMenuItemValidation {
         }
         if action == #selector(editDocument(_:)) {
             return selection != nil && results.selectedDocumentCount == 1
+        }
+        if action == #selector(importIntoCurrent(_:)) {
+            return writable
         }
         if action == #selector(insertDocument(_:)) || action == #selector(bulkUpdate(_:))
             || action == #selector(bulkDelete(_:)) || action == #selector(pasteDocuments(_:))

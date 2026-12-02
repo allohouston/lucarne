@@ -132,11 +132,17 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         countButton.action = #selector(countClicked(_:))
         countButton.toolTip = String(localized: "Compter les documents du filtre (favori protégé : jamais automatiquement)")
         countButton.isHidden = true
+        // [sort, space, projection, count, Compter]: each in its own place, the count never covered.
+        countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        countLabel.setContentHuggingPriority(.required, for: .horizontal)
+        countButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        footer.addArrangedSubview(sortBar.projectionGroup)
         footer.addArrangedSubview(countLabel)
         footer.addArrangedSubview(countButton)
         sortBar.fieldList = { [weak self] in self?.currentFields() ?? [] }
         sortBar.onChange = { [weak self] in self?.refreshPreview() }
-        footer.spacing = 4
+        footer.spacing = 12
+        footer.setCustomSpacing(6, after: countLabel)
         footer.translatesAutoresizingMaskIntoConstraints = false
 
         content.addArrangedSubview(banner)
@@ -1148,6 +1154,9 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
     private var fields: [FieldInfo]
     /// Shown while the rule is left out of the filter for want of a field or a value.
     private let warning = NSImageView()
+    /// Shown when the field is not in the collection's sample: a click takes the path suggested, if any.
+    private let absentMark = NSButton()
+    private var suggestedPath: String?
 
     init(rule: FilterRule, path: [Int], depth: Int, fields: [FieldInfo], builder: FilterBuilderView) {
         self.rule = rule
@@ -1191,8 +1200,17 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
         warning.symbolConfiguration = .init(pointSize: 11, weight: .medium)
         warning.setContentHuggingPriority(.required, for: .horizontal)
 
+        absentMark.image = NSImage(systemSymbolName: "questionmark.circle", accessibilityDescription: nil)
+        absentMark.symbolConfiguration = .init(pointSize: 11, weight: .regular)
+        absentMark.isBordered = false
+        absentMark.contentTintColor = .tertiaryLabelColor
+        absentMark.target = self
+        absentMark.action = #selector(absentClicked(_:))
+        absentMark.setContentHuggingPriority(.required, for: .horizontal)
+        absentMark.isHidden = true
+
         let remove = smallButton("", symbol: "xmark", tip: String(localized: "Supprimer la règle"), action: #selector(removeClicked(_:)))
-        [grip, enabled, fieldBox, badge, opButton, editor, warning, flexibleSpace(), remove].forEach(addArrangedSubview)
+        [grip, enabled, fieldBox, absentMark, badge, opButton, editor, warning, flexibleSpace(), remove].forEach(addArrangedSubview)
         setFields(fields)
         installEditor()
         updateWarning()
@@ -1232,7 +1250,41 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
         fieldBox.removeAllItems()
         fieldBox.addItems(withObjectValues: fields.map(\.path))
         updateBadge()
+        updateAbsent()
         fillOperators()
+    }
+
+    /// A field the sample does not have (a typo, or `city` for `address.city`): a discreet mark, and the dotted
+    /// path ending with the same name when there is one. `$exists: false` looks for its absence: no mark.
+    private func updateAbsent() {
+        let path = rule.path
+        let known = Set(fields.map(\.path))
+        // `items.0.name` and `items.$.name` are `items.name` in the sample.
+        let normalized = path.split(separator: ".").filter { part in
+            !(part.allSatisfy(\.isNumber) || part == "$" || (part.hasPrefix("$[") && part.hasSuffix("]")))
+        }.joined(separator: ".")
+        let absent = !path.isEmpty && !fields.isEmpty && rule.op != .notExists && !path.hasPrefix("$")
+            && !known.contains(path) && !known.contains(normalized)
+            && !known.contains { $0.hasPrefix(normalized + ".") }
+        suggestedPath = absent
+            ? fields.map(\.path).filter { $0.hasSuffix("." + normalized) }.min { $0.count < $1.count }
+            : nil
+        absentMark.isHidden = !absent
+        let text: String
+        if let suggestedPath {
+            text = String(localized: "Champ absent de l’échantillon. Vouliez-vous dire « \(suggestedPath) » ? Cliquez pour l’utiliser.")
+        } else {
+            text = String(localized: "Champ absent de l’échantillon")
+        }
+        absentMark.toolTip = text
+        absentMark.setAccessibilityLabel(text)
+        absentMark.contentTintColor = suggestedPath == nil ? .tertiaryLabelColor : .systemOrange
+    }
+
+    @objc private func absentClicked(_ sender: Any?) {
+        guard let suggestedPath else { return }
+        fieldBox.stringValue = suggestedPath
+        pathChanged(suggestedPath)
     }
 
     private func updateBadge() {
@@ -1339,6 +1391,7 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
             rule.values = []
         }
         changed(rule)
+        updateAbsent()
         fillOperators()
         installEditor()
     }
@@ -1375,6 +1428,7 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
         rule.path = trimmed
         changed(rule)
         updateBadge()
+        updateAbsent()
         if kind != oldKind {
             fillOperators()
             if rule.values.isEmpty { installEditor() }

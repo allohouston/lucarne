@@ -9,49 +9,146 @@ struct ConsoleError: Error {
 
 enum ConsoleParser {
     /// The statements of a text with where each sits: split at `;`, and at line ends outside brackets unless the
-    /// next line goes on with `.` (a chained call). `//` comments are left out.
+    /// statement plainly goes on (the next line starts with `.`, or the line ends with `=`, `,`, `.`, `&&`, `||`,
+    /// `?` or `:`). Strings (`'` `"` `` ` ``, with their escapes), `//` and `/* */` comments and regular expressions
+    /// (`/…/flags`) are read as such: a `;`, a bracket or an apostrophe inside them splits nothing. A statement's
+    /// range runs from its first character of code to its last, comments around it left out; a piece made only of
+    /// comments is no statement.
     static func statements(in text: String) -> [(range: NSRange, text: String)] {
         let characters = Array(text.utf16)
+        let count = characters.count
         var result: [(NSRange, String)] = []
+        enum State { case code, quote(UInt16), lineComment, blockComment, regex(inClass: Bool) }
+        var state = State.code
         var depth = 0
-        var quote: UInt16?
         var escaped = false
-        var start = 0
-        var index = 0
-        func flush(_ end: Int) {
-            let range = NSRange(location: start, length: end - start)
-            let piece = (text as NSString).substring(with: range)
-            let cleaned = piece.split(separator: "\n", omittingEmptySubsequences: false)
-                .map { line -> Substring in
-                    let trimmed = line.drop { $0 == " " || $0 == "\t" }
-                    return trimmed.hasPrefix("//") ? "" : line
-                }
-                .joined(separator: "\n")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !cleaned.isEmpty { result.append((range, cleaned)) }
-            start = end + 1
+        /// The first and past-the-last characters of code of the statement being read.
+        var codeStart: Int?
+        var codeEnd = 0
+        /// The last character of code (not a space, not a comment) and the word it ends, to tell a regex from a division.
+        var lastCode: UInt16?
+        var lastWord = ""
+        func isSpace(_ c: UInt16) -> Bool { c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D }
+        func isWordCharacter(_ c: UInt16) -> Bool {
+            (0x30...0x39).contains(c) || (0x41...0x5A).contains(c) || (0x61...0x7A).contains(c) || c == 0x5F || c == 0x24
         }
-        while index < characters.count {
+        func code(_ index: Int) {
+            if codeStart == nil { codeStart = index }
+            codeEnd = index + 1
+        }
+        func flush() {
+            if let start = codeStart {
+                let range = NSRange(location: start, length: codeEnd - start)
+                result.append((range, (text as NSString).substring(with: range)))
+            }
+            codeStart = nil
+            lastCode = nil
+            lastWord = ""
+        }
+        /// After these, a `/` starts a regular expression; after a value (a name, a number, `)` or `]`), it divides.
+        func regexMayStart() -> Bool {
+            guard let last = lastCode else { return true }
+            if isWordCharacter(last) { return ["return", "typeof", "case", "do", "else", "in", "of", "void", "yield", "delete", "throw", "new"].contains(lastWord) }
+            return !(last == 0x29 || last == 0x5D)   // ) ]
+        }
+        var index = 0
+        while index < count {
             let c = characters[index]
-            if let open = quote {
-                if escaped { escaped = false } else if c == 0x5C { escaped = true } else if c == open { quote = nil }
-            } else {
-                switch c {
-                case 0x22, 0x27, 0x60: quote = c                       // " ' `
-                case 0x28, 0x5B, 0x7B: depth += 1                     // ( [ {
-                case 0x29, 0x5D, 0x7D: depth = max(0, depth - 1)       // ) ] }
-                case 0x3B where depth == 0: flush(index)              // ;
-                case 0x0A where depth == 0:                           // new line
-                    var next = index + 1
-                    while next < characters.count, [0x20, 0x09, 0x0A, 0x0D].contains(characters[next]) { next += 1 }
-                    if next >= characters.count || characters[next] != 0x2E { flush(index) }   // not a `.` going on
-                default: break
+            let next = index + 1 < count ? characters[index + 1] : 0
+            switch state {
+            case .quote(let open):
+                code(index)
+                if escaped {
+                    escaped = false
+                } else if c == 0x5C {
+                    escaped = true
+                } else if c == open {
+                    state = .code
+                    lastCode = c
+                    lastWord = ""
+                } else if c == 0x0A, open != 0x60 {
+                    // A quote left open ends with its line: it does not swallow the statements after it.
+                    state = .code
+                    codeEnd = index
+                    continue   // the new line is read again, as code
+                }
+            case .lineComment:
+                if c == 0x0A {
+                    state = .code
+                    continue
+                }
+            case .blockComment:
+                if c == 0x2A, next == 0x2F {   // */
+                    state = .code
+                    index += 1
+                }
+            case .regex(let inClass):
+                code(index)
+                if escaped {
+                    escaped = false
+                } else if c == 0x5C {
+                    escaped = true
+                } else if c == 0x0A {
+                    // No regular expression spans lines: it was a division after all.
+                    state = .code
+                    codeEnd = index
+                    continue
+                } else if inClass {
+                    if c == 0x5D { state = .regex(inClass: false) }
+                } else if c == 0x5B {
+                    state = .regex(inClass: true)
+                } else if c == 0x2F {
+                    state = .code
+                    lastCode = c
+                    lastWord = ""
+                }
+            case .code:
+                if c == 0x2F, next == 0x2F {                       // //
+                    state = .lineComment
+                    index += 1
+                } else if c == 0x2F, next == 0x2A {                // /*
+                    state = .blockComment
+                    index += 1
+                } else if c == 0x2F, regexMayStart() {             // /…/
+                    code(index)
+                    state = .regex(inClass: false)
+                } else if c == 0x22 || c == 0x27 || c == 0x60 {   // " ' `
+                    code(index)
+                    state = .quote(c)
+                } else if c == 0x3B, depth == 0 {                  // ;
+                    flush()
+                } else if c == 0x0A, depth == 0 {                  // new line
+                    var ahead = index + 1
+                    while ahead < count, isSpace(characters[ahead]) { ahead += 1 }
+                    let chained = ahead < count && characters[ahead] == 0x2E                                  // `.` going on
+                    let unfinished = lastCode.map { [0x3D, 0x2C, 0x2E, 0x26, 0x7C, 0x3F, 0x3A].contains($0) } ?? false   // = , . & | ? :
+                    if !chained, !unfinished { flush() }
+                } else if !isSpace(c) {
+                    code(index)
+                    switch c {
+                    case 0x28, 0x5B, 0x7B: depth += 1                 // ( [ {
+                    case 0x29, 0x5D, 0x7D: depth = max(0, depth - 1)   // ) ] }
+                    default: break
+                    }
+                    if isWordCharacter(c) {
+                        lastWord = lastCode.map(isWordCharacter) == true ? lastWord + String(UnicodeScalar(UInt8(c))) : String(UnicodeScalar(UInt8(c)))
+                    } else {
+                        lastWord = ""
+                    }
+                    lastCode = c
                 }
             }
             index += 1
         }
-        flush(characters.count)
+        flush()
         return result
+    }
+
+    /// The statement ⌘↩ runs for a caret at `caret`: the one it is in (or just after), else the last one before it,
+    /// else the first.
+    static func statement(at caret: Int, in statements: [(range: NSRange, text: String)]) -> (range: NSRange, text: String)? {
+        if let inside = statements.first(where: { $0.range.location <= caret && caret <= NSMaxRange($0.range) }) { return inside }
+        return statements.last { $0.range.location <= caret } ?? statements.first
     }
 }
 
@@ -62,6 +159,9 @@ enum ConsoleParser {
 final class ConsoleController: NSWindowController, NSWindowDelegate {
     /// Opens a find of the console in the main window's table: database, collection and query.
     var onOpenInTable: ((String, String, MongoQuery) -> Void)?
+    /// The same with the find's `.skip(n)`, which `MongoQuery` does not hold: used rather than `onOpenInTable`
+    /// when set.
+    var onOpenInTableSkipping: ((_ database: String, _ collection: String, _ query: MongoQuery, _ skip: Int) -> Void)?
     /// A write ran: the window reloads what it shows of this database.
     var onWrote: ((String, String) -> Void)?
     var onClose: (() -> Void)?
@@ -87,7 +187,7 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         button.isHidden = true
         return button
     }()
-    private var lastFind: (collection: String, query: MongoQuery)?
+    private var lastFind: (database: String, collection: String, query: MongoQuery, skip: Int)?
     private var queue: [String] = []
     private var running = false
     private var history: [String]
@@ -301,7 +401,7 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         } else if favorite.production {
             print(String(localized: "Production : à chaque exécution, la première écriture sur une base demande de taper son nom ; une écriture sur toute une collection le demande à chaque fois."), style: .warning)
         } else {
-            print(String(localized: "updateMany et deleteMany sans filtre demandent confirmation."), style: .note)
+            print(String(localized: "updateMany et deleteMany sans filtre (ou avec $expr), $out et $merge demandent confirmation."), style: .note)
         }
     }
 
@@ -407,8 +507,7 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         }
         let statements = ConsoleParser.statements(in: text)
         // The statement under the cursor, or the last one before it.
-        let caret = range.location
-        let current = statements.last { $0.range.location <= caret } ?? statements.first
+        let current = ConsoleParser.statement(at: range.location, in: statements)
         enqueue(current.map { [$0.text] } ?? [])
     }
 
@@ -488,7 +587,12 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
 
     @objc private func openInTable(_ sender: Any?) {
         guard let lastFind else { return }
-        onOpenInTable?(database, lastFind.collection, lastFind.query)
+        // The database the find ran on (`db.getSiblingDB("x")…`, `use x`), not the one the console is on now.
+        if let onOpenInTableSkipping {
+            onOpenInTableSkipping(lastFind.database, lastFind.collection, lastFind.query, lastFind.skip)
+        } else {
+            onOpenInTable?(lastFind.database, lastFind.collection, lastFind.query)
+        }
     }
 
     private var shell: MongoShell {
@@ -507,13 +611,12 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
             case .error: self?.print(text, style: .error)
             }
         }
-        shell.onDocuments = { [weak self] documents, summary, query in
+        shell.onDocuments = { [weak self] documents, summary, find in
             guard let self else { return }
             self.print(summary, style: .note)
             self.showDocuments(documents, fields: columnKeys(in: documents), summary: summary)
-            if let query, let parsed = try? MongoQueryText.parse(query),
-               let collection = Self.collectionName(in: query) {
-                self.lastFind = (collection, parsed)
+            if let find, let parsed = try? MongoQueryText.parse(find.query) {
+                self.lastFind = (find.database, find.collection, parsed, find.skip)
                 self.openButton.isEnabled = true
             }
         }
@@ -522,18 +625,11 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
             self?.updatePlace()
         }
         shell.onWrote = { [weak self] database, collection in self?.onWrote?(database, collection) }
-        shell.confirm = { [weak self] message, requireName, database, answer in
+        shell.confirm = { [weak self] request, answer in
             guard let self else { return answer(false) }
-            self.confirm(message, requireName: requireName, database: database, then: answer)
+            self.confirm(request, then: answer)
         }
         return shell
-    }
-
-    /// The collection of `db.getCollection("name").find(…)`, as the shell writes a find for the table.
-    private static func collectionName(in query: String) -> String? {
-        guard let start = query.range(of: "db.getCollection("), let end = query.range(of: ").find(") else { return nil }
-        let quoted = String(query[start.upperBound..<end.lowerBound])
-        return (try? JSONSerialization.jsonObject(with: Data(quoted.utf8), options: [.fragmentsAllowed])) as? String
     }
 
     private func execute(_ text: String, done: @escaping () -> Void) {
@@ -552,30 +648,37 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
     }
 
 
-    /// Asks before a write on `database` (the one written to): with `requireName`, its name must be typed.
-    private func confirm(_ question: String, requireName: Bool, database: String, then: @escaping (Bool) -> Void) {
+    /// Asks before a write: with a name to type (the database's, or a dropped collection's), the button waits for it.
+    private func confirm(_ request: MongoShell.ConfirmRequest, then: @escaping (Bool) -> Void) {
         guard let window else { return then(false) }
+        let database = request.database
         let alert = NSAlert()
-        alert.alertStyle = requireName ? .critical : .warning
-        alert.messageText = question
-        alert.informativeText = requireName
-            ? String(localized: "\(favorite.name) › \(database). Tapez le nom de la base pour confirmer.")
-            : String(localized: "\(favorite.name) › \(database). Les documents sont journalisés avant l’écriture.")
+        alert.alertStyle = request.typedName != nil ? .critical : .warning
+        alert.messageText = request.message
+        if let name = request.typedName {
+            alert.informativeText = request.typesCollection
+                ? String(localized: "\(favorite.name) › \(database) › \(name). Tapez le nom de la collection pour confirmer.")
+                : String(localized: "\(favorite.name) › \(database). Tapez le nom de la base pour confirmer.")
+        } else {
+            alert.informativeText = request.journaled
+                ? String(localized: "\(favorite.name) › \(database). Les documents sont journalisés avant l’écriture.")
+                : String(localized: "\(favorite.name) › \(database). Cette écriture n’est pas journalisée : elle ne pourra pas être annulée depuis l’historique.")
+        }
         alert.addButton(withTitle: String(localized: "Exécuter"))
         alert.addButton(withTitle: String(localized: "Annuler"))
         var field: NSTextField?
-        if requireName {
+        if let name = request.typedName {
             let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
-            input.placeholderString = database
+            input.placeholderString = name
             alert.accessoryView = input
             alert.window.initialFirstResponder = input
-            productionGate = BulkProductionGate(expected: database, confirmButton: alert.buttons[0])
+            productionGate = BulkProductionGate(expected: name, confirmButton: alert.buttons[0])
             input.delegate = productionGate
             field = input
         }
         alert.beginSheetModal(for: window) { [weak self] response in
             self?.productionGate = nil
-            then(response == .alertFirstButtonReturn && (!requireName || field?.stringValue == database))
+            then(response == .alertFirstButtonReturn && (request.typedName == nil || field?.stringValue == request.typedName))
         }
     }
 }

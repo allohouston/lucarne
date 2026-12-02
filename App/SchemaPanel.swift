@@ -71,7 +71,7 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
         table.dataSource = self
         table.delegate = self
         table.usesAlternatingRowBackgroundColors = true
-        table.rowHeight = 22
+        table.rowHeight = 24
         table.style = .fullWidth
         table.setAccessibilityLabel(String(localized: "Champs de la collection"))
         let menu = NSMenu()
@@ -209,12 +209,9 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
         if identifier.rawValue == "presence" {
             return presenceView(field, in: tableView)
         }
-        let text = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTextField ?? {
-            let text = NSTextField(labelWithString: "")
-            text.identifier = identifier
-            text.lineBreakMode = .byTruncatingTail
-            return text
-        }()
+        // In a cell view, centred in the row.
+        let cell = reusedCell(in: tableView, identifier: "schema-\(identifier.rawValue)")
+        guard let text = cell.textField else { return cell }
         text.textColor = .labelColor
         switch identifier.rawValue {
         case "path":
@@ -236,7 +233,7 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
             text.textColor = .secondaryLabelColor
             text.toolTip = field.examples.joined(separator: "\n")
         }
-        return text
+        return cell
     }
 
     /// A bar and the share of documents that have the field.
@@ -261,7 +258,7 @@ private final class PresenceCell: NSView {
         bar.maxValue = 1
         bar.fillColor = .controlAccentColor
         bar.translatesAutoresizingMaskIntoConstraints = false
-        label.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
+        label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         label.alignment = .right
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(bar)

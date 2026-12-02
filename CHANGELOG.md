@@ -4,6 +4,53 @@ Les changements visibles de Lucarne, version par version. La version et le numé
 Lucarne › À propos de Lucarne, par exemple « Version 0.2.0 (202612021337) » : le build est la date et l'heure
 UTC de sa fabrication.
 
+## [0.3.1] – 2026-12-02
+
+Correctifs après une revue complète par de nouveaux relecteurs (utilisateur Studio 3T, designer, testeur, audit App Store).
+
+### Corrigé – données
+
+- **Éditeur JSON (⌘J), Dupliquer, Nouveau document** : le document s’affiche en syntaxe mongosh avec ses types
+  (`NumberLong("5")`, `3.0`, `ISODate(…)`, `ObjectId(…)`) et l’ordre de ses champs ; « Mettre à jour » sans rien
+  changer réécrit exactement le même document (avant : les Long devenaient des Int32, les 3.0 des 3, l’ordre changeait).
+- **Modifier une cellule** garde le type numérique du champ (un NumberLong reste un NumberLong).
+- **`_id` qui est un sous-document** : modification, suppression, copie et export fonctionnent (avant : rien n’était
+  écrit, alors que l’app affichait un succès).
+- **Filtre d’égalité sur un sous-document** (`{mid: {z: 1, a: 2}}`) : trouve les documents (avant : aucun).
+- **Import CSV** : fonctionne de nouveau (chaque valeur devenait `{}`).
+- **Gros documents** : import, collage et copie découpent les lots sous la limite de 16 Mo (avant : échec, ou plantage).
+- **Index** : modifier un index pour le rendre unique sur des données en doublon rétablit l’index d’origine au lieu de
+  le perdre ; le nom de l’index est conservé (plus de suffixe `_new`).
+- **Copie de collection** : la cible est créée avec les options de la source (capped, validateur, collation…).
+- **Export** : « toute la collection » n’applique plus la projection et le tri de la barre de requête ; une clé
+  contenant un point s’exporte en CSV ; JSON Lines reste sur une ligne par document.
+- **Collage en mode « garder »** : un `_id` 1 en Int32 et en Int64 sont bien reconnus comme le même document.
+- **Cellules modifiées en attente** : elles ne disparaissent plus quand une autre écriture recharge la page.
+- **Console** : ⌘↩ n’exécute plus les instructions suivantes quand un commentaire contient une apostrophe ; `$out` /
+  `$merge` demandent confirmation et visent la bonne base ; `distinct` sur un tableau ; `updateOne` /
+  `replaceOne` avec `upsert` et l’opérateur positionnel `$` ; « Ouvrir dans la table » garde la base et le `skip`.
+- **Requêtes** : `ISODate()` sans argument, dates avec espace, dates impossibles refusées, options de regex de
+  MongoDB, `Infinity`/`NaN`, `Timestamp`, `BinData`, `MinKey`/`MaxKey`, commentaires `//`. Explain applique le `skip`.
+
+### Modifié
+
+- **SSH** : la passphrase de la clé n’est demandée que si la clé en a une, et peut être gardée dans le trousseau.
+- **Trousseau** : sur les builds App Store et TestFlight, les mots de passe passent au trousseau moderne de macOS :
+  plus de demande « Autoriser l’accès au trousseau » à chaque connexion (une dernière fois par connexion pour migrer).
+- **Tri** : un clic sur un en-tête trie toute la collection ; ⌥-clic trie seulement les documents affichés.
+- **Menus** : nouveau menu Fichier (Nouvelle connexion ⌘N, Ouvrir ⌘O, Importer ⌘I, Exporter ⇧⌘E, Fermer ⌘W) et
+  menu Aide ; ⌘← / ⌘→ pour changer de page.
+- Les actions destructives restent visibles, grisées, quand elles sont désactivées dans les Réglages.
+- Un bouton « Annuler l’écriture… » apparaît dans la barre d’état après chaque écriture.
+- Boutons d’écriture avec libellés ; en-tête connexion › base › collection et badge PROD dans les éditeurs JSON ;
+  un seul style de badge PROD ; couleurs de connexion plus lisibles ; Explain moins alarmiste ; état vide de
+  l’historique ; tableaux Index et Schéma alignés ; la barre « Récents » laisse la largeur au filtre.
+- Constructeur : un champ absent de l’échantillon est signalé, avec suggestion (`city` → `address.city`) ; les
+  jetons `$in` gardent leur type ; le pied ne se chevauche plus.
+- Carte : objets `{type, lat, lng}`, GeoJSON Feature/FeatureCollection, paires `[lng, lat]`, coordonnées en texte,
+  WKT sur plusieurs lignes ; les coordonnées invalides sont comptées au lieu d’être ignorées en silence.
+- App Store : manifeste de confidentialité et copyright « © 2026 ALLOHOUSTON ».
+
 ## [0.3.0] – 2026-12-02
 
 ### Ajouté

@@ -162,10 +162,8 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         let emptyLabel = NSTextField(labelWithString: String(localized: "Aucune connexion ouverte"))
         emptyLabel.font = .systemFont(ofSize: 13, weight: .regular)
         emptyLabel.textColor = .secondaryLabelColor
-        let emptyButton = NSButton(title: String(localized: "Ouvrir une connexion…"), target: self, action: #selector(openConnectionClicked))
-        emptyButton.bezelStyle = .rounded
-        emptyButton.font = .systemFont(ofSize: 12, weight: .regular)
-        emptyState.setViews([emptyLabel, emptyButton], in: .center)
+        // No button here: the welcome page beside it, shown whenever no connection is open, offers to open one.
+        emptyState.setViews([emptyLabel], in: .center)
         emptyState.orientation = .vertical
         emptyState.spacing = 10
         emptyState.translatesAutoresizingMaskIntoConstraints = false
@@ -228,10 +226,6 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         let pending = databases.contains { $0.children == nil }
         let found = databases.contains { matches($0) || ($0.children ?? []).contains(where: matches) }
         noMatchLabel.isHidden = found || pending
-    }
-
-    @objc private func openConnectionClicked() {
-        onOpenConnection()
     }
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
@@ -349,20 +343,21 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         cell.label.stringValue = node.name
         switch node.kind {
         case .connection:
+            // The name in the text color; only the server icon carries the connection's color.
             cell.label.font = .systemFont(ofSize: 13, weight: .semibold)
-            cell.label.stringValue = node.production ? String(localized: "\(node.name) · PROD") : node.name
+            cell.label.textColor = .labelColor
             cell.icon.image = symbol("server.rack", pointSize: 13)
-            let tint = connectionTextColor(node.color)
-            cell.label.textColor = tint
-            cell.icon.contentTintColor = tint
+            cell.icon.contentTintColor = favoriteColor(node.color) ?? .secondaryLabelColor
             cell.dot.isHidden = true
             cell.count.stringValue = ""
+            cell.showsProduction = node.production && !nameMentionsProduction(node.name)
         case .database:
             cell.label.font = .systemFont(ofSize: 13, weight: .regular)
             cell.label.textColor = .labelColor
             cell.icon.image = symbol("cylinder.split.1x2", pointSize: 12)
             cell.icon.contentTintColor = .secondaryLabelColor
             cell.dot.isHidden = true
+            cell.showsProduction = false
             cell.count.stringValue = node.children.map { "\($0.count)" } ?? ""
         case .collection:
             // In its connection's color, like the connection's name; plain when the connection has none.
@@ -372,6 +367,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             cell.icon.image = symbol("tablecells", pointSize: 12)
             cell.icon.contentTintColor = own ?? .secondaryLabelColor
             cell.dot.isHidden = true
+            cell.showsProduction = false
             cell.count.stringValue = countBadge(for: node)
         case .index:
             let index = node.index ?? [:]
@@ -382,6 +378,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             cell.icon.image = symbol("key.horizontal", pointSize: 10)
             cell.icon.contentTintColor = .tertiaryLabelColor
             cell.dot.isHidden = true
+            cell.showsProduction = false
             cell.count.stringValue = IndexPanelController.optionsText(index)
         }
         cell.rememberColors()
@@ -621,12 +618,18 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         }
         let writable = !isReadOnly(node.connectionId)
         let connectionName = roots.first { $0.id == node.connectionId }?.name ?? ""
-        func add(_ title: String, _ action: SideAction, enabled: Bool = true) {
+        func add(_ title: String, _ action: SideAction, enabled: Bool = true, toolTip: String? = nil) {
             let item = NSMenuItem(title: title, action: enabled ? #selector(menuAction(_:)) : nil, keyEquivalent: "")
             item.target = self
             item.representedObject = MenuTarget(action: action, node: node)
             item.isEnabled = enabled
+            item.toolTip = toolTip
             menu.addItem(item)
+        }
+        /// A destructive item: greyed, with where to allow it, while the Settings forbid destructive operations.
+        func addDestructive(_ title: String, _ action: SideAction) {
+            let allowed = AppSettings.allowDestructive
+            add(title, action, enabled: writable && allowed, toolTip: allowed ? nil : String(localized: "Activer dans Réglages › Sécurité"))
         }
         func copy(_ title: String, _ text: String) {
             let item = NSMenuItem(title: title, action: #selector(copyClicked(_:)), keyEquivalent: "")
@@ -667,10 +670,8 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             add(String(localized: "Ouvrir une console"), .openConsole)
             copy(String(localized: "Copier le nom"), node.name)
             pasteItem(node, writable: writable)
-            if AppSettings.allowDestructive {
-                menu.addItem(.separator())
-                add(String(localized: "Supprimer la base…"), .dropDatabase, enabled: writable)
-            }
+            menu.addItem(.separator())
+            addDestructive(String(localized: "Supprimer la base…"), .dropDatabase)
             menu.addItem(.separator())
             add(String(localized: "Déconnecter « \(connectionName) »"), .disconnect)
         case .collection:
@@ -697,10 +698,8 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             menu.addItem(.separator())
             add(String(localized: "Renommer…"), .renameCollection, enabled: writable)
             add(String(localized: "Dupliquer la collection…"), .duplicateCollection, enabled: writable)
-            if AppSettings.allowDestructive {
-                add(String(localized: "Vider la collection…"), .emptyCollection, enabled: writable)
-                add(String(localized: "Supprimer la collection…"), .dropCollection, enabled: writable)
-            }
+            addDestructive(String(localized: "Vider la collection…"), .emptyCollection)
+            addDestructive(String(localized: "Supprimer la collection…"), .dropCollection)
             menu.addItem(.separator())
             add(String(localized: "Déconnecter « \(connectionName) »"), .disconnect)
         case .index:
@@ -878,6 +877,11 @@ private final class TreeCell: NSTableCellView {
     let dot = NSView()
     let label = NSTextField(labelWithString: "")
     let count = NSTextField(labelWithString: "")
+    /// The PROD capsule after a connection's name (its row says « production » to VoiceOver).
+    private let prodBadge = ProdBadge()
+    var showsProduction = false {
+        didSet { prodBadge.isHidden = !showsProduction }
+    }
     private var colors: (label: NSColor?, icon: NSColor?, count: NSColor?) = (nil, nil, nil)
 
     /// Keeps the colors just set, then shows them, or white on the selection: a connection's color on the
@@ -914,7 +918,9 @@ private final class TreeCell: NSTableCellView {
         label.lineBreakMode = .byTruncatingTail
         label.translatesAutoresizingMaskIntoConstraints = false
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let row = NSStackView(views: [icon, dot, label, count])
+        prodBadge.isHidden = true
+        prodBadge.setAccessibilityElement(false)
+        let row = NSStackView(views: [icon, dot, label, prodBadge, count])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 6

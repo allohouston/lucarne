@@ -846,7 +846,9 @@ final class ExportController: NSObject {
             case .filter: params["filter"] = source.filter
             case .collection: break
             }
-            if plan.scope != .selection {
+            // Only the filtered documents follow the query bar's projection and sort: « toute la collection » means
+            // every field of every document (a forgotten projection would empty a mongodump-like export).
+            if plan.scope == .filter {
                 if let projection = source.projection { params["projection"] = projection }
                 if let sort = source.sort { params["sort"] = sort }
             }

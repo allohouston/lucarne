@@ -121,7 +121,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate, NSWindo
         grid.columnSpacing = 10
         message.textColor = .systemRed
         message.font = .systemFont(ofSize: 12)
-        let defaults = Self.help(String(localized: "Les délais d’un favori, dans sa section avancée, priment sur ceux-ci. Vide : valeur par défaut."))
+        let defaults = Self.help(String(localized: "Les délais d’une connexion, dans sa section Avancé, priment sur ceux-ci. Vide : valeur par défaut."))
 
         let stack = NSStackView(views: [defaults, grid, message])
         stack.orientation = .vertical
