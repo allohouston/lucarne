@@ -2716,10 +2716,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             }
             guard let window else { return done(nil) }
             let sheet = CollisionSheet(
-                source: name,
-                sourcePlace: "\(clip.database).\(name) @ \(source.name)",
-                targetPlace: "\(database).\(name) @ \(target.name)",
-                targetProduction: target.production, sameCollection: sameDatabase,
+                source: name, from: source, sourceDatabase: clip.database, to: target, targetDatabase: database,
+                sameCollection: sameDatabase,
                 remaining: collisions.count - asked - 1, suggestedName: freshName(name), taken: taken
             )
             sheet.begin(on: window) { answer in

@@ -91,13 +91,15 @@ final class CollisionSheet: NSObject {
     private let warning = NSTextField(wrappingLabelWithString: "")
     private let copyButton = NSButton()
     private let taken: Set<String>
+    private var targetProduction = false
     private var done: ((Answer?) -> Void)?
 
     /// `sameCollection`: the source is the target itself (same connection and database): only another name or skip.
     init(
-        source: String, sourcePlace: String, targetPlace: String, targetProduction: Bool, sameCollection: Bool,
-        remaining: Int, suggestedName: String, taken: Set<String>
+        source: String, from sourceFavorite: Favorite, sourceDatabase: String, to targetFavorite: Favorite, targetDatabase: String,
+        sameCollection: Bool, remaining: Int, suggestedName: String, taken: Set<String>
     ) {
+        let targetProduction = targetFavorite.production
         self.taken = taken
         window = ReturnSheetWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
         let grid = NSGridView()
@@ -112,12 +114,6 @@ final class CollisionSheet: NSObject {
             field.textColor = .secondaryLabelColor
             return field
         }
-        func value(_ text: String) -> NSTextField {
-            let field = NSTextField(labelWithString: text)
-            field.lineBreakMode = .byTruncatingMiddle
-            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            return field
-        }
 
         modePopup.addItems(withTitles: [
             String(localized: "Ajouter à la collection existante"),
@@ -126,16 +122,14 @@ final class CollisionSheet: NSObject {
             String(localized: "Ne pas copier cette collection"),
         ])
         modePopup.autoenablesItems = false
-        let destructive = AppSettings.allowDestructive && !sameCollection
-        modePopup.item(at: Choice.replace.rawValue)?.isEnabled = destructive
-        if !AppSettings.allowDestructive {
-            modePopup.item(at: Choice.replace.rawValue)?.toolTip = String(localized: "Opération destructive désactivée dans les Réglages")
-        }
+        modePopup.item(at: Choice.replace.rawValue)?.isEnabled = !sameCollection
         modePopup.item(at: Choice.append.rawValue)?.isEnabled = !sameCollection
         modePopup.selectItem(at: sameCollection ? Choice.rename.rawValue : Choice.append.rawValue)
         modePopup.target = self
         modePopup.action = #selector(changed(_:))
 
+        documentsPopup.target = self
+        documentsPopup.action = #selector(changed(_:))
         documentsPopup.addItems(withTitles: [
             String(localized: "Garder ceux de la cible"),
             targetProduction
@@ -151,8 +145,8 @@ final class CollisionSheet: NSObject {
             : String(localized: "Appliquer aux \(remaining) collisions suivantes")
 
         let gridRows: [[NSView]] = [
-            [label(String(localized: "Source :")), value(sourcePlace)],
-            [label(String(localized: "Cible :")), value(targetPlace)],
+            [label(String(localized: "Source :")), connectionPathView(sourceFavorite, database: sourceDatabase, collection: source, title: String(localized: "Source"))],
+            [label(String(localized: "Cible :")), connectionPathView(targetFavorite, database: targetDatabase, collection: source, title: String(localized: "Cible"))],
             [label(String(localized: "Collection existante :")), modePopup],
             [label(String(localized: "Documents au même _id :")), documentsPopup],
             [label(String(localized: "Nouveau nom :")), nameField],
@@ -170,17 +164,28 @@ final class CollisionSheet: NSObject {
         warning.textColor = .systemRed
         warning.font = .systemFont(ofSize: 12, weight: .medium)
 
-        let banner = NSTextField(labelWithString: String(localized: "Cible en PRODUCTION"))
-        banner.font = .systemFont(ofSize: 11, weight: .bold)
-        banner.textColor = .white
-        banner.drawsBackground = true
-        banner.backgroundColor = .systemRed
+        // Into production: a red band across the sheet, a red banner and a red button, before the typed confirmation.
+        let bannerText = NSTextField(wrappingLabelWithString: String(localized: "Vous écrivez dans une base de PRODUCTION. Le nom de la base vous sera demandé avant la copie."))
+        bannerText.font = .systemFont(ofSize: 12, weight: .semibold)
+        bannerText.textColor = .white
+        let bannerIcon = NSImageView(image: NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil) ?? NSImage())
+        bannerIcon.symbolConfiguration = .init(pointSize: 14, weight: .bold)
+        bannerIcon.contentTintColor = .white
+        let banner = NSStackView(views: [bannerIcon, bannerText])
+        banner.alignment = .centerY
+        banner.spacing = 8
+        banner.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+        banner.wantsLayer = true
+        banner.layer?.backgroundColor = NSColor.systemRed.cgColor
+        banner.layer?.cornerRadius = 6
         banner.isHidden = !targetProduction
+        self.targetProduction = targetProduction
 
         let cancel = NSButton(title: String(localized: "Tout annuler"), target: self, action: #selector(cancelClicked(_:)))
         cancel.keyEquivalent = "\u{1b}"
         copyButton.title = String(localized: "Continuer")
         copyButton.bezelStyle = .rounded
+        if targetProduction { copyButton.bezelColor = .systemRed }
         copyButton.keyEquivalent = "\r"
         copyButton.target = self
         copyButton.action = #selector(okClicked(_:))
@@ -195,6 +200,7 @@ final class CollisionSheet: NSObject {
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 22, bottom: 18, right: 22)
         stack.setCustomSpacing(18, after: warning)
         buttons.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -44).isActive = true
+        banner.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -44).isActive = true
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()
         content.addSubview(stack)
@@ -203,9 +209,23 @@ final class CollisionSheet: NSObject {
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            content.widthAnchor.constraint(equalToConstant: 580),
+            content.widthAnchor.constraint(equalToConstant: 660),
         ])
         window.contentView = content
+        if targetProduction {
+            let band = NSBox()
+            band.boxType = .custom
+            band.fillColor = .systemRed
+            band.borderWidth = 0
+            band.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(band)
+            NSLayoutConstraint.activate([
+                band.topAnchor.constraint(equalTo: content.topAnchor),
+                band.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+                band.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+                band.heightAnchor.constraint(equalToConstant: 5),
+            ])
+        }
         (window as? ReturnSheetWindow)?.returnButton = copyButton
         // The rows are kept to show or hide them with the mode.
         documentsRowStorage = documents
@@ -237,7 +257,13 @@ final class CollisionSheet: NSObject {
         var problem: String?
         switch choice {
         case .replace:
-            warning.stringValue = String(localized: "La collection cible est supprimée avant la copie. Cette suppression n’est pas journalisée.")
+            warning.stringValue = targetProduction
+                ? String(localized: "La collection de PRODUCTION est supprimée avant la copie, avec ses index. Cette suppression n’est pas journalisée et ne peut pas être annulée.")
+                : String(localized: "La collection cible est supprimée avant la copie. Cette suppression n’est pas journalisée.")
+        case .append where targetProduction:
+            warning.stringValue = documentsPopup.indexOfSelectedItem == 1
+                ? String(localized: "Les documents de PRODUCTION au même _id seront remplacés (journalisés).")
+                : ""
         case .rename:
             if newName.isEmpty {
                 problem = String(localized: "Indiquez un nom.")
@@ -248,6 +274,7 @@ final class CollisionSheet: NSObject {
         default:
             warning.stringValue = ""
         }
+        warning.textColor = targetProduction || problem != nil ? .systemRed : .systemOrange
         warning.isHidden = warning.stringValue.isEmpty
         copyButton.isEnabled = problem == nil
         window.layoutIfNeeded()
@@ -783,9 +810,10 @@ private final class OperationRow: NSStackView {
         icon.contentTintColor = color
         let count = operation.items.count
         let what = count == 1 ? String(localized: "Copie de 1 collection") : String(localized: "Copie de \(count) collections")
-        titleLabel.stringValue = "\(Self.timeFormat.string(from: operation.created))  \(what) · \(operation.summary)"
+        titleLabel.stringValue = "\(Self.timeFormat.string(from: operation.created))  \(what)"
         let elapsed = (operation.finished ?? Date()).timeIntervalSince(operation.started ?? operation.created)
         var lines = [
+            operation.summary.prefix(1).uppercased() + operation.summary.dropFirst(),
             String(localized: "De \(operation.sourceDatabase) @ \(operation.sourceName)"),
             String(localized: "Vers \(operation.targetDatabase) @ \(operation.targetName)"),
         ]

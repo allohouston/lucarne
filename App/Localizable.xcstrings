@@ -13584,6 +13584,102 @@
           }
         }
       }
+    },
+    "Vous écrivez dans une base de PRODUCTION. Le nom de la base vous sera demandé avant la copie." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You are writing to a PRODUCTION database. You will be asked for the database name before the copy."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous écrivez dans une base de PRODUCTION. Le nom de la base vous sera demandé avant la copie."
+          }
+        }
+      }
+    },
+    "La collection de PRODUCTION est supprimée avant la copie, avec ses index. Cette suppression n’est pas journalisée et ne peut pas être annulée." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PRODUCTION collection is dropped before the copy, with its indexes. This drop is not journaled and cannot be undone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La collection de PRODUCTION est supprimée avant la copie, avec ses index. Cette suppression n’est pas journalisée et ne peut pas être annulée."
+          }
+        }
+      }
+    },
+    "Les documents de PRODUCTION au même _id seront remplacés (journalisés)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PRODUCTION documents with the same _id will be replaced (journaled)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les documents de PRODUCTION au même _id seront remplacés (journalisés)."
+          }
+        }
+      }
+    },
+    "Destination" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destination"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destination"
+          }
+        }
+      }
+    },
+    "Source" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Source"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Source"
+          }
+        }
+      }
+    },
+    "Cible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Target"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cible"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

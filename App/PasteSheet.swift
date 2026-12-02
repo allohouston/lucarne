@@ -138,41 +138,8 @@ final class PasteSheet: NSWindowController, NSTextFieldDelegate {
         window.initialFirstResponder = production ? confirmField : pasteButton
     }
 
-    /// Connection › database › collection; the connection in a pill of its color, or plain when it has none.
     private func destination(_ favorite: Favorite, collection: String) -> NSView {
-        var views: [NSView] = []
-        if let color = favoriteColor(favorite.color) {
-            let pill = NSStackView(views: [symbolView("server.rack", tint: .white, size: 10), text(favorite.name, color: .white, weight: .bold)])
-            if favorite.production { pill.addArrangedSubview(badge("PROD", text: .systemRed, back: .white)) }
-            pill.spacing = 5
-            pill.edgeInsets = NSEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
-            pill.wantsLayer = true
-            pill.layer?.backgroundColor = color.cgColor
-            pill.layer?.cornerRadius = 6
-            views.append(pill)
-        } else {
-            views.append(symbolView("server.rack", tint: .secondaryLabelColor, size: 11))
-            views.append(text(favorite.name, color: .labelColor, weight: .semibold))
-            if favorite.production { views.append(badge("PROD", text: .white, back: .systemRed)) }
-        }
-        views.append(symbolView("chevron.right", tint: .tertiaryLabelColor, size: 9))
-        views.append(symbolView("cylinder", tint: .secondaryLabelColor, size: 11))
-        views.append(text(database, color: .labelColor, weight: .regular))
-        views.append(symbolView("chevron.right", tint: .tertiaryLabelColor, size: 9))
-        views.append(symbolView("tablecells", tint: .secondaryLabelColor, size: 11))
-        views.append(text(collection, color: .labelColor, weight: .semibold))
-        let row = NSStackView(views: views)
-        row.alignment = .centerY
-        row.spacing = 6
-        row.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
-        row.wantsLayer = true
-        row.layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.08).cgColor
-        row.layer?.cornerRadius = 8
-        row.layer?.borderWidth = 1
-        row.layer?.borderColor = NSColor.separatorColor.cgColor
-        row.setAccessibilityElement(true)
-        row.setAccessibilityLabel(String(localized: "Destination : \(favorite.name), \(database), \(collection)"))
-        return row
+        connectionPathView(favorite, database: database, collection: collection, title: String(localized: "Destination"))
     }
 
     private func label(_ string: String, symbol: String, tint: NSColor) -> NSView {
@@ -192,26 +159,7 @@ final class PasteSheet: NSWindowController, NSTextFieldDelegate {
         return view
     }
 
-    private func text(_ string: String, color: NSColor, weight: NSFont.Weight) -> NSTextField {
-        let field = NSTextField(labelWithString: string)
-        field.font = .systemFont(ofSize: 12, weight: weight)
-        field.textColor = color
-        field.lineBreakMode = .byTruncatingMiddle
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return field
-    }
 
-    private func badge(_ string: String, text color: NSColor, back: NSColor) -> NSView {
-        let field = NSTextField(labelWithString: string)
-        field.font = .systemFont(ofSize: 9, weight: .heavy)
-        field.textColor = color
-        let box = NSStackView(views: [field])
-        box.edgeInsets = NSEdgeInsets(top: 1, left: 4, bottom: 1, right: 4)
-        box.wantsLayer = true
-        box.layer?.backgroundColor = back.cgColor
-        box.layer?.cornerRadius = 3
-        return box
-    }
 
     @objc private func modeChanged(_ sender: NSButton) {
         skipRadio.state = sender === skipRadio ? .on : .off
@@ -238,4 +186,68 @@ final class PasteSheet: NSWindowController, NSTextFieldDelegate {
         self.done = nil
         done?(mode)
     }
+}
+
+/// Connection › database › collection; the connection in a pill of its color (with PROD), or plain when it has none.
+/// `title` names the row for VoiceOver (« Destination », « Source »…).
+func connectionPathView(_ favorite: Favorite, database: String, collection: String, title: String) -> NSView {
+    func symbolView(_ name: String, tint: NSColor, size: CGFloat) -> NSImageView {
+        let view = NSImageView(image: NSImage(systemSymbolName: name, accessibilityDescription: nil) ?? NSImage())
+        view.symbolConfiguration = .init(pointSize: size, weight: .semibold)
+        view.contentTintColor = tint
+        view.setContentHuggingPriority(.required, for: .horizontal)
+        return view
+    }
+    func text(_ string: String, color: NSColor, weight: NSFont.Weight) -> NSTextField {
+        let field = NSTextField(labelWithString: string)
+        field.font = .systemFont(ofSize: 12, weight: weight)
+        field.textColor = color
+        field.lineBreakMode = .byTruncatingMiddle
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+    func badge(_ string: String, text color: NSColor, back: NSColor) -> NSView {
+        let field = NSTextField(labelWithString: string)
+        field.font = .systemFont(ofSize: 9, weight: .heavy)
+        field.textColor = color
+        let box = NSStackView(views: [field])
+        box.edgeInsets = NSEdgeInsets(top: 1, left: 4, bottom: 1, right: 4)
+        box.wantsLayer = true
+        box.layer?.backgroundColor = back.cgColor
+        box.layer?.cornerRadius = 3
+        return box
+    }
+    var views: [NSView] = []
+    if let color = favoriteColor(favorite.color) {
+        let pill = NSStackView(views: [symbolView("server.rack", tint: .white, size: 10), text(favorite.name, color: .white, weight: .bold)])
+        if favorite.production { pill.addArrangedSubview(badge("PROD", text: .systemRed, back: .white)) }
+        pill.spacing = 5
+        pill.edgeInsets = NSEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
+        pill.wantsLayer = true
+        pill.layer?.backgroundColor = color.cgColor
+        pill.layer?.cornerRadius = 6
+        views.append(pill)
+    } else {
+        views.append(symbolView("server.rack", tint: .secondaryLabelColor, size: 11))
+        views.append(text(favorite.name, color: .labelColor, weight: .semibold))
+        if favorite.production { views.append(badge("PROD", text: .white, back: .systemRed)) }
+    }
+    views.append(symbolView("chevron.right", tint: .tertiaryLabelColor, size: 9))
+    views.append(symbolView("cylinder", tint: .secondaryLabelColor, size: 11))
+    views.append(text(database, color: .labelColor, weight: .regular))
+    views.append(symbolView("chevron.right", tint: .tertiaryLabelColor, size: 9))
+    views.append(symbolView("tablecells", tint: .secondaryLabelColor, size: 11))
+    views.append(text(collection, color: .labelColor, weight: .semibold))
+    let row = NSStackView(views: views)
+    row.alignment = .centerY
+    row.spacing = 6
+    row.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+    row.wantsLayer = true
+    row.layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.08).cgColor
+    row.layer?.cornerRadius = 8
+    row.layer?.borderWidth = 1
+    row.layer?.borderColor = NSColor.separatorColor.cgColor
+    row.setAccessibilityElement(true)
+    row.setAccessibilityLabel("\(title) : \(favorite.name), \(database), \(collection)")
+    return row
 }
