@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Lucarne – Manuel utilisateur</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<h1>Lucarne – Manuel utilisateur</h1>
+<div class="sub">Version 0.3 · macOS 14 et suivants</div>
+
+<h2>1. Installer et lancer</h2>
+<p>Installez Lucarne depuis le Mac App Store, puis lancez-la depuis le dossier Applications. L’écran d’accueil propose de créer une connexion, d’ouvrir une connexion enregistrée ou d’importer des connexions existantes.</p>
+
+<h2>2. Créer une connexion</h2>
+<ul>
+<li>Fichier › Nouvelle connexion… (⌘N). Donnez un nom et collez l’URI du serveur (par exemple <span class="mono">mongodb://serveur:27017</span> ou <span class="mono">mongodb+srv://…</span>). Un identifiant et un mot de passe présents dans l’URI sont déplacés dans leurs champs ; le mot de passe est rangé dans le trousseau macOS.</li>
+<li><b>Tester</b> vérifie la connexion étape par étape (DNS, réseau, SSH, authentification, ping).</li>
+<li><b>Lecture seule</b> interdit toute écriture sur cette connexion. <b>Production</b> la signale en rouge partout et demande de taper le nom de la base avant toute écriture en masse.</li>
+<li>Tunnel SSH : cochez « Passer par un tunnel SSH », indiquez le serveur de rebond, l’utilisateur et l’hôte MongoDB vu depuis ce serveur, puis choisissez la clé privée (RSA ou Ed25519). Lucarne vérifie la clé d’hôte du serveur et vous demande de l’accepter la première fois.</li>
+<li>Pendant la connexion, un panneau montre la progression et permet d’annuler ; si le serveur ne répond pas, il rappelle de vérifier le réseau ou le VPN.</li>
+</ul>
+
+<h2>3. Parcourir les données</h2>
+<ul>
+<li>La barre latérale liste les connexions ouvertes, leurs bases et leurs collections. Un clic ouvre la collection ; un double-clic l’ouvre dans un onglet dédié.</li>
+<li>Vues : Table (⌘1), Arbre (⌘2), Carte (⌘3, si les documents contiennent des coordonnées).</li>
+<li>Un double-clic sur un sous-document ou un tableau le déplie en colonnes.</li>
+<li>Un clic sur un en-tête trie toute la collection ; ⌥-clic trie seulement les documents affichés.</li>
+</ul>
+
+<h2>4. Chercher</h2>
+<ul>
+<li>Filtre, Projection, Tri et Limite s’écrivent en syntaxe shell MongoDB ; Entrée lance la requête, Échap l’arrête.</li>
+<li>Le constructeur de requête (⌘B) permet de composer le filtre sans écrire de code ; un clic droit sur une cellule propose « Filtrer sur cette valeur ».</li>
+<li>Explain montre le plan d’exécution ; Analyser le schéma décrit les champs d’une collection.</li>
+<li>La console (⌥⌘K) exécute des commandes JavaScript proches de mongosh.</li>
+</ul>
+
+<h2>5. Modifier</h2>
+<ul>
+<li>Double-cliquez une cellule pour la modifier ; Entrée enregistre. Les cellules modifiées et non enregistrées sont surlignées en jaune ; ⌘S les enregistre toutes.</li>
+<li>Document › Document JSON… (⌘J) ouvre le document entier ; Insérer… et Dupliquer créent de nouveaux documents.</li>
+<li>Mise à jour et suppression en masse s’appliquent au filtre ou à la sélection, après confirmation.</li>
+<li>Chaque écriture enregistre d’abord les documents d’origine : Document › Historique des écritures permet de restaurer un document ou un lot. Un bouton « Annuler l’écriture… » apparaît aussi dans la barre d’état juste après une écriture.</li>
+</ul>
+
+<h2>6. Importer, exporter, copier</h2>
+<ul>
+<li>Fichier › Exporter… (⇧⌘E) : CSV, Excel, JSON, JSON Lines ou BSON ; la sélection, le filtre ou toute la collection.</li>
+<li>Fichier › Importer… (⌘I) : JSON, JSON Lines, CSV ou BSON vers la collection affichée.</li>
+<li>Copier des collections : sélectionnez-les dans la barre latérale, ⌘C, puis ⌘V sur une autre base. En cas de nom déjà pris, Lucarne demande quoi faire. La progression s’affiche dans le panneau Opérations (Fenêtre › Afficher les opérations).</li>
+</ul>
+
+<h2>7. Réglages</h2>
+<p>Lucarne › Réglages : délais de connexion par défaut, plafond de l’historique des écritures, autorisation des opérations destructives (désactivées par défaut), langue de l’interface.</p>
+
+<h2>8. Raccourcis utiles</h2>
+<table>
+<tr><th>Action</th><th>Raccourci</th></tr>
+<tr><td>Nouvelle connexion</td><td>⌘N</td></tr>
+<tr><td>Gérer les connexions</td><td>⇧⌘K</td></tr>
+<tr><td>Exécuter la requête</td><td>⌘↩ ou Entrée dans un champ</td></tr>
+<tr><td>Nouvel onglet / onglet suivant / précédent</td><td>⌘T / ⇧⌘] / ⇧⌘[</td></tr>
+<tr><td>Page précédente / suivante</td><td>⌘← / ⌘→</td></tr>
+<tr><td>Enregistrer les cellules modifiées</td><td>⌘S</td></tr>
+<tr><td>Supprimer la sélection</td><td>⌫</td></tr>
+<tr><td>Console</td><td>⌥⌘K</td></tr>
+</table>
+</body></html>

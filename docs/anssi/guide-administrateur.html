@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Lucarne – Guide administrateur</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<h1>Lucarne – Guide administrateur</h1>
+<div class="sub">Déploiement, configuration et sécurité · version 0.3</div>
+
+<h2>1. Architecture</h2>
+<p>Lucarne est une application de bureau autonome. Elle ne comporte ni serveur, ni console d’administration, ni compte utilisateur chez l’éditeur. Chaque poste se connecte directement aux serveurs MongoDB (ou aux serveurs de rebond SSH) configurés par son utilisateur. Il n’y a donc rien à installer côté serveur.</p>
+
+<h2>2. Prérequis et déploiement</h2>
+<ul>
+<li>macOS 14 ou plus récent, processeur Apple ou Intel.</li>
+<li>Installation par le Mac App Store, y compris via une distribution d’entreprise (Apple Business Manager) ; mises à jour par l’App Store.</li>
+<li>Flux réseau à autoriser depuis les postes : port MongoDB des serveurs visés (27017 par défaut), port SSH des serveurs de rebond (22 par défaut), DNS pour les URI <span class="mono">mongodb+srv</span>.</li>
+</ul>
+
+<h2>3. Sécurité</h2>
+<ul>
+<li><b>Bac à sable macOS.</b> Lucarne ne lit que les fichiers choisis par l’utilisateur (export, import, clé SSH, certificat). L’accès au dossier <span class="mono">~/.ssh</span> est demandé explicitement et peut être retiré.</li>
+<li><b>Cryptologie.</b> Protocoles standards uniquement : TLS 1.2/1.3 vers MongoDB, SSH pour les tunnels, authentification SCRAM. Lucarne n’offre aucune fonction de chiffrement de fichiers ou de messages.</li>
+<li><b>Secrets.</b> Les mots de passe sont stockés dans le trousseau macOS du poste ; ils ne figurent jamais dans les fichiers de configuration. Les clés privées SSH restent dans les fichiers de l’utilisateur.</li>
+<li><b>Clés d’hôte SSH.</b> La clé de chaque serveur de rebond est vérifiée ; un changement de clé bloque la connexion.</li>
+<li><b>Garde-fous.</b> Connexions en lecture seule ; marqueur Production (confirmation par le nom de la base) ; opérations destructives (suppression de bases, de collections, d’index) désactivées par défaut dans les Réglages.</li>
+<li><b>Traçabilité.</b> Chaque écriture enregistre d’abord les documents d’origine dans un historique local, restaurable depuis l’application.</li>
+<li><b>Aucune collecte.</b> Pas de télémétrie, pas de publicité, pas de service tiers en dehors des serveurs configurés et du service de cartes d’Apple pour la vue Carte.</li>
+</ul>
+
+<h2>4. Données sur le poste</h2>
+<table>
+<tr><th>Donnée</th><th>Emplacement</th></tr>
+<tr><td>Connexions (sans mots de passe)</td><td><span class="mono">~/Library/Containers/app.lucarne/Data/Library/Application Support/Lucarne/</span></td></tr>
+<tr><td>Historique des écritures (SQLite)</td><td>même dossier, fichier <span class="mono">journal.sqlite</span></td></tr>
+<tr><td>Réglages et requêtes récentes</td><td>préférences du conteneur <span class="mono">app.lucarne</span></td></tr>
+<tr><td>Mots de passe</td><td>trousseau de session de l’utilisateur</td></tr>
+</table>
+<p>L’historique des écritures contient des copies de documents des bases : il hérite de leur sensibilité. Sa taille par opération est plafonnée dans les Réglages ; il est protégé par le chiffrement du disque (FileVault) lorsqu’il est activé.</p>
+
+<h2>5. Désinstallation</h2>
+<p>Supprimez l’application, puis le dossier <span class="mono">~/Library/Containers/app.lucarne</span> pour effacer connexions, historique et réglages. Les mots de passe se retirent depuis l’application (fiche de la connexion) ou depuis l’app Trousseaux d’accès (service <span class="mono">app.lucarne</span>).</p>
+
+<h2>6. Support</h2>
+<p>ALLOHOUSTON · <span class="mono">https://allohouston.fr</span></p>
+</body></html>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Lucarne – Brochure commerciale</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<h1>Lucarne</h1>
+<div class="sub">Client MongoDB natif pour Mac, pensé pour travailler sur de vraies bases, production comprise.</div>
+<p class="meta">Éditeur : ALLOHOUSTON · Distribution : Mac App Store · Plateforme : macOS 14 et suivants · Langues : français, anglais</p>
+
+<h2>À qui s’adresse Lucarne</h2>
+<p>Aux développeurs, administrateurs et équipes techniques qui consultent et corrigent des données stockées dans des bases MongoDB : bases locales, serveurs de l’entreprise, serveurs accessibles par un serveur de rebond SSH, ou services hébergés comme MongoDB Atlas.</p>
+
+<h2>Ce que fait Lucarne</h2>
+<h3>Lire et chercher</h3>
+<ul>
+<li>Parcourir les bases et collections dans une barre latérale, afficher les documents en table, en arbre ou sur une carte pour les données géographiques.</li>
+<li>Filtrer avec un constructeur visuel de requêtes ou en syntaxe shell MongoDB ; trier, projeter, paginer.</li>
+<li>Comprendre les performances : plan d’exécution lisible (Explain), analyse de schéma, index.</li>
+<li>Console JavaScript proche de mongosh.</li>
+</ul>
+<h3>Écrire sans risque</h3>
+<ul>
+<li>Chaque modification est d’abord enregistrée dans un historique local : un document ou un lot se restaure en un clic.</li>
+<li>Les connexions de production sont signalées partout et demandent de taper le nom de la base avant toute écriture en masse.</li>
+<li>Connexions en lecture seule ; opérations destructives désactivées par défaut.</li>
+</ul>
+<h3>Déplacer les données</h3>
+<ul>
+<li>Export CSV, Excel, JSON, JSON Lines et BSON ; import JSON, JSON Lines, CSV et BSON.</li>
+<li>Copie de collections entre bases et connexions, index compris.</li>
+</ul>
+<h3>Se connecter</h3>
+<ul>
+<li>Connexion directe, TLS (certificat CA, MongoDB Atlas) ou tunnel SSH par clé.</li>
+<li>Import des connexions depuis d’autres outils, mots de passe rangés dans le trousseau macOS.</li>
+</ul>
+
+<h2>Sécurité et cryptologie</h2>
+<div class="box">
+<p>Lucarne n’est pas un produit de sécurité : c’est un logiciel de gestion de données. Elle utilise uniquement des protocoles standards pour protéger les connexions réseau vers les serveurs de l’utilisateur :</p>
+<ul>
+<li><b>TLS 1.2 / 1.3</b> vers les serveurs MongoDB qui l’exigent ;</li>
+<li><b>SSH</b> pour le tunnel vers un serveur de rebond ;</li>
+<li><b>SCRAM-SHA-1 / SCRAM-SHA-256</b> pour l’authentification MongoDB.</li>
+</ul>
+<p>Aucun algorithme propriétaire, aucune fonction de chiffrement de fichiers ou de messages offerte à l’utilisateur. Les mots de passe sont conservés dans le trousseau de macOS. Lucarne ne collecte aucune donnée et ne communique qu’avec les serveurs configurés par l’utilisateur.</p>
+</div>
+
+<h2>Contact</h2>
+<p>ALLOHOUSTON · <span class="mono">https://allohouston.fr</span></p>
+</body></html>
