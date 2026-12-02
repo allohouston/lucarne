@@ -56,7 +56,7 @@ enum SideAction: Equatable {
     case setColor(String?)
 }
 
-final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
+final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate, NSMenuItemValidation {
     var onSelectConnection: (String) -> Void = { _ in }
     var onOpenConnection: () -> Void = {}
     var onNeedDatabases: (String) -> Void = { _ in }
@@ -70,6 +70,14 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     var isReadOnly: (String) -> Bool = { _ in true }
     /// Asks the size figures of these collections, given back through `setStats`.
     var onNeedStats: (String, String, [String]) -> Void = { _, _, _ in }
+    /// ⌘C on collections: their connection, database and names, in sidebar order.
+    var onCopyCollections: (String, String, [String]) -> Void = { _, _, _ in }
+    /// ⌘V on a database (or one of its collections): the connection and database to paste into.
+    var onPasteCollections: (String, String) -> Void = { _, _ in }
+    /// Whether the pasteboard holds collections copied in Lucarne.
+    var canPasteCollections: () -> Bool = { false }
+    /// The transfers under the tree, shown once one starts.
+    let operations = OperationsView()
 
     private let outline = NSOutlineView()
     private let emptyState = NSStackView()
@@ -103,6 +111,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         outline.rowHeight = 24
         outline.target = self
         outline.doubleAction = #selector(collectionDoubleClicked)
+        outline.allowsMultipleSelection = true
         let menu = NSMenu()
         menu.delegate = self
         outline.menu = menu
@@ -119,6 +128,8 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         scroll.translatesAutoresizingMaskIntoConstraints = false
         addSubview(search)
         addSubview(scroll)
+        operations.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(operations)
         NSLayoutConstraint.activate([
             search.topAnchor.constraint(equalTo: topAnchor, constant: 8),
             search.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
@@ -126,7 +137,10 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             scroll.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 6),
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+            scroll.bottomAnchor.constraint(equalTo: operations.topAnchor),
+            operations.leadingAnchor.constraint(equalTo: leadingAnchor),
+            operations.trailingAnchor.constraint(equalTo: trailingAnchor),
+            operations.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
 
         let emptyLabel = NSTextField(labelWithString: String(localized: "Aucune connexion ouverte"))
@@ -378,8 +392,21 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         expanded.remove(node.key)
     }
 
+    /// Several rows at once only for collections of one database: what ⌘C copies.
+    func outlineView(_ outlineView: NSOutlineView, selectionIndexesForProposedSelection proposed: IndexSet) -> IndexSet {
+        guard proposed.count > 1 else { return proposed }
+        let nodes = proposed.compactMap { row in (outline.item(atRow: row) as? SideNode).map { (row, $0) } }
+        let anchor = outline.selectedRowIndexes.compactMap { outline.item(atRow: $0) as? SideNode }.first { $0.kind == .collection }
+            ?? nodes.first { $0.1.kind == .collection }?.1
+        guard let anchor else { return IndexSet(integer: proposed.first ?? 0) }
+        return IndexSet(nodes.filter {
+            $0.1.kind == .collection && $0.1.connectionId == anchor.connectionId && $0.1.database == anchor.database
+        }.map(\.0))
+    }
+
     func outlineViewSelectionDidChange(_ notification: Notification) {
         pendingClick?.invalidate()
+        guard outline.selectedRowIndexes.count <= 1 else { return }
         guard !suppressSelection, let node = outline.item(atRow: outline.selectedRow) as? SideNode else { return }
         switch node.kind {
         case .connection:
@@ -506,6 +533,19 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         menu.removeAllItems()
         let row = outline.clickedRow
         guard row >= 0, let node = outline.item(atRow: row) as? SideNode else { return }
+        let chosen = outline.selectedRowIndexes.contains(row) ? selectedCollections() : []
+        if chosen.count > 1 {
+            let copyItem = NSMenuItem(
+                title: String(localized: "Copier les \(chosen.count) collections"), action: #selector(copy(_:)), keyEquivalent: "c"
+            )
+            copyItem.target = self
+            menu.addItem(copyItem)
+            let names = NSMenuItem(title: String(localized: "Copier les noms"), action: #selector(copyClicked(_:)), keyEquivalent: "")
+            names.target = self
+            names.representedObject = chosen.map(\.name).joined(separator: "\n")
+            menu.addItem(names)
+            return
+        }
         let writable = !isReadOnly(node.connectionId)
         let connectionName = roots.first { $0.id == node.connectionId }?.name ?? ""
         func add(_ title: String, _ action: SideAction, enabled: Bool = true) {
@@ -553,6 +593,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             add(String(localized: "Importer…"), .importDatabase, enabled: writable)
             add(String(localized: "Ouvrir une console"), .openConsole)
             copy(String(localized: "Copier le nom"), node.name)
+            pasteItem(node, writable: writable)
             if AppSettings.allowDestructive {
                 menu.addItem(.separator())
                 add(String(localized: "Supprimer la base…"), .dropDatabase, enabled: writable)
@@ -573,6 +614,11 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             add(String(localized: "Importer…"), .importCollection, enabled: writable)
             add(String(localized: "Rafraîchir"), .refreshCollection)
             menu.addItem(.separator())
+            let copyItem = NSMenuItem(title: String(localized: "Copier la collection"), action: #selector(copyClickedCollection(_:)), keyEquivalent: "c")
+            copyItem.target = self
+            copyItem.representedObject = node
+            menu.addItem(copyItem)
+            pasteItem(node, writable: writable)
             copy(String(localized: "Copier le nom"), node.name)
             copy(String(localized: "Copier « db.getCollection(…) »"), "db.getSiblingDB(\(Self.quoted(node.database ?? ""))).getCollection(\(Self.quoted(node.name)))")
             menu.addItem(.separator())
@@ -601,6 +647,78 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             note.isEnabled = false
             menu.addItem(.separator())
             menu.addItem(note)
+        }
+    }
+
+    private func pasteItem(_ node: SideNode, writable: Bool) {
+        guard let menu = outline.menu else { return }
+        let enabled = writable && canPasteCollections()
+        let item = NSMenuItem(
+            title: String(localized: "Coller les collections"), action: enabled ? #selector(pasteClicked(_:)) : nil, keyEquivalent: "v"
+        )
+        item.target = self
+        item.representedObject = node
+        item.isEnabled = enabled
+        menu.addItem(item)
+    }
+
+    @objc private func copyClickedCollection(_ sender: NSMenuItem) {
+        guard let node = sender.representedObject as? SideNode else { return }
+        onCopyCollections(node.connectionId, node.database ?? "", [node.name])
+    }
+
+    @objc private func pasteClicked(_ sender: NSMenuItem) {
+        guard let node = sender.representedObject as? SideNode, let database = Self.pasteDatabase(node) else { return }
+        onPasteCollections(node.connectionId, database)
+    }
+
+    // MARK: - Copy and paste
+
+    /// The selected collections, in sidebar order (all of one database).
+    private func selectedCollections() -> [SideNode] {
+        outline.selectedRowIndexes.compactMap { outline.item(atRow: $0) as? SideNode }.filter { $0.kind == .collection }
+    }
+
+    private static func pasteDatabase(_ node: SideNode) -> String? {
+        switch node.kind {
+        case .database: return node.name
+        case .collection: return node.database
+        default: return nil
+        }
+    }
+
+    private var pasteTarget: SideNode? {
+        guard outline.selectedRowIndexes.count == 1, let node = outline.item(atRow: outline.selectedRow) as? SideNode,
+              Self.pasteDatabase(node) != nil else { return nil }
+        return node
+    }
+
+    /// ⌘C: the selected collections; on a connection or a database, its name as text.
+    @objc func copy(_ sender: Any?) {
+        let collections = selectedCollections()
+        if let first = collections.first {
+            onCopyCollections(first.connectionId, first.database ?? "", collections.map(\.name))
+        } else if let node = outline.item(atRow: outline.selectedRow) as? SideNode {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(node.name, forType: .string)
+        }
+    }
+
+    /// ⌘V on a database or a collection: the copied collections go into that database.
+    @objc func paste(_ sender: Any?) {
+        guard let node = pasteTarget, let database = Self.pasteDatabase(node) else { return NSSound.beep() }
+        onPasteCollections(node.connectionId, database)
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(copy(_:)):
+            return outline.selectedRow >= 0
+        case #selector(paste(_:)):
+            guard let node = pasteTarget else { return false }
+            return !isReadOnly(node.connectionId) && canPasteCollections()
+        default:
+            return true
         }
     }
 

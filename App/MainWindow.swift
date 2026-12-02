@@ -29,6 +29,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let results = ResultsTable()
     private let status = NSTextField(labelWithString: String(localized: "démarrage du moteur…"))
     private var rpc: AppEngine?
+    /// Copies of collections pasted in the sidebar, run one after the other under the tree.
+    private var transfers: CollectionTransferRunner?
     private var sessions: [Favorite] = []
     private var bulkProductionGate: BulkProductionGate?
     private var pasteSheet: PasteSheet?
@@ -538,6 +540,19 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         sidebar.onNeedStats = { [weak self] id, database, names in
             self?.loadStats(connection: id, database: database, collections: names)
         }
+        sidebar.onCopyCollections = { [weak self] id, database, names in
+            CollectionClipboard(connection: id, database: database, collections: names).write()
+            self?.showStatus(
+                names.count == 1
+                    ? String(localized: "collection « \(names[0]) » copiée : ⌘V sur une base pour la coller")
+                    : String(localized: "\(names.count) collections copiées : ⌘V sur une base pour les coller"),
+                ok: true
+            )
+        }
+        sidebar.onPasteCollections = { [weak self] id, database in
+            self?.pasteCollections(into: id, database: database)
+        }
+        sidebar.canPasteCollections = { CollectionClipboard.available }
         reloadSidebar()
         results.onFilterValue = { [weak self] path, value, op in
             guard let self, self.queryBuilder.addRule(path: path, value: value, op: op) else { return }
@@ -590,6 +605,16 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     func ready(rpc: AppEngine) {
         self.rpc = rpc
+        let transfers = CollectionTransferRunner(rpc: rpc, view: sidebar.operations)
+        transfers.onTargetChanged = { [weak self] connection, database in
+            guard self?.sessions.contains(where: { $0.id == connection }) == true else { return }
+            self?.sidebar.reloadDatabase(connection: connection, database: database)
+        }
+        transfers.onFinished = { [weak self] operation in
+            let message = String(localized: "copie vers \(operation.targetDatabase) @ \(operation.targetName) \(operation.summary)")
+            self?.showStatus(message, ok: operation.failed == 0)
+        }
+        self.transfers = transfers
         showStatus(String(localized: "moteur prêt"), ok: true)
     }
 
@@ -2599,6 +2624,160 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
+    // MARK: - Paste collections
+
+    /// ⌘V in the sidebar: the copied collections into `database`, asking for each name already taken, then the
+    /// typed database name when the target is production; the copy runs in the Operations panel.
+    private func pasteCollections(into connection: String, database: String) {
+        guard let clip = CollectionClipboard.read() else { return NSSound.beep() }
+        guard let source = sessions.first(where: { $0.id == clip.connection }) else {
+            showStatus(String(localized: "la connexion des collections copiées n’est plus ouverte"), ok: false)
+            return
+        }
+        guard let target = sessions.first(where: { $0.id == connection }) else { return }
+        guard !target.readOnly else {
+            showStatus(String(localized: "« \(target.name) » est en lecture seule"), ok: false)
+            return
+        }
+        showStatus(String(localized: "lecture des collections de « \(database) »…"), ok: true)
+        loadCollections(connection: connection, database: database) { [weak self] existing in
+            guard let self else { return }
+            guard let existing else {
+                self.showStatus(String(localized: "impossible de lister les collections de « \(database) »"), ok: false)
+                return
+            }
+            let sameDatabase = clip.connection == connection && clip.database == database
+            self.planPaste(clip, source: source, target: target, database: database, existing: Set(existing), sameDatabase: sameDatabase) { plan in
+                guard let plan, plan.contains(where: { $0.mode != .skip }) else {
+                    self.showStatus(String(localized: "rien à coller"), ok: true)
+                    return
+                }
+                let start = {
+                    let operation = TransferOperation(
+                        sourceConnection: source.id, sourceDatabase: clip.database, sourceName: source.name,
+                        targetConnection: target.id, targetDatabase: database, targetName: target.name,
+                        targetProduction: target.production, plan: plan
+                    )
+                    self.transfers?.enqueue(operation)
+                }
+                if target.production {
+                    self.confirmProductionPaste(plan, target: target, database: database, done: start)
+                } else {
+                    start()
+                }
+            }
+        }
+    }
+
+    /// One plan item per copied collection; a sheet for each name already in the target, unless an earlier answer
+    /// was applied to the following ones.
+    private func planPaste(
+        _ clip: CollectionClipboard, source: Favorite, target: Favorite, database: String, existing: Set<String>,
+        sameDatabase: Bool, done: @escaping ([TransferPlanItem]?) -> Void
+    ) {
+        var plan: [TransferPlanItem] = []
+        var taken = existing
+        var remembered: CollisionSheet.Answer?
+        let collisions = clip.collections.filter { existing.contains($0) }
+        var asked = 0
+
+        func freshName(_ name: String) -> String {
+            var candidate = "\(name)_copie"
+            var counter = 2
+            while taken.contains(candidate) {
+                candidate = "\(name)_copie\(counter)"
+                counter += 1
+            }
+            return candidate
+        }
+        func apply(_ answer: CollisionSheet.Answer, to name: String) -> TransferPlanItem {
+            var mode = answer.mode
+            if case .rename = mode, remembered != nil, asked > 0 { mode = .rename(freshName(name)) }
+            // Appending or replacing a collection with itself is not a copy: another name instead.
+            if sameDatabase, mode != .skip, !isRename(mode) { mode = .rename(freshName(name)) }
+            if case .rename(let newName) = mode { taken.insert(newName) }
+            return TransferPlanItem(source: name, mode: mode, indexes: answer.indexes, collided: true)
+        }
+        func isRename(_ mode: TransferPlanItem.Mode) -> Bool {
+            if case .rename = mode { return true }
+            return false
+        }
+        func step(_ index: Int) {
+            guard index < clip.collections.count else { return done(plan) }
+            let name = clip.collections[index]
+            guard existing.contains(name) else {
+                taken.insert(name)
+                plan.append(TransferPlanItem(source: name, mode: .append(replaceDocuments: false), indexes: true, collided: false))
+                return step(index + 1)
+            }
+            if let remembered {
+                plan.append(apply(remembered, to: name))
+                return step(index + 1)
+            }
+            guard let window else { return done(nil) }
+            let sheet = CollisionSheet(
+                source: name,
+                sourcePlace: "\(clip.database).\(name) @ \(source.name)",
+                targetPlace: "\(database).\(name) @ \(target.name)",
+                targetProduction: target.production, sameCollection: sameDatabase,
+                remaining: collisions.count - asked - 1, suggestedName: freshName(name), taken: taken
+            )
+            sheet.begin(on: window) { answer in
+                guard let answer else { return done(nil) }
+                plan.append(apply(answer, to: name))
+                asked += 1
+                if answer.applyToAll { remembered = answer }
+                DispatchQueue.main.async { step(index + 1) }
+            }
+        }
+        step(0)
+    }
+
+    /// Writing into production: what will be written, then the database name typed, as for any bulk write there.
+    private func confirmProductionPaste(_ plan: [TransferPlanItem], target: Favorite, database: String, done: @escaping () -> Void) {
+        guard let window else { return }
+        let copied = plan.filter { $0.mode != .skip }
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = copied.count == 1
+            ? String(localized: "Copier 1 collection vers la PRODUCTION « \(target.name) » ?")
+            : String(localized: "Copier \(copied.count) collections vers la PRODUCTION « \(target.name) » ?")
+        var lines = copied.prefix(12).map { "• \($0.source) → \(database).\($0.target) : \($0.modeText)" }
+        if copied.count > 12 { lines.append(String(localized: "• et \(copied.count - 12) autres")) }
+        if copied.contains(where: { $0.mode == .append(replaceDocuments: true) }) {
+            lines.append("")
+            lines.append(String(localized: "Les documents remplacés sont d’abord copiés dans le journal, restaurables depuis l’historique."))
+        }
+        let dropped = copied.filter { $0.mode == .replaceCollection }.count
+        if dropped > 0 {
+            lines.append("")
+            lines.append(dropped == 1
+                ? String(localized: "1 collection de production sera supprimée puis recopiée, sans journal.")
+                : String(localized: "\(dropped) collections de production seront supprimées puis recopiées, sans journal."))
+        }
+        lines.append("")
+        lines.append(String(localized: "Tape « \(database) » pour confirmer."))
+        alert.informativeText = lines.joined(separator: "\n")
+        let field = NSTextField(string: "")
+        field.placeholderString = database
+        field.frame = NSRect(x: 0, y: 0, width: 280, height: 22)
+        alert.accessoryView = field
+        let button = alert.addButton(withTitle: String(localized: "Copier en production"))
+        button.hasDestructiveAction = true
+        button.isEnabled = false
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        alert.window.initialFirstResponder = field
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSControl.textDidChangeNotification, object: field, queue: .main
+        ) { _ in
+            button.isEnabled = field.stringValue == database
+        }
+        alert.beginSheetModal(for: window) { response in
+            NotificationCenter.default.removeObserver(observer)
+            if response == .alertFirstButtonReturn, field.stringValue == database { done() }
+        }
+    }
+
     private func askName(_ title: String, initial: String, action: String, done: @escaping (String) -> Void) {
         guard let window else { return }
         let alert = NSAlert()
@@ -3170,7 +3349,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     func confirmQuit(_ done: @escaping (Bool) -> Void) {
         storeFields()
         let used = tabs.filter { $0.connectionId != nil || $0.collection != nil || !$0.documents.isEmpty }.count
-        guard !sessions.isEmpty || used > 0, let window, !UserDefaults.standard.bool(forKey: Self.quitWithoutAsking) else {
+        let copying = transfers?.isBusy == true
+        guard !sessions.isEmpty || used > 0, let window, copying || !UserDefaults.standard.bool(forKey: Self.quitWithoutAsking) else {
             DispatchQueue.main.async { done(true) }
             return
         }
@@ -3180,6 +3360,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         if !sessions.isEmpty {
             let names = sessions.map(\.name).joined(separator: ", ")
             lines.append(countText(sessions.count, one: String(localized: "connexion ouverte"), many: String(localized: "connexions ouvertes")) + " : " + names + ".")
+        }
+        if copying {
+            lines.append(String(localized: "Une copie de collections est en cours : elle sera interrompue."))
         }
         if used > 0 {
             lines.append(countText(used, one: String(localized: "onglet sera fermé"), many: String(localized: "onglets seront fermés")) + String(localized: ", sans être rouverts au prochain lancement."))
@@ -3354,3 +3537,4 @@ final class BulkProductionGate: NSObject, NSTextFieldDelegate {
         confirmButtons.forEach { $0.button?.isEnabled = field.stringValue == expected }
     }
 }
+

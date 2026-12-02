@@ -806,10 +806,10 @@ public final class SwiftEngine {
     }
 
     /// Copies the documents a filter matches (the whole collection with `{}`) into another collection, maybe on another
-    /// connection, in batches of 500, never holding them all. `params`: the source as for `documents.find`
+    /// connection, in batches of 1000 documents or 8 MB, one written while the next is read, never holding them all. `params`: the source as for `documents.find`
     /// (`connection`, `database`, `collection`, `filter`), the target (`targetConnection`, `targetDatabase`,
     /// `targetCollection`), `mode` for the `_id` already in the target (`skip` keeps them, `replace` overwrites them,
-    /// journaled first as a paste), and `indexes` to create the source's indexes on the target. `onProgress` gets the
+    /// journaled first as a paste unless `journal` is false), and `indexes` to create the source's indexes on the target. `onProgress` gets the
     /// count read so far. Cancelled with `queries.cancel` and the `requestId`.
     /// The answer is `["copied": n, "inserted": n, "replaced": n, "skipped": n, "indexes": n]`.
     public func copyCollection(
@@ -833,49 +833,83 @@ public final class SwiftEngine {
             // Not `reconnecting` around the loop: running it again would copy the first batches twice.
             let source = try await self.ready(id)
             try self.attach(running, to: source)
-            let (target, _) = try await self.beforeWrite(targetId) { _ in }
+            let (target, targetCount) = try await self.beforeWrite(targetId) { session in
+                try await session.cluster[targetDatabase][targetName].count()
+            }
+            // An empty target (a new collection, or one just dropped): nothing to look up before inserting.
+            let empty = targetCount == 0
+            let journaled = params["journal"] as? Bool != false
             var read = 0, inserted = 0, replaced = 0, skipped = 0
-            var batch: [Document] = []
-            func flush() async throws {
-                guard !batch.isEmpty else { return }
-                defer { batch.removeAll(keepingCapacity: true) }
-                let byId: Document = ["_id": ["$in": Self.idArray(batch)] as Document]
+            /// Writes one batch; returns what it inserted, replaced and skipped.
+            func write(_ batch: [Document]) async throws -> (Int, Int, Int) {
+                let byId: Document = replace || !empty ? ["_id": ["$in": Self.idArray(batch)] as Document] : [:]
                 if replace {
-                    let (entry, _) = try await self.journalMany("paste", target, targetId, targetDatabase, targetName, byId, ["overrideJournalLimit": true])
+                    let entry: JournalEntry? = journaled
+                        ? try await self.journalMany("paste", target, targetId, targetDatabase, targetName, byId, ["overrideJournalLimit": true]).0
+                        : nil
                     let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
                         try await Self.upsertImages(batch, target, targetDatabase, targetName)
                     }
-                    inserted += reply.upserted
-                    replaced += reply.restored - reply.upserted
                     if let failure = reply.failure {
                         throw SwiftEngineError.failure(
                             String(localized: "copie interrompue après \(inserted + replaced) documents écrits : \(failure)", bundle: .module)
                         )
                     }
-                } else {
+                    return (reply.upserted, reply.restored - reply.upserted, 0)
+                }
+                var fresh = batch
+                if !empty {
                     let taken = try await target.cluster[targetDatabase][targetName].find(byId).project(["_id": 1]).drain().compactMap { $0["_id"] }
                     let takenKeys = Set(taken.map { EJSON.text(fromValue: $0, canonical: true) })
-                    let fresh = batch.filter { !takenKeys.contains(EJSON.text(fromValue: $0["_id"] ?? Null(), canonical: true)) }
-                    skipped += batch.count - fresh.count
-                    guard !fresh.isEmpty else { return }
-                    let reply = try await Self.once { try await target.cluster[targetDatabase][targetName].insertMany(fresh) }
-                    inserted += reply.insertCount
-                    if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
-                        throw SwiftEngineError.failure(
-                            String(localized: "copie interrompue après \(inserted) documents insérés : \(Self.writeError(reply.writeErrors))", bundle: .module)
-                        )
+                    fresh = batch.filter { !takenKeys.contains(EJSON.text(fromValue: $0["_id"] ?? Null(), canonical: true)) }
+                }
+                guard !fresh.isEmpty else { return (0, 0, batch.count) }
+                let reply = try await Self.once { try await Self.insertDocuments(fresh, target, targetDatabase, targetName) }
+                if let failure = reply.failure {
+                    throw SwiftEngineError.failure(
+                        String(localized: "copie interrompue après \(inserted + reply.inserted) documents insérés : \(failure)", bundle: .module)
+                    )
+                }
+                return (reply.inserted, 0, batch.count - fresh.count)
+            }
+            // One batch is written while the next one is read: the source and the target work at the same time.
+            var pending: Task<(Int, Int, Int), Error>?
+            func settle() async throws {
+                guard let task = pending else { return }
+                pending = nil
+                let (i, r, k) = try await task.value
+                inserted += i
+                replaced += r
+                skipped += k
+                onProgress(inserted + replaced + skipped)
+            }
+            var batch: [Document] = []
+            var bytes = 0
+            do {
+                for try await document in source.cluster[database][collection].find(filter).batchSize(1000) {
+                    try Task.checkCancellation()
+                    batch.append(document)
+                    bytes += document.makeByteBuffer().readableBytes
+                    read += 1
+                    // Under the 16 MB of a command and the 48 MB of a message, whatever the size of the documents.
+                    if batch.count == 1000 || bytes >= 8_000_000 {
+                        try await settle()
+                        let full = batch
+                        batch = []
+                        bytes = 0
+                        pending = Task { try await write(full) }
                     }
                 }
-                onProgress(read)
+                try await settle()
+                if !batch.isEmpty {
+                    pending = Task { try await write(batch) }
+                    try await settle()
+                }
+            } catch {
+                pending?.cancel()
+                _ = try? await pending?.value
+                throw error
             }
-            for try await document in source.cluster[database][collection].find(filter).batchSize(1000) {
-                try Task.checkCancellation()
-                batch.append(document)
-                read += 1
-                if batch.count == 500 { try await flush() }
-            }
-            try await flush()
-            onProgress(read)
             var created = 0
             if params["indexes"] as? Bool == true {
                 let listed = try await Self.command(
@@ -1698,11 +1732,36 @@ public final class SwiftEngine {
     }
 
     private static func idArray(_ images: [Document]) -> Document {
-        var ids = Document(isArray: true)
-        for image in images {
-            if let id = image["_id"] { ids.append(id) }
+        bsonArray(images.compactMap { $0["_id"] })
+    }
+
+    /// A BSON array with its keys written out: `Document.append` counts the elements already there at each call,
+    /// which makes an array of a thousand documents cost a million steps.
+    static func bsonArray(_ values: [Primitive]) -> Document {
+        var array = Document(isArray: true)
+        for (index, value) in values.enumerated() {
+            array.appendValue(value, forKey: String(index))
         }
-        return ids
+        return array
+    }
+
+    /// `insert` sent as a raw command, the documents as they are: MongoKitten's `insertMany` encodes them one
+    /// `append` at a time. Returns the count inserted and the first write error.
+    private static func insertDocuments(
+        _ documents: [Document], _ session: Session, _ database: String, _ collection: String
+    ) async throws -> (inserted: Int, failure: String?) {
+        let reply = try await command(session, database, [
+            "insert": collection, "documents": bsonArray(documents), "ordered": true,
+        ])
+        return (Int(number(reply["n"]) ?? 0), firstWriteError(reply))
+    }
+
+    private static func firstWriteError(_ reply: Document) -> String? {
+        guard let errors = reply["writeErrors"] as? Document, let first = errors.values.first as? Document else {
+            if let concern = reply["writeConcernError"] as? Document { return concern["errmsg"] as? String ?? "writeConcernError" }
+            return nil
+        }
+        return first["errmsg"] as? String ?? String(localized: "écriture refusée", bundle: .module)
     }
 
     /// What `upsertImages` wrote: `restored` documents, `upserted` of them inserted again.
@@ -1720,22 +1779,17 @@ public final class SwiftEngine {
         _ database: String,
         _ collection: String
     ) async throws -> RestoreReply {
-        let connection = try await session.cluster.next(for: .writable)
         var reply = RestoreReply()
-        var requests: [UpdateCommand.UpdateRequest] = []
+        var requests: [Primitive] = []
         var bytes = 0
+        // A raw `update`: MongoKitten's `UpdateCommand` encodes its requests one `append` at a time.
         func send() async throws {
-            let result = try await connection.executeCodable(
-                UpdateCommand(updates: requests, inCollection: collection),
-                decodeAs: UpdateReply.self,
-                namespace: session.cluster[database].commandNamespace,
-                sessionId: connection.implicitSessionId
-            )
-            reply.restored += result.updatableCount
-            reply.upserted += result.upserted?.count ?? 0
-            if result.ok != 1 || !(result.writeErrors ?? []).isEmpty {
-                reply.failure = writeError(result.writeErrors)
-            }
+            let result = try await command(session, database, [
+                "update": collection, "updates": bsonArray(requests), "ordered": true,
+            ])
+            reply.restored += Int(number(result["n"]) ?? 0)
+            reply.upserted += (result["upserted"] as? Document)?.count ?? 0
+            reply.failure = firstWriteError(result)
             requests = []
             bytes = 0
         }
@@ -1747,9 +1801,7 @@ public final class SwiftEngine {
             }
             var query = Document()
             query["_id"] = image["_id"]
-            var request = UpdateCommand.UpdateRequest(where: query, to: image)
-            request.upsert = true
-            requests.append(request)
+            requests.append(["q": query, "u": image, "upsert": true] as Document)
             bytes += size
         }
         try await send()
