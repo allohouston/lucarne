@@ -14,6 +14,12 @@ if ! xcodebuild -project "$ROOT/App/Lucarne.xcodeproj" -scheme Lucarne -configur
   exit 1
 fi
 
+# A copy installed by TestFlight or the App Store belongs to root: only the App Store app may replace it.
+if [ -d /Applications/Lucarne.app/Contents/_MASReceipt ]; then
+  echo "/Applications/Lucarne.app was installed by TestFlight: update it from TestFlight, or delete it from the Finder first to use a local build." >&2
+  exit 1
+fi
+
 # Quit the running copy so that the new one replaces it.
 osascript -e 'quit app "Lucarne"' 2>/dev/null || true
 for _ in 1 2 3 4 5; do pgrep -xq Lucarne || break; sleep 1; done
