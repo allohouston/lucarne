@@ -3377,12 +3377,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             }
             done(confirmed)
         }
-        if window.attachedSheet == nil {
-            alert.beginSheetModal(for: window, completionHandler: answer)
-        } else {
-            // A sheet is already up (connection manager, a confirmation): ask in a window of its own.
-            DispatchQueue.main.async { answer(alert.runModal()) }
-        }
+        // Quit can come from outside (the Dock, a script) while the app is behind: bring it forward first.
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        // A sheet already up (connection manager, a paste, a confirmation): the question goes on top of the
+        // topmost one, never in a window of its own that could open behind and block the app.
+        var host = window
+        while let sheet = host.attachedSheet { host = sheet }
+        alert.beginSheetModal(for: host, completionHandler: answer)
     }
 
     private static let quitWithoutAsking = "Lucarne.quitWithoutAsking"
