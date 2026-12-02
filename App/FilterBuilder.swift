@@ -25,6 +25,13 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
     private var pendingLoad: DispatchWorkItem?
     /// The collection the fields were read for.
     private var contextKey: String?
+    /// The rules as of the last change, which ⌘Z goes back to.
+    private var committedGroup = FilterGroup()
+    /// The rule whose value is being typed: one undo step for the whole of it.
+    private var undoCoalescingPath: [Int]?
+    /// The text the rules last wrote, and for which collection: read back, it keeps the rules as they are, with
+    /// their disabled and incomplete rules, which the text does not hold.
+    private var written: (text: String, key: String?)?
 
     private let content = NSStackView()
     private let banner = NSTextField(wrappingLabelWithString: "")
@@ -104,6 +111,7 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         labelsControl.target = self
         labelsControl.action = #selector(labelsChanged(_:))
         labelsControl.toolTip = String(localized: "Libellés des règles : lisibles (≥) ou Mongo ($gte)")
+        labelsControl.setAccessibilityLabel(String(localized: "Libellés des règles"))
         let labelsTitle = NSTextField(labelWithString: String(localized: "Libellés"))
         labelsTitle.font = .systemFont(ofSize: 12.5)
         labelsTitle.textColor = .tertiaryLabelColor
@@ -301,19 +309,26 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         if text == lastText, mode == .rules, key == contextKey { return }
         contextKey = key
         lastText = text
-        do {
-            let filter = try QueryFields.filterObject(text)
-            if let decoded = FilterModel.decode(filter) {
-                group = decoded
-                mode = .rules
-            } else {
-                mode = .advanced
+        if let written, written.text == text, written.key == key {
+            // The text the rules wrote: the rules stay, disabled and incomplete ones with them.
+            mode = .rules
+        } else {
+            do {
+                let filter = try QueryFields.filterObject(text)
+                if let decoded = FilterModel.decode(filter) {
+                    group = decoded
+                    mode = .rules
+                } else {
+                    mode = .advanced
+                }
+            } catch let error as QueryFieldError {
+                mode = .unreadable(error.message)
+            } catch {
+                mode = .unreadable(error.localizedDescription)
             }
-        } catch let error as QueryFieldError {
-            mode = .unreadable(error.message)
-        } catch {
-            mode = .unreadable(error.localizedDescription)
         }
+        committedGroup = group
+        undoCoalescingPath = nil
         if let selected, item(at: selected) == nil { self.selected = nil }
         rebuild()
         scheduleCount()
@@ -334,14 +349,42 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
             load(text: field.stringValue)
             return
         }
+        registerUndo(coalescing: rebuildLines ? nil : selected)
         if rebuildLines { rebuild() }
         let text = MongoQueryText.format(FilterModel.encode(group), style: .shellCompact)
+        written = (text, context?()?.key ?? contextKey)
         if text != lastText {
             lastText = text
             onChange?(text)
             scheduleCount()
         }
         if !rebuildLines { refreshPreview() }
+    }
+
+    // MARK: Undo
+
+    /// ⌘Z after a change of the rules: back to the rules before it. Typing in one rule's value is one step.
+    private func registerUndo(coalescing path: [Int]?) {
+        defer { committedGroup = group }
+        guard committedGroup != group, let undo = window?.undoManager else {
+            undoCoalescingPath = nil
+            return
+        }
+        if let path, path == undoCoalescingPath, !undo.isUndoing, !undo.isRedoing { return }
+        undoCoalescingPath = path
+        let previous = committedGroup
+        undo.registerUndo(withTarget: self) { builder in builder.restore(previous) }
+        undo.setActionName(String(localized: "Modifier les règles"))
+    }
+
+    private func restore(_ previous: FilterGroup) {
+        // What the field holds is replaced on purpose, as by a paste.
+        lastText = fields?.filter.stringValue ?? lastText
+        mode = .rules
+        group = previous
+        selected = nil
+        undoCoalescingPath = nil
+        modelChanged()
     }
 
     // MARK: Lines
@@ -533,9 +576,35 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
 
     fileprivate var canEdit: Bool { mode == .rules }
 
+    /// Return in the builder: the query runs, unless a rule is incomplete; that rule is then shown and focused.
+    fileprivate func runIfComplete() {
+        guard mode == .rules, let path = Self.firstIncomplete(in: group, prefix: []) else {
+            onExecute?()
+            return
+        }
+        NSSound.beep()
+        select(path)
+        scrollToLine(path)
+        for case let line as RuleLine in linesStack.arrangedSubviews where line.path == path {
+            line.focusProblem()
+        }
+        onStatus?(String(localized: "règle incomplète : complétez-la ou désactivez-la"), false)
+    }
+
+    private static func firstIncomplete(in group: FilterGroup, prefix: [Int]) -> [Int]? {
+        for (index, item) in group.items.enumerated() {
+            switch item {
+            case .rule(let rule) where rule.isIncomplete: return prefix + [index]
+            case .group(let child): if let path = firstIncomplete(in: child, prefix: prefix + [index]) { return path }
+            default: break
+            }
+        }
+        return nil
+    }
+
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 36 || event.keyCode == 76 {
-            onExecute?()
+            runIfComplete()
             return
         }
         if event.keyCode == 51 || event.keyCode == 117, let selected {
@@ -607,11 +676,21 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
                     self.countLabel.stringValue = "≈ " + countText(count, one: String(localized: "document"), many: String(localized: "documents"))
                     self.countLabel.toolTip = nil
                 case .failure(let error):
-                    self.countLabel.stringValue = String(localized: "≈ ? documents")
+                    let reason = Self.countFailure(error.localizedDescription)
+                    self.countLabel.stringValue = String(localized: "≈ ? documents (\(reason))")
                     self.countLabel.toolTip = error.localizedDescription
                 }
             }
         }
+    }
+
+    /// A word on why the count failed; the tooltip has the whole error.
+    private static func countFailure(_ message: String) -> String {
+        let text = message.lowercased()
+        if ["maxtimems", "time limit", "timed out", "timeout", "operation exceeded", "délai"].contains(where: text.contains) {
+            return String(localized: "trop long")
+        }
+        return String(localized: "échec")
     }
 
     // MARK: From the results
@@ -668,7 +747,7 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         guard let fragment else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(MongoQueryText.format(fragment, style: .shellCompact), forType: .string)
-        onStatus?(String(localized: "Règle copiée"), true)
+        onStatus?(String(localized: "règle copiée"), true)
     }
 
     /// Any form the query reader takes: on a selected rule, its rules come right after it; else the query goes
@@ -766,7 +845,7 @@ final class FilterBuilderView: NSView, NSMenuItemValidation {
         fields.sort.stringValue = query.sort.map { MongoQueryText.format($0, style: .shellCompact) } ?? ""
         if let limit = query.limit { fields.limit.stringValue = String(limit) }
         refreshPreview()
-        onStatus?(String(localized: "Requête collée"), true)
+        onStatus?(String(localized: "requête collée"), true)
     }
 
     // MARK: Drops: a cell of the results, or a line moved
@@ -995,6 +1074,7 @@ private final class GroupHeaderLine: BuilderLine {
         kind.target = self
         kind.action = #selector(kindChosen(_:))
         kind.toolTip = String(localized: "Tous : $and · Au moins un : $or · Aucun : $nor")
+        kind.setAccessibilityLabel(String(localized: "Combinaison des règles du groupe"))
         let label = NSTextField(labelWithString: String(localized: "les critères suivants"))
         label.font = .systemFont(ofSize: 13)
         label.textColor = .secondaryLabelColor
@@ -1066,6 +1146,8 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
     private let opButton = NSPopUpButton(frame: .zero, pullsDown: true)
     private var editor: RuleValueEditor
     private var fields: [FieldInfo]
+    /// Shown while the rule is left out of the filter for want of a field or a value.
+    private let warning = NSImageView()
 
     init(rule: FilterRule, path: [Int], depth: Int, fields: [FieldInfo], builder: FilterBuilderView) {
         self.rule = rule
@@ -1077,6 +1159,7 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
         let enabled = NSButton(checkboxWithTitle: "", target: self, action: #selector(enabledChanged(_:)))
         enabled.state = rule.enabled ? .on : .off
         enabled.toolTip = String(localized: "Activer ou désactiver la règle")
+        enabled.setAccessibilityLabel(String(localized: "Règle active"))
 
         fieldBox.controlSize = .small
         fieldBox.font = .systemFont(ofSize: 13)
@@ -1085,6 +1168,7 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
         fieldBox.stringValue = rule.path
         fieldBox.placeholderString = String(localized: "champ")
         fieldBox.delegate = self
+        fieldBox.setAccessibilityLabel(String(localized: "Champ"))
         fieldBox.translatesAutoresizingMaskIntoConstraints = false
         fieldBox.widthAnchor.constraint(equalToConstant: 170).isActive = true
 
@@ -1102,11 +1186,36 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
         opButton.bezelStyle = .accessoryBarAction
         opButton.setContentHuggingPriority(.required, for: .horizontal)
 
+        warning.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+        warning.contentTintColor = .systemOrange
+        warning.symbolConfiguration = .init(pointSize: 11, weight: .medium)
+        warning.setContentHuggingPriority(.required, for: .horizontal)
+
         let remove = smallButton("", symbol: "xmark", tip: String(localized: "Supprimer la règle"), action: #selector(removeClicked(_:)))
-        [grip, enabled, fieldBox, badge, opButton, editor, flexibleSpace(), remove].forEach(addArrangedSubview)
+        [grip, enabled, fieldBox, badge, opButton, editor, warning, flexibleSpace(), remove].forEach(addArrangedSubview)
         setFields(fields)
         installEditor()
+        updateWarning()
         menu = lineMenu()
+    }
+
+    /// The mark of a rule left out of the filter: incomplete, so ignored.
+    private func updateWarning() {
+        warning.isHidden = !rule.isIncomplete
+        let text = rule.path.isEmpty
+            ? String(localized: "Règle ignorée : choisissez un champ")
+            : String(localized: "Règle ignorée : valeur incomplète ou invalide")
+        warning.toolTip = text
+        warning.setAccessibilityLabel(text)
+    }
+
+    /// The control to fill for the rule to run: its field, else its value.
+    func focusProblem() {
+        if rule.path.isEmpty {
+            window?.makeFirstResponder(fieldBox)
+        } else {
+            editor.focusValue()
+        }
     }
 
     @available(*, unavailable)
@@ -1179,7 +1288,7 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
     private func installEditor(raw: Bool? = nil) {
         let next = RuleValueEditor(rule: rule, fieldKind: kind, raw: raw ?? editor.raw)
         next.onChange = { [weak self] rule in self?.changed(rule) }
-        next.onExecute = { [weak self] in self?.builder?.onExecute?() }
+        next.onExecute = { [weak self] in self?.builder?.runIfComplete() }
         next.onFocus = { [weak self] in
             guard let self else { return }
             self.builder?.select(self.path)
@@ -1202,6 +1311,7 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
 
     private func changed(_ next: FilterRule) {
         rule = next
+        updateWarning()
         builder?.ruleChanged(next, at: path)
     }
 
@@ -1252,7 +1362,7 @@ private final class RuleLine: BuilderLine, NSComboBoxDelegate {
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         if commandSelector == #selector(NSResponder.insertNewline(_:)) {
-            builder?.onExecute?()
+            builder?.runIfComplete()
             return true
         }
         return false
@@ -1356,4 +1466,12 @@ func flexibleSpace() -> NSView {
 
 private final class FlippedStack: NSStackView {
     override var isFlipped: Bool { true }
+}
+
+extension FilterRule {
+    /// Started but left out of the filter: a field without its value (or an unreadable one), or values without a
+    /// field. A blank new rule is not, nor a disabled one.
+    var isIncomplete: Bool {
+        enabled && !isComplete && !(path.isEmpty && values.isEmpty)
+    }
 }

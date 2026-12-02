@@ -324,7 +324,9 @@ public final class SwiftEngine {
                 }
                 let documents: [Document]
                 if writes {
+                    // $out and $merge write: refused on a read-only connection, like every other write.
                     let session = try await self.reconnecting(id) { session in
+                        try self.assertWritable(session)
                         _ = try await session.cluster.next(for: .writable)
                         return session
                     }
@@ -531,11 +533,14 @@ public final class SwiftEngine {
                 let collection = try Self.required(params, "collection")
                 let filter = try Self.optionalDocument(params, "filter")
                 let limit = Self.clampLimit(Self.number(params["limit"]) ?? Double(Self.pageLimit))
+                // The same query as documents.find: a sort can make the server choose another index.
+                let projection = params["projection"] != nil ? try Self.optionalDocument(params, "projection") : nil
+                let sort = params["sort"] != nil ? try Self.optionalDocument(params, "sort") : nil
                 let explanation = try await self.reconnecting(id) { session in
-                    try await session.cluster[database][collection]
-                        .find(filter)
-                        .limit(limit)
-                        .explain(verbosity: .executionStats)
+                    var query = session.cluster[database][collection].find(filter).limit(limit)
+                    if let projection { query = query.project(projection) }
+                    if let sort { query = query.sort(sort) }
+                    return try await query.explain(verbosity: .executionStats)
                 }
                 return ["explain": EJSON.object(from: explanation)]
             }

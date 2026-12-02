@@ -135,7 +135,7 @@ final class CollisionSheet: NSObject {
             String(localized: "Garder ceux de la cible"),
             targetProduction
                 ? String(localized: "Remplacer par ceux de la source (journalisé)")
-                : String(localized: "Remplacer par ceux de la source"),
+                : String(localized: "Remplacer par ceux de la source (non journalisé)"),
         ])
         nameField.stringValue = suggestedName
         nameField.delegate = self
@@ -228,6 +228,7 @@ final class CollisionSheet: NSObject {
             ])
         }
         (window as? ReturnSheetWindow)?.returnButton = copyButton
+        (window as? ReturnSheetWindow)?.cancelButton = cancel
         // The rows are kept to show or hide them with the mode.
         documentsRowStorage = documents
         nameRowStorage = name
@@ -266,6 +267,11 @@ final class CollisionSheet: NSObject {
         case .append where targetProduction:
             warning.stringValue = documentsPopup.indexOfSelectedItem == 1
                 ? String(localized: "Les documents de PRODUCTION au même _id seront remplacés (journalisés).")
+                : ""
+        case .append:
+            // Outside production a copy does not journal what it replaces: those versions are lost.
+            warning.stringValue = documentsPopup.indexOfSelectedItem == 1
+                ? String(localized: "Les documents de la cible au même _id seront remplacés sans être journalisés : leur version actuelle sera perdue.")
                 : ""
         case .rename:
             if newName.isEmpty {
@@ -317,18 +323,57 @@ extension CollisionSheet: NSTextFieldDelegate {
 
 /// A sheet whose Return (and Enter) always presses its default button, whatever control has the focus: AppKit
 /// stops honouring the button's key equivalent once the window is shown as a sheet.
+/// `returnNeedsCommand`: only ⌘↩ presses it, a plain Return reaches the text view (an editor of several lines).
+/// `cancelButton`: pressed by Escape.
 final class ReturnSheetWindow: NSWindow {
     weak var returnButton: NSButton?
+    weak var cancelButton: NSButton?
+    var returnNeedsCommand = false
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76,
-           event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
-           !(firstResponder is NSTextView && (firstResponder as? NSTextView)?.isFieldEditor == false),
-           let button = returnButton, button.isEnabled, !button.isHidden {
-            button.performClick(nil)
+        if routeSheetKey(event, in: self, returnButton: returnButton, returnNeedsCommand: returnNeedsCommand, cancelButton: cancelButton) {
             return
         }
         super.sendEvent(event)
+    }
+}
+
+/// The same as `ReturnSheetWindow`, for a panel (a sheet or a floating editor).
+final class ReturnSheetPanel: NSPanel {
+    weak var returnButton: NSButton?
+    weak var cancelButton: NSButton?
+    var returnNeedsCommand = false
+
+    override func sendEvent(_ event: NSEvent) {
+        if routeSheetKey(event, in: self, returnButton: returnButton, returnNeedsCommand: returnNeedsCommand, cancelButton: cancelButton) {
+            return
+        }
+        super.sendEvent(event)
+    }
+}
+
+/// Return (or ⌘↩) presses `returnButton`, Escape presses `cancelButton`, when they are enabled and shown.
+/// A plain Return in an editable text view of several lines stays a new line.
+private func routeSheetKey(
+    _ event: NSEvent, in window: NSWindow, returnButton: NSButton?, returnNeedsCommand: Bool, cancelButton: NSButton?
+) -> Bool {
+    guard event.type == .keyDown else { return false }
+    let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+    func press(_ button: NSButton?) -> Bool {
+        guard let button, button.window === window, button.isEnabled, !button.isHiddenOrHasHiddenAncestor else { return false }
+        button.performClick(nil)
+        return true
+    }
+    switch event.keyCode {
+    case 36, 76:
+        if returnNeedsCommand { return modifiers == .command && press(returnButton) }
+        guard modifiers.isEmpty else { return false }
+        if let text = window.firstResponder as? NSTextView, !text.isFieldEditor, text.isEditable { return false }
+        return press(returnButton)
+    case 53:
+        return modifiers.isEmpty && press(cancelButton)
+    default:
+        return false
     }
 }
 
@@ -344,6 +389,11 @@ final class TransferItem {
     var message = ""
     var started: Date?
     var finished: Date?
+    /// « Remplacer la collection » : the target was dropped, the copy has to finish or the data is gone.
+    var targetDropped = false
+
+    /// Cancelling now would leave a dropped target half copied: Cancel waits for the copy to end.
+    var holdsCancel: Bool { state == .running && targetDropped }
 
     init(plan: TransferPlanItem) {
         self.plan = plan
@@ -486,7 +536,10 @@ final class CollectionTransferRunner {
         }
         let fail = { [weak self] (message: String) in
             item.state = operation.cancelled ? .cancelled : .failed
-            item.message = operation.cancelled ? String(localized: "annulée") : message
+            let reason = operation.cancelled ? String(localized: "annulée") : message
+            item.message = item.targetDropped
+                ? String(localized: "collection cible supprimée, copie interrompue : \(reason)")
+                : reason
             item.finished = Date()
             self?.view.refresh(operation)
             next()
@@ -503,9 +556,12 @@ final class CollectionTransferRunner {
             item.message = String(localized: "suppression de la collection cible…")
             view.refresh(operation)
             let params = ["connection": operation.targetConnection, "database": operation.targetDatabase, "collection": item.plan.target]
-            rpc.request(method: "collections.drop", params: params) { result in
+            rpc.request(method: "collections.drop", params: params) { [weak self] result in
                 DispatchQueue.main.async {
+                    guard let self else { return }
                     if case .failure(let error) = result { return fail(error.localizedDescription) }
+                    item.targetDropped = true
+                    self.view.refresh(operation)
                     copy()
                 }
             }
@@ -595,6 +651,7 @@ final class OperationsView: NSView {
     private let scroll = NSScrollView()
     private let clearButton = NSButton()
     private let hideButton = NSButton()
+    private let emptyLabel = NSTextField(labelWithString: String(localized: "Aucune opération"))
     private var height: NSLayoutConstraint!
     private var rows: [String: OperationRow] = [:]
     private var operations: [TransferOperation] = []
@@ -627,6 +684,10 @@ final class OperationsView: NSView {
         stack.alignment = .leading
         stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 4, left: 12, bottom: 10, right: 10)
+        emptyLabel.font = .systemFont(ofSize: 12)
+        emptyLabel.textColor = .secondaryLabelColor
+        emptyLabel.isHidden = true
+        stack.addArrangedSubview(emptyLabel)
         let document = FlippedView()
         document.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -671,6 +732,7 @@ final class OperationsView: NSView {
 
     func add(_ operation: TransferOperation) {
         operations.insert(operation, at: 0)
+        emptyLabel.isHidden = true
         let row = OperationRow(operation: operation)
         row.onCancel = { [weak self] in self?.onCancel(operation) }
         rows[operation.id] = row
@@ -685,6 +747,14 @@ final class OperationsView: NSView {
         guard hasOperations else { return }
         isHidden = false
         height.constant = 240
+    }
+
+    /// Shows the panel even after it was hidden, with « Aucune opération » when there is none (menu Présentation).
+    func reveal() {
+        emptyLabel.isHidden = hasOperations
+        isHidden = false
+        height.constant = hasOperations ? 240 : 90
+        clearButton.isEnabled = operations.contains { !$0.isRunning }
     }
 
     func refresh(_ operation: TransferOperation) {
@@ -715,7 +785,11 @@ final class OperationsView: NSView {
             rows[operation.id] = nil
         }
         operations.removeAll { !$0.isRunning }
-        if operations.isEmpty { hide(nil) }
+        clearButton.isEnabled = false
+        if operations.isEmpty {
+            emptyLabel.isHidden = false
+            hide(nil)
+        }
     }
 
     @objc private func hide(_ sender: Any?) {
@@ -809,8 +883,8 @@ private final class OperationRow: NSStackView {
     }
 
     func update() {
-        let (symbol, color) = stateLook()
-        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        let (symbol, color, description) = stateLook()
+        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: description)
         icon.contentTintColor = color
         let count = operation.items.count
         let what = count == 1 ? String(localized: "Copie de 1 collection") : String(localized: "Copie de \(count) collections")
@@ -827,7 +901,7 @@ private final class OperationRow: NSStackView {
                 : String(localized: "Durée totale : \(durationText(elapsed))"))
         }
         detailLabel.stringValue = lines.joined(separator: "\n")
-        cancelButton.isHidden = !operation.isRunning || operation.cancelled
+        cancelButton.isHidden = !operation.isRunning || operation.cancelled || operation.items.contains(where: \.holdsCancel)
         itemRows.forEach { $0.update() }
     }
 
@@ -835,12 +909,16 @@ private final class OperationRow: NSStackView {
         itemRows.first { $0.item === item }?.update()
     }
 
-    private func stateLook() -> (String, NSColor) {
+    private func stateLook() -> (String, NSColor, String) {
         if operation.isRunning {
-            return operation.started == nil ? ("clock", .secondaryLabelColor) : ("play.circle.fill", .systemGreen)
+            return operation.started == nil
+                ? ("clock", .secondaryLabelColor, String(localized: "en attente"))
+                : ("play.circle.fill", .systemGreen, String(localized: "en cours"))
         }
-        if operation.cancelled { return ("xmark.circle", .secondaryLabelColor) }
-        return operation.failed > 0 ? ("exclamationmark.triangle.fill", .systemOrange) : ("checkmark", .controlAccentColor)
+        if operation.cancelled { return ("xmark.circle", .secondaryLabelColor, String(localized: "annulée")) }
+        return operation.failed > 0
+            ? ("exclamationmark.triangle.fill", .systemOrange, String(localized: "en échec"))
+            : ("checkmark", .controlAccentColor, String(localized: "terminée"))
     }
 
     @objc private func toggle(_ sender: NSButton) {
@@ -901,15 +979,15 @@ private final class ItemRow: NSStackView {
     func update() {
         let plan = item.plan
         titleLabel.stringValue = plan.target == plan.source ? "\(plan.source) → \(plan.target)" : "\(plan.source) → \(plan.target) (\(String(localized: "renommée")))"
-        let (symbol, color): (String, NSColor) = switch item.state {
-        case .waiting: ("circle.dotted", .tertiaryLabelColor)
-        case .running: ("play.circle.fill", .systemGreen)
-        case .done: ("checkmark", .controlAccentColor)
-        case .failed: ("exclamationmark.triangle.fill", .systemRed)
-        case .skipped: ("minus.circle", .secondaryLabelColor)
-        case .cancelled: ("xmark.circle", .secondaryLabelColor)
+        let (symbol, color, description): (String, NSColor, String) = switch item.state {
+        case .waiting: ("circle.dotted", .tertiaryLabelColor, String(localized: "en attente"))
+        case .running: ("play.circle.fill", .systemGreen, String(localized: "en cours"))
+        case .done: ("checkmark", .controlAccentColor, String(localized: "terminée"))
+        case .failed: ("exclamationmark.triangle.fill", .systemRed, String(localized: "en échec"))
+        case .skipped: ("minus.circle", .secondaryLabelColor, String(localized: "non copiée"))
+        case .cancelled: ("xmark.circle", .secondaryLabelColor, String(localized: "annulée"))
         }
-        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: description)
         icon.contentTintColor = color
         bar.isHidden = item.state != .running
         var lines: [String] = []
@@ -940,6 +1018,7 @@ private final class ItemRow: NSStackView {
             lines.append(String(localized: "non copiée"))
         }
         detailLabel.stringValue = lines.joined(separator: "\n")
-        detailLabel.textColor = item.state == .failed ? .systemRed : .secondaryLabelColor
+        // A dropped target left without its copy is a loss, cancelled or not.
+        detailLabel.textColor = item.state == .failed || (item.state == .cancelled && item.targetDropped) ? .systemRed : .secondaryLabelColor
     }
 }

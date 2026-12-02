@@ -142,14 +142,17 @@ final class QueryLog {
     }
 }
 
-final class JsonSheetController: NSObject, NSTextViewDelegate {
-    private var panel: NSPanel?
-    private var textView: NSTextView?
-    private var onCommit: ((String) -> Void)?
-    private var accepts: ((String) -> String?)?
-    private var errorLabel: NSTextField?
-    private var coloring = false
+/// Opens JSON editors, as sheets or as windows of their own. Each editor is a session with its own panel, text
+/// and callbacks: several can be open at once, each writes its own text. A session is kept here while it shows.
+final class JsonSheetController: NSObject {
+    private var sessions: [JsonEditorSession] = []
 
+    /// For `accepts`: the text must be a JSON object `{…}` (a new or duplicated document).
+    static let objectValidator: (String) -> String? = { jsonObjectError($0) }
+    /// For `accepts`: the text must be one JSON value (a field's value).
+    static let valueValidator: (String) -> String? = { jsonValueError($0) }
+
+    /// `accepts` returns why the text cannot be committed; the editor then stays open and says it.
     func show(
         on window: NSWindow,
         title: String,
@@ -159,6 +162,31 @@ final class JsonSheetController: NSObject, NSTextViewDelegate {
         accepts: ((String) -> String?)? = nil,
         onCommit: ((String) -> Void)?
     ) {
+        let session = JsonEditorSession(title: title, body: body, commitTitle: commitTitle, windowed: windowed, accepts: accepts, onCommit: onCommit)
+        session.onClose = { [weak self, weak session] in
+            self?.sessions.removeAll { $0 === session }
+        }
+        // A new window steps down from the last one still open instead of covering it.
+        let previous = sessions.last { $0.windowed }?.panel
+        sessions.append(session)
+        session.present(on: window, after: previous)
+    }
+}
+
+/// One JSON editor: its panel, its text, what it does when committed.
+private final class JsonEditorSession: NSObject, NSTextViewDelegate, NSWindowDelegate {
+    let panel: ReturnSheetPanel
+    let windowed: Bool
+    var onClose: (() -> Void)?
+    private let textView: NSTextView
+    private let errorLabel = NSTextField(labelWithString: "")
+    private var onCommit: ((String) -> Void)?
+    private var accepts: ((String) -> String?)?
+    private var coloring = false
+    private var closed = false
+
+    init(title: String, body: String, commitTitle: String?, windowed: Bool, accepts: ((String) -> String?)?, onCommit: ((String) -> Void)?) {
+        self.windowed = windowed
         self.onCommit = onCommit
         self.accepts = accepts
         let size = windowed ? NSSize(width: 760, height: 560) : NSSize(width: 640, height: 480)
@@ -176,9 +204,16 @@ final class JsonSheetController: NSObject, NSTextViewDelegate {
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         view.textContainer?.widthTracksTextView = true
         view.textContainer?.containerSize = NSSize(width: size.width - 24, height: CGFloat.greatestFiniteMagnitude)
-        view.delegate = self
         view.string = body
         textView = view
+        panel = ReturnSheetPanel(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .resizable, .miniaturizable],
+            backing: .buffered,
+            defer: false
+        )
+        super.init()
+        view.delegate = self
         highlightJSON(view)
 
         let scroll = NSScrollView(frame: NSRect(x: 12, y: 48, width: size.width - 24, height: size.height - 60))
@@ -187,45 +222,61 @@ final class JsonSheetController: NSObject, NSTextViewDelegate {
         scroll.autoresizingMask = [.width, .height]
         scroll.documentView = view
 
-        let panel = NSPanel(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled, .closable, .resizable, .miniaturizable],
-            backing: .buffered,
-            defer: false
-        )
         panel.title = title
+        panel.isReleasedWhenClosed = false
+        panel.delegate = self
         panel.contentView?.addSubview(scroll)
 
+        // Each button as wide as its title: « Appliquer et exécuter » must not be cut.
+        func fit(_ button: NSButton, minimum: CGFloat) -> CGFloat {
+            button.sizeToFit()
+            return max(minimum, ceil(button.frame.width) + 8)
+        }
         let cancel = NSButton(title: String(localized: "Annuler"), target: self, action: #selector(cancel(_:)))
-        // Read only: Return closes. Editable: Return writes a new line, ⌘↩ commits.
-        cancel.keyEquivalent = commitTitle == nil ? "\r" : "\u{1b}"
         if commitTitle == nil { cancel.title = String(localized: "Fermer") }
-        cancel.frame = NSRect(x: size.width - 100, y: 12, width: 88, height: 28)
+        let cancelWidth = fit(cancel, minimum: 88)
+        cancel.frame = NSRect(x: size.width - 12 - cancelWidth, y: 12, width: cancelWidth, height: 28)
         cancel.autoresizingMask = [.minXMargin]
         panel.contentView?.addSubview(cancel)
-        let error = NSTextField(labelWithString: "")
-        error.textColor = .systemRed
-        error.font = .systemFont(ofSize: 12, weight: .regular)
-        error.lineBreakMode = .byTruncatingTail
-        error.frame = NSRect(x: 12, y: 16, width: max(120, size.width - 270), height: 18)
-        error.autoresizingMask = [.width]
-        panel.contentView?.addSubview(error)
-        errorLabel = error
+        var left = cancel.frame.minX
         if let commitTitle {
             let commit = NSButton(title: commitTitle, target: self, action: #selector(commit(_:)))
             commit.keyEquivalent = "\r"
             commit.keyEquivalentModifierMask = .command
-            commit.frame = NSRect(x: size.width - 230, y: 12, width: 120, height: 28)
+            commit.toolTip = "⌘↩"
+            let commitWidth = fit(commit, minimum: 100)
+            commit.frame = NSRect(x: left - 8 - commitWidth, y: 12, width: commitWidth, height: 28)
             commit.autoresizingMask = [.minXMargin]
             panel.contentView?.addSubview(commit)
+            left = commit.frame.minX
+            // Editable: Return writes a new line, ⌘↩ commits, Escape cancels.
+            panel.returnButton = commit
+            panel.returnNeedsCommand = true
+            panel.cancelButton = cancel
+        } else {
+            // Read only: Return and Escape close.
+            panel.returnButton = cancel
+            panel.cancelButton = cancel
         }
-        self.panel = panel
+        errorLabel.textColor = .systemRed
+        errorLabel.font = .systemFont(ofSize: 12, weight: .regular)
+        errorLabel.lineBreakMode = .byTruncatingTail
+        errorLabel.frame = NSRect(x: 12, y: 16, width: max(80, left - 20), height: 18)
+        errorLabel.autoresizingMask = [.width]
+        panel.contentView?.addSubview(errorLabel)
+    }
+
+    func present(on window: NSWindow, after previous: NSWindow?) {
         if windowed {
             panel.hidesOnDeactivate = false
             panel.center()
+            if let previous {
+                panel.setFrameTopLeftPoint(previous.cascadeTopLeft(from: NSPoint(x: previous.frame.minX, y: previous.frame.maxY)))
+            }
             panel.makeKeyAndOrderFront(nil)
-            panel.makeFirstResponder(view)
+            panel.makeFirstResponder(textView)
         } else {
+            panel.initialFirstResponder = textView
             window.beginSheet(panel, completionHandler: nil)
         }
     }
@@ -239,9 +290,10 @@ final class JsonSheetController: NSObject, NSTextViewDelegate {
     }
 
     @objc private func commit(_ sender: Any?) {
-        let text = textView?.string ?? ""
+        let text = textView.string
         if let message = accepts?(text) {
             showIssue(message)
+            NSSound.beep()
             return
         }
         let callback = onCommit
@@ -253,22 +305,38 @@ final class JsonSheetController: NSObject, NSTextViewDelegate {
         close()
     }
 
+    /// The close box of a windowed editor.
+    func windowWillClose(_ notification: Notification) {
+        finish()
+    }
+
     private func close() {
-        guard let panel else { return }
-        if let parent = panel.sheetParent {
-            parent.endSheet(panel)
-        } else {
-            panel.close()
+        guard !closed else { return }
+        // Closing hands the session back to the controller, which lets it go: kept alive until the end of this call.
+        withExtendedLifetime(self) {
+            if let parent = panel.sheetParent {
+                parent.endSheet(panel)
+                finish()
+            } else {
+                panel.close()
+                finish()
+            }
         }
-        self.panel = nil
-        errorLabel = nil
+    }
+
+    private func finish() {
+        guard !closed else { return }
+        closed = true
         onCommit = nil
         accepts = nil
+        let done = onClose
+        onClose = nil
+        done?()
     }
 
     private func showIssue(_ message: String?) {
-        errorLabel?.stringValue = message ?? ""
-        errorLabel?.isHidden = message == nil
+        errorLabel.stringValue = message ?? ""
+        errorLabel.isHidden = message == nil
     }
 }
 
@@ -524,6 +592,13 @@ func jsonObjectError(_ text: String) -> String? {
     } catch {
         return String(localized: "JSON invalide.")
     }
+}
+
+/// Why the text is not one JSON value, nil when it is.
+func jsonValueError(_ text: String) -> String? {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return String(localized: "JSON vide.") }
+    return parseJSONValue(trimmed) == nil ? String(localized: "JSON invalide.") : nil
 }
 
 func parseJSONValue(_ text: String) -> Any? {

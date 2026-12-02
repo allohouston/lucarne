@@ -204,6 +204,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// A read-only connection: no cell can be edited in place.
+    var isReadOnly = false {
+        didSet { if isReadOnly != oldValue { table.reloadData() } }
+    }
+
     // Après une écriture réussie, le rechargement garde le Step Into et les colonnes dépliées.
     func keepNavigationOnNextShow() {
         keepNavigation = true
@@ -221,6 +226,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
                 ? nil : cellText(self.documents[trailRow]["_id"], truncate: false))
             : nil
         keepNavigation = false
+        // Other documents now sit on these rows: a selection kept by row index would point at the wrong ones.
+        if saved == nil {
+            table.deselectAll(nil)
+            outline.deselectAll(nil)
+        }
         // Another page, a new filter or a reload of the same collection keep the field opened in columns.
         let keepDrill = saved != nil || (layout != nil && layout == previousLayout)
         previousLayout = layout
@@ -316,6 +326,13 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     func document(at row: Int) -> [String: Any]? {
         lines.indices.contains(row) ? documents[lines[row].root] : nil
+    }
+
+    /// Selects the row of the document at `index` (as shown on the map), so the document actions act on it.
+    func selectDocument(at index: Int) {
+        guard !showsTree, let row = lines.firstIndex(where: { $0.root == index }) else { return }
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        table.scrollRowToVisible(row)
     }
 
     func selectedDocument() -> [String: Any]? {
@@ -452,7 +469,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         let editKey = "\(row)\u{1e}\(index)"
         let cellValue = value(line, column)
         cell.field.stringValue = edits[editKey] ?? displayText(cellValue)
-        cell.field.isEditable = editTarget(line, column) != nil && isInlineEditable(cellValue)
+        cell.field.isEditable = !isReadOnly && editTarget(line, column) != nil && isInlineEditable(cellValue)
         cell.field.isSelectable = true
         cell.field.identifier = NSUserInterfaceItemIdentifier(editKey)
         cell.field.alignment = isNumeric(cellValue) ? .right : .natural
@@ -731,7 +748,9 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             localItem(String(localized: "Copier la valeur"), #selector(copyCellValue(_:)), cell)
         }
         if let path { localItem(String(localized: "Copier le chemin « \(path) »"), #selector(copyCellValue(_:)), path) }
-        if atTop, let id = selectedDocument()?["_id"] {
+        // The right-clicked row, not the last one of a multiple selection.
+        let clicked = showsTree ? selectedDocument() : (document(at: table.clickedRow) ?? selectedDocument())
+        if atTop, let id = clicked?["_id"] {
             localItem(String(localized: "Copier l’_id"), #selector(copyCellValue(_:)), id)
         }
         if let path, let cell {
@@ -745,7 +764,11 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         }
         if atTop {
             menu.addItem(.separator())
-            windowItem(String(localized: "Supprimer le document…"), #selector(MainWindowController.deleteRow(_:)))
+            let selectedCount = selectedDocuments().count
+            windowItem(
+                selectedCount > 1 ? String(localized: "Supprimer les \(selectedCount) documents…") : String(localized: "Supprimer le document…"),
+                #selector(MainWindowController.deleteRow(_:))
+            )
         }
     }
 
@@ -1814,6 +1837,8 @@ final class OverscrollView: NSScrollView {
     private var pulled: CGFloat = 0
     private var armed = false
     private var fired = false
+    private var wheelNotches = 0
+    private var lastNotch: Date?
     private static let distance: CGFloat = 200
 
     private var atBottom: Bool {
@@ -1830,8 +1855,23 @@ final class OverscrollView: NSScrollView {
             fired = false
             armed = startedAtBottom
         }
-        // Momentum after the fingers leave, or a mouse wheel without phases: not a pull.
-        guard event.momentumPhase.isEmpty, !event.phase.isEmpty, armed, !fired, atBottom else {
+        // A mouse wheel has no phases: three more notches down once at the bottom ask for the rest.
+        if event.phase.isEmpty, event.momentumPhase.isEmpty {
+            guard startedAtBottom, atBottom, event.scrollingDeltaY < 0 else {
+                wheelNotches = 0
+                return
+            }
+            if let last = lastNotch, Date().timeIntervalSince(last) > 1.5 { wheelNotches = 0 }
+            lastNotch = Date()
+            wheelNotches += 1
+            if wheelNotches >= 3 {
+                wheelNotches = 0
+                onPull?()
+            }
+            return
+        }
+        // Momentum after the fingers leave: not a pull.
+        guard event.momentumPhase.isEmpty, armed, !fired, atBottom else {
             if !atBottom { armed = false }
             return
         }

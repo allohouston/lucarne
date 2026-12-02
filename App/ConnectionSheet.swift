@@ -25,6 +25,8 @@ private final class FavoriteNode: NSObject {
 
 private struct SheetError: LocalizedError {
     let message: String
+    /// The field at fault, focused once the message is read.
+    var field: NSView?
     var errorDescription: String? { message }
 }
 
@@ -82,34 +84,53 @@ private final class TestStepRow {
 }
 
 /// The steps of a connection test as a sheet of the connection sheet.
+/// Its owner keeps it while shown: the Close button's target is weak.
 private final class ConnectionTestPanel: NSObject {
     let window: NSWindow
     private let list = NSStackView()
     private let content = NSView()
+    private let spinner = NSProgressIndicator()
+    private let status = NSTextField(wrappingLabelWithString: String(localized: "Test en cours…"))
     private var rows: [String: TestStepRow] = [:]
 
     override init() {
-        window = NSWindow(
+        let window = ReturnSheetWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 120),
             styleMask: [.titled],
             backing: .buffered,
             defer: false
         )
+        self.window = window
         super.init()
         window.title = String(localized: "Test de connexion")
         list.orientation = .vertical
         list.alignment = .leading
         list.spacing = 8
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isIndeterminate = true
+        spinner.startAnimation(nil)
+        status.font = .systemFont(ofSize: 12, weight: .medium)
+        status.textColor = .secondaryLabelColor
+        status.preferredMaxLayoutWidth = 420
+        let statusRow = NSStackView(views: [spinner, status])
+        statusRow.spacing = 8
+        statusRow.alignment = .centerY
         let close = NSButton(title: String(localized: "Fermer"), target: self, action: #selector(closePanel(_:)))
         close.bezelStyle = .rounded
-        close.keyEquivalent = "\r"
-        for view in [list, close] {
+        // Return goes through the window (a sheet loses "\r" key equivalents); Escape closes too.
+        close.keyEquivalent = "\u{1b}"
+        window.returnButton = close
+        for view in [statusRow, list, close] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
         NSLayoutConstraint.activate([
             content.widthAnchor.constraint(equalToConstant: 480),
-            list.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+            statusRow.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+            statusRow.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
+            statusRow.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -16),
+            list.topAnchor.constraint(equalTo: statusRow.bottomAnchor, constant: 12),
             list.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
             list.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -16),
             close.topAnchor.constraint(equalTo: list.bottomAnchor, constant: 16),
@@ -117,6 +138,7 @@ private final class ConnectionTestPanel: NSObject {
             close.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
         ])
         window.contentView = content
+        window.setContentSize(content.fittingSize)
     }
 
     func update(_ step: [String: Any]) {
@@ -130,6 +152,20 @@ private final class ConnectionTestPanel: NSObject {
             list.addArrangedSubview(row.view)
         }
         row.update(status: status, message: step["message"] as? String)
+        window.setContentSize(content.fittingSize)
+    }
+
+    /// The test is over: the spinner stops, and the line says how it ended.
+    func finish(error: Error?) {
+        spinner.stopAnimation(nil)
+        spinner.isHidden = true
+        if let error {
+            status.stringValue = error.localizedDescription
+            status.textColor = .systemRed
+        } else {
+            status.stringValue = String(localized: "Test terminé.")
+            status.textColor = .secondaryLabelColor
+        }
         window.setContentSize(content.fittingSize)
     }
 
@@ -190,6 +226,15 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private var connectButton: NSButton?
     private var saveButton: NSButton?
     private var testButton: NSButton?
+    private var deleteButton: NSButton?
+    /// The connection test shown over the sheet, kept while shown (its button's target is weak).
+    private var testPanel: ConnectionTestPanel?
+    private let testingSpinner = NSProgressIndicator()
+    private let testingLabel = NSTextField(labelWithString: String(localized: "Test en cours…"))
+    /// The rows that only mean something for a connection: hidden while a folder is shown.
+    private var connectionRows: [NSGridRow] = []
+    private weak var newFolderField: NSTextField?
+    private weak var newFolderCreate: NSButton?
     /// The form as it was shown or last saved: anything different is unsaved.
     private var baseline: [String] = []
     private let unsavedLabel = NSTextField(labelWithString: String(localized: "Modifications non enregistrées"))
@@ -244,7 +289,40 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     func presentNew(on parent: NSWindow) {
         present(on: parent)
         newFavorite(nil)
-        if store.favorites.isEmpty { nameField.stringValue = String(localized: "Local") }
+        if store.favorites.isEmpty {
+            nameField.stringValue = String(localized: "Local")
+            updateHeader()
+            // The proposed name is not a change of the user's.
+            markClean()
+        }
+    }
+
+    /// Shows the sheet again as it was left, draft and unsaved changes included, with `error` over it:
+    /// for a connection started from the sheet that failed.
+    func presentAgain(on parent: NSWindow, error: String) {
+        guard let window else { return }
+        if window.sheetParent == nil {
+            parent.beginSheet(window) { [weak self] _ in
+                self?.onDismiss?()
+            }
+        }
+        alert(message: error)
+    }
+
+    /// The favorite of the last « Connecter » from the sheet.
+    private var lastConnectingId: String?
+
+    /// True when the most recent « Connecter » from the sheet was for `id`.
+    func wasConnecting(_ id: String) -> Bool { lastConnectingId == id }
+
+    /// The form holds changes not saved yet, while the sheet is shown.
+    var hasUnsavedChanges: Bool { window?.sheetParent != nil && isDirty }
+
+    /// Before quitting: with unsaved changes, asks on the sheet to save, discard or cancel.
+    /// `then` gets true when it may go on (saved, discarded, or nothing to save).
+    func confirmDiscard(then: @escaping (Bool) -> Void) {
+        guard hasUnsavedChanges else { return then(true) }
+        confirmLeaving(then: { then(true) }, cancelled: { then(false) })
     }
 
     /// Opens straight on the choice of a file of connections to import.
@@ -300,6 +378,10 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     }
 
     func controlTextDidChange(_ obj: Notification) {
+        if let field = obj.object as? NSTextField, field === newFolderField {
+            newFolderCreate?.isEnabled = !field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return
+        }
         if (obj.object as? NSTextField) === nameField || (obj.object as? NSTextField) === sshHostField { updateHeader() }
         guard (obj.object as? NSTextField) === uriField, !folderMode else { return }
         updateHeader()
@@ -435,6 +517,27 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         grid.cell(for: sshFolderButton)?.xPlacement = .leading
         sshRows = (9...13).map { grid.row(at: $0) }
         sshFolderRow = grid.row(at: 14)
+        connectionRows = ([1, 2, 3, 4, 5, 6, 7, 8] + Array(15...19)).map { grid.row(at: $0) }
+        // VoiceOver reads each control by the name of its row.
+        let accessibilityNames: [(NSView, String)] = [
+            (nameField, String(localized: "Nom")),
+            (folderPopup, String(localized: "Dossier")),
+            (colorPopup, String(localized: "Couleur")),
+            (uriField, String(localized: "URI")),
+            (userField, String(localized: "Utilisateur")),
+            (passwordField, String(localized: "Mot de passe")),
+            (sshHostField, String(localized: "Hôte SSH")),
+            (sshUserField, String(localized: "Utilisateur SSH")),
+            (sshMongoHostField, String(localized: "Hôte Mongo")),
+            (sshPortField, String(localized: "Port Mongo")),
+            (sshKeyLabel, String(localized: "Clé SSH")),
+            (connectTimeoutField, String(localized: "Connexion (s)")),
+            (serverSelectionTimeoutField, String(localized: "Sélection serveur (s)")),
+            (socketTimeoutField, String(localized: "Socket (s)")),
+            (caLabel, String(localized: "Certificat CA")),
+        ]
+        for (view, name) in accessibilityNames { view.setAccessibilityLabel(name) }
+        outline.setAccessibilityLabel(String(localized: "Connexions"))
         for field in [connectTimeoutField, serverSelectionTimeoutField, socketTimeoutField] {
             field.placeholderString = String(localized: "défaut")
         }
@@ -487,7 +590,8 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         outline.rowHeight = 26
         let folderButton = smallButton("folder.badge.plus", String(localized: "Nouveau dossier"), #selector(newFolder(_:)))
         let newButton = smallButton("plus", String(localized: "Nouvelle connexion"), #selector(newFavorite(_:)))
-        let deleteButton = smallButton("minus", String(localized: "Supprimer"), #selector(deleteSelection(_:)))
+        let deleteButton = smallButton("minus", String(localized: "Supprimer…"), #selector(deleteSelection(_:)))
+        self.deleteButton = deleteButton
         let listButtons = NSStackView(views: [newButton, deleteButton, folderButton])
         listButtons.spacing = 2
         listButtons.translatesAutoresizingMaskIntoConstraints = false
@@ -512,7 +616,15 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         unsavedLabel.font = .systemFont(ofSize: 12, weight: .medium)
         unsavedLabel.textColor = .systemOrange
         unsavedLabel.isHidden = true
-        let actions = NSStackView(views: [importButton, NSView(), unsavedLabel, testConnectionButton, saveButton, closeButton, connect])
+        testingSpinner.style = .spinning
+        testingSpinner.controlSize = .small
+        testingSpinner.isDisplayedWhenStopped = false
+        testingLabel.font = .systemFont(ofSize: 12, weight: .regular)
+        testingLabel.textColor = .secondaryLabelColor
+        testingLabel.isHidden = true
+        let actions = NSStackView(views: [
+            importButton, NSView(), testingSpinner, testingLabel, unsavedLabel, testConnectionButton, saveButton, closeButton, connect,
+        ])
         actions.spacing = 8
         actions.translatesAutoresizingMaskIntoConstraints = false
         let actionsRule = NSBox()
@@ -608,11 +720,30 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         editingId = id
         nameField.isEnabled = true
         nameField.stringValue = store.folders.first { $0.id == id }?.name ?? ""
-        passwordField.stringValue = ""
+        // Nothing of the connection shown before stays behind the folder.
+        for field in [uriField, userField, passwordField, sshHostField, sshUserField, sshMongoHostField,
+                      connectTimeoutField, serverSelectionTimeoutField, socketTimeoutField] {
+            field.stringValue = ""
+        }
+        passwordField.placeholderString = ""
+        readOnlyBox.state = .off
+        productionBox.state = .off
+        sshBox.state = .off
         showIdentity(file: nil, bookmark: nil)
         showCA(file: nil, bookmark: nil)
         setDetailsEnabled(false)
+        showConnectionRows(false)
         markClean()
+    }
+
+    /// A folder only has a name: the rows of a connection are hidden while it is shown.
+    private func showConnectionRows(_ visible: Bool) {
+        for row in connectionRows { row.isHidden = !visible }
+        if !visible {
+            for row in sshRows { row.isHidden = true }
+            sshFolderRow?.isHidden = true
+        }
+        deleteButton?.isEnabled = editingId != nil
     }
 
     private func show(_ favorite: Favorite) {
@@ -638,13 +769,16 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         serverSelectionTimeoutField.stringValue = favorite.serverSelectionTimeout.map { formatTimeout($0) } ?? ""
         socketTimeoutField.stringValue = favorite.socketTimeout.map { formatTimeout($0) } ?? ""
         showCA(file: favorite.caFile, bookmark: favorite.caBookmark)
+        showConnectionRows(true)
         setDetailsEnabled(true)
         markClean()
     }
 
     private func editedFavorite() throws -> Favorite {
         let name = trimmed(nameField)
-        if name.isEmpty || trimmed(uriField).isEmpty { throw SheetError(message: String(localized: "Le nom et l’URI sont requis.")) }
+        if name.isEmpty || trimmed(uriField).isEmpty {
+            throw SheetError(message: String(localized: "Le nom et l’URI sont requis."), field: name.isEmpty ? nameField : uriField)
+        }
         // Typed, not pasted: the password still must not stay in the stored URI.
         try moveCredentialsOutOfURI()
         let uri = trimmed(uriField)
@@ -653,10 +787,12 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             let host = trimmed(sshHostField)
             let mongoHost = trimmed(sshMongoHostField)
             if host.isEmpty || mongoHost.isEmpty {
-                throw SheetError(message: String(localized: "L’hôte SSH et l’hôte Mongo sont requis."))
+                throw SheetError(
+                    message: String(localized: "L’hôte SSH et l’hôte Mongo sont requis."), field: host.isEmpty ? sshHostField : sshMongoHostField
+                )
             }
             guard let port = Int(trimmed(sshPortField)), (1...65535).contains(port) else {
-                throw SheetError(message: String(localized: "Port Mongo invalide."))
+                throw SheetError(message: String(localized: "Port Mongo invalide."), field: sshPortField)
             }
             ssh = SSHTunnel(
                 host: host,
@@ -803,7 +939,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         let text = trimmed(field)
         if text.isEmpty { return nil }
         guard let value = Double(text), value.isFinite, value > 0 else {
-            throw SheetError(message: String(localized: "\(label) : nombre strictement positif requis."))
+            throw SheetError(message: String(localized: "\(label) : nombre strictement positif requis."), field: field)
         }
         return value
     }
@@ -854,13 +990,22 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         saveIdentity()
     }
 
+    /// Choosing or removing a key is kept at once, alone: the stored connection gets the new key and nothing else
+    /// of the form, whose other changes stay unsaved. A tunnel not saved yet keeps the key as a change of the form.
     private func saveIdentity() {
-        guard !folderMode, let id = editingId, store.contains(id), let favorite = try? editedFavorite() else { return }
+        guard !folderMode, let id = editingId, var stored = store.favorites.first(where: { $0.id == id }), stored.ssh != nil
+        else { return }
+        stored.ssh?.identityFile = identityFile
+        stored.ssh?.identityBookmark = identityBookmark
         do {
-            try store.upsert(favorite, makeLast: false)
+            try store.upsert(stored, makeLast: false)
         } catch {
             alert(error)
+            return
         }
+        // The saved state now has this key: the form is compared with that.
+        if let slot = Self.identitySlot(in: baseline) { baseline[slot] = identityFile ?? "" }
+        refreshDirty()
     }
 
     private func abbreviated(_ path: String) -> String {
@@ -922,11 +1067,19 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         let parentId = selectedParentFolderId()
         let alert = NSAlert()
         alert.messageText = String(localized: "Nouveau dossier")
-        alert.addButton(withTitle: String(localized: "Créer"))
+        let create = alert.addButton(withTitle: String(localized: "Créer"))
+        create.isEnabled = false
         alert.addButton(withTitle: String(localized: "Annuler"))
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.placeholderString = String(localized: "Nom du dossier")
+        field.setAccessibilityLabel(String(localized: "Nom du dossier"))
+        field.delegate = self
+        newFolderField = field
+        newFolderCreate = create
         alert.accessoryView = field
+        alert.window.initialFirstResponder = field
         guard let window else { return }
+        alert.window.makeFirstResponder(field)
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn, let self else { return }
             let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -966,12 +1119,41 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         showIdentity(file: nil, bookmark: nil)
         showCA(file: nil, bookmark: nil)
         fillPopups(folderId: parent, color: nil)
+        showConnectionRows(true)
         setDetailsEnabled(true)
         markClean()
+        window?.makeFirstResponder(nameField)
     }
 
+    /// Asks first; Return keeps it (Cancel is the default button).
     @objc private func deleteSelection(_ sender: Any?) {
-        guard let id = editingId else { return }
+        guard let id = editingId, let window else { return NSSound.beep() }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        if folderMode {
+            let name = store.folders.first { $0.id == id }?.name ?? ""
+            alert.messageText = String(localized: "Supprimer le dossier « \(name) » ?")
+            alert.informativeText = String(localized: "Les connexions et dossiers qu’il contient remontent d’un niveau.")
+        } else {
+            let favorite = store.favorites.first { $0.id == id }
+            let name = favorite?.name ?? trimmed(nameField)
+            alert.messageText = String(localized: "Supprimer « \(name) » ?")
+            alert.informativeText = favorite?.hasPassword == true
+                ? String(localized: "Le mot de passe enregistré sera aussi supprimé.")
+                : String(localized: "Cette suppression est définitive.")
+        }
+        let delete = alert.addButton(withTitle: String(localized: "Supprimer"))
+        delete.hasDestructiveAction = true
+        delete.keyEquivalent = ""
+        let cancel = alert.addButton(withTitle: String(localized: "Annuler"))
+        cancel.keyEquivalent = "\r"
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self else { return }
+            self.delete(id)
+        }
+    }
+
+    private func delete(_ id: String) {
         do {
             if folderMode {
                 try store.deleteFolder(id)
@@ -1034,6 +1216,11 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         return fields + flags + popups + [identityFile ?? "", caFile ?? "", folderMode ? "folder" : "favorite", editingId ?? ""]
     }
 
+    /// Where the SSH key sits in a snapshot (fourth from the end).
+    private static func identitySlot(in snapshot: [String]) -> Int? {
+        snapshot.count >= 4 ? snapshot.count - 4 : nil
+    }
+
     private var isDirty: Bool { !baseline.isEmpty && formSnapshot() != baseline }
 
     private func markClean() {
@@ -1055,7 +1242,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     }
 
     /// Before leaving the shown connection with unsaved changes: save, discard, or stay.
-    private func confirmLeaving(then proceed: @escaping () -> Void) {
+    private func confirmLeaving(then proceed: @escaping () -> Void, cancelled: @escaping () -> Void = {}) {
         guard isDirty, let window else { return proceed() }
         let alert = NSAlert()
         let name = trimmed(nameField)
@@ -1070,13 +1257,13 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             guard let self else { return }
             switch response {
             case .alertFirstButtonReturn:
-                if self.save() { proceed() }
+                if self.save() { proceed() } else { cancelled() }
             case .alertSecondButtonReturn:
                 self.baseline = []
                 self.refreshDirty()
                 proceed()
             default:
-                break
+                cancelled()
             }
         }
     }
@@ -1102,9 +1289,11 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
                 try writeSecrets(favorite.id)
             }
             let secrets = resolvedSecrets(for: favorite.id)
+            // Nothing of the form is reset: a failed connection shows it again as it was (presentAgain).
             if let window, let parent = window.sheetParent {
                 parent.endSheet(window)
             }
+            lastConnectingId = favorite.id
             onConnect?(favorite, secrets)
         } catch {
             alert(error)
@@ -1112,34 +1301,53 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     }
 
     /// Runs the steps with the form's values, saved or not; nothing is written, not even the password.
-    /// The steps open as a sheet once the SSH prompts (key, passphrase) are over, so that those get the window first.
+    /// Without SSH the steps open as a sheet at once. With SSH, the prompts (folder, key, passphrase) come first on
+    /// this window, so the sheet opens with the first step; meanwhile « Test en cours… » shows beside the buttons.
     @objc private func testConnection(_ sender: Any?) {
         guard !folderMode, let window else { return }
         do {
             let favorite = try editedFavorite()
             let secrets = resolvedSecrets(for: favorite.id)
-            var panel: ConnectionTestPanel?
-            testButton?.isEnabled = false
-            onTest?(favorite, secrets, { step in
-                let current = panel ?? ConnectionTestPanel()
-                if panel == nil {
-                    panel = current
-                    window.beginSheet(current.window)
+            let panel = ConnectionTestPanel()
+            var shown = false
+            let showPanel = { [weak self] in
+                guard !shown, let self else { return }
+                shown = true
+                self.testPanel = panel
+                window.beginSheet(panel.window) { [weak self] _ in
+                    if self?.testPanel === panel { self?.testPanel = nil }
                 }
+            }
+            testButton?.isEnabled = false
+            showTesting(true)
+            if favorite.ssh == nil { showPanel() }
+            onTest?(favorite, secrets, { step in
+                showPanel()
                 var step = step
                 // A changed host key is shown in full, like when connecting: the row only names it.
                 if let message = step["message"] as? String, message.hasPrefix(SSHHostKeyVerifier.changedTitle) {
                     step["message"] = SSHHostKeyVerifier.changedTitle
-                    KnownHosts.showRefusal(message, on: current.window)
+                    KnownHosts.showRefusal(message, on: panel.window)
                 }
-                current.update(step)
+                panel.update(step)
             }, { [weak self] error in
-                self?.testButton?.isEnabled = true
-                if let error { self?.alert(error) }
+                guard let self else { return }
+                self.testButton?.isEnabled = !self.folderMode
+                self.showTesting(false)
+                if shown {
+                    panel.finish(error: error)
+                } else if let error {
+                    self.alert(error)
+                }
             })
         } catch {
             alert(error)
         }
+    }
+
+    private func showTesting(_ running: Bool) {
+        testingLabel.isHidden = !running
+        if running { testingSpinner.startAnimation(nil) } else { testingSpinner.stopAnimation(nil) }
     }
 
     @objc private func importConnections(_ sender: Any?) {
@@ -1157,31 +1365,54 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
                 let text = try String(contentsOf: url, encoding: .utf8)
                 let result = try ConnectionImport.parse(text)
                 let items = result.connections
-                let count = try self.store.importConnections(items)
-                if let folder = self.store.folders.first {
-                    self.reloadTree(select: folder.id, folder: true)
-                } else {
-                    self.reloadTree(select: nil, folder: false)
+                let before = Dictionary(self.store.favorites.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                _ = try self.store.importConnections(items)
+                // The import rewrites what it finds: a connection kept read-only or colored by hand stays so.
+                for favorite in self.store.favorites {
+                    guard let previous = before[favorite.id] else { continue }
+                    var kept = favorite
+                    kept.readOnly = previous.readOnly || favorite.readOnly
+                    if let color = previous.color, !color.isEmpty { kept.color = color }
+                    if kept.readOnly != favorite.readOnly || kept.color != favorite.color {
+                        try self.store.upsert(kept, makeLast: false)
+                    }
+                }
+                let added = self.store.favorites.filter { before[$0.id] == nil }
+                let updated = max(0, items.count - added.count)
+                // On the first connection brought in: a new one, else the first one of the file.
+                let first = added.first ?? items.first.flatMap { item in self.store.favorites.first { $0.name == item.name } }
+                self.reloadTree(select: first?.id, folder: false)
+                var parts: [String] = []
+                if added.count == 1 {
+                    parts.append(String(localized: "1 connexion ajoutée"))
+                } else if added.count > 1 {
+                    let count = added.count
+                    parts.append(String(localized: "\(count) connexions ajoutées"))
+                }
+                if updated == 1 {
+                    parts.append(String(localized: "1 connexion mise à jour"))
+                } else if updated > 1 {
+                    parts.append(String(localized: "\(updated) connexions mises à jour"))
                 }
                 let format = result.format.label
-                var message = count > 1
-                    ? String(localized: "\(count) connexions importées (\(format)).")
-                    : String(localized: "\(count) connexion importée (\(format)).")
+                var message = parts.isEmpty
+                    ? String(localized: "Aucune connexion trouvée dans le fichier (\(format)).")
+                    : parts.joined(separator: ", ") + " (\(format))."
                 let needKey = items.filter(\.sshPasswordOnly).map(\.name)
                 if !needKey.isEmpty {
                     let shown = needKey.prefix(10).joined(separator: ", ") + (needKey.count > 10 ? "…" : "")
                     let needKeyCount = needKey.count
-                    message += "\n\n" + String(localized: "\(needKeyCount) utilisaient un mot de passe SSH, qui n’est plus pris en charge : choisis une clé SSH pour chacune (\(shown)).")
+                    message += "\n\n" + String(localized: "\(needKeyCount) utilisaient un mot de passe SSH, qui n’est plus pris en charge : choisissez une clé SSH pour chacune (\(shown)).")
                 }
                 if result.encryptedSecrets > 0 {
                     let encrypted = result.encryptedSecrets
-                    message += "\n\n" + String(localized: "\(encrypted) mots de passe étaient chiffrés dans l’export et n’ont pas été importés : saisis-les dans chaque connexion.")
+                    message += "\n\n" + String(localized: "\(encrypted) mots de passe étaient chiffrés dans l’export et n’ont pas été importés : saisissez-les dans chaque connexion.")
                 }
                 if !result.sshPorts.isEmpty {
                     let ports = result.sshPorts.joined(separator: ", ")
-                    message += "\n\n" + String(localized: "Port SSH différent de 22 (\(ports)) : déclare-le avec Port dans ~/.ssh/config.")
+                    message += "\n\n" + String(localized: "Port SSH différent de 22 (\(ports)) : déclarez-le avec Port dans ~/.ssh/config.")
                 }
-                self.alert(message: message)
+                self.alert(title: String(localized: "Import terminé"), message: message)
             } catch {
                 self.alert(error)
             }
@@ -1193,14 +1424,29 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         confirmLeaving { parent.endSheet(window) }
     }
 
+    /// Shows the error; a field at fault gets the focus once the alert is closed.
     private func alert(_ error: Error) {
-        alert(message: error.localizedDescription)
+        let field = (error as? SheetError)?.field
+        alert(message: error.localizedDescription) { [weak self] in
+            guard let field, !field.isHiddenOrHasHiddenAncestor else { return }
+            self?.window?.makeFirstResponder(field)
+        }
     }
 
-    private func alert(message: String) {
+    private func alert(message: String, then done: (() -> Void)? = nil) {
+        guard let window else { return }
         let alert = NSAlert()
         alert.messageText = message
-        alert.beginSheetModal(for: window!)
+        alert.beginSheetModal(for: window) { _ in done?() }
+    }
+
+    /// A short title, and the details below it.
+    private func alert(title: String, message: String) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.beginSheetModal(for: window)
     }
 
     private func label(_ title: String) -> NSTextField {

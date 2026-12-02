@@ -48,7 +48,7 @@ final class QueryPreviewView: NSView {
 
         let copy = QueryCopyControl(keyEquivalent: false)
         copy.onCopy = { [weak self] format in self?.onCopy?(format) }
-        let edit = symbolButton("pencil", title: String(localized: "Éditer"), tip: String(localized: "Éditer la requête dans le champ Filtre"), target: self, action: #selector(editClicked(_:)))
+        let edit = symbolButton("pencil", title: String(localized: "Éditer"), tip: String(localized: "Éditer la requête sur plusieurs lignes (⌥⌘E)"), target: self, action: #selector(editClicked(_:)))
         edit.controlSize = .small
         let buttons = NSStackView(views: [copy, edit])
         buttons.orientation = .vertical
@@ -87,13 +87,20 @@ final class QueryPreviewView: NSView {
         let layout = MongoQueryText.layout(query, style: .shell)
         var text = layout.text
         ranges = encoded.ranges.map { ($0.key, NSRange(location: layout.filterStart + $0.value.lowerBound, length: $0.value.count)) }
-        // Disabled rules, not sent: as comments, after the query.
-        for (path, rule) in Self.disabledRules(group, prefix: []) {
-            guard let fragment = FilterModel.fragment(rule) else { continue }
-            let inner = String(MongoQueryText.format(fragment, style: .shellCompact).dropFirst(2).dropLast(2))
+        // Rules not sent, as comments after the query: the disabled ones, and those still incomplete, said so.
+        for (path, rule) in Self.unsentRules(group, prefix: []) {
+            let comment: String
+            if rule.enabled {
+                comment = rule.path.isEmpty
+                    ? String(localized: "// règle ignorée : champ manquant")
+                    : String(localized: "// \(rule.path) ignorée : valeur incomplète")
+            } else {
+                guard let fragment = FilterModel.fragment(rule) else { continue }
+                comment = "// " + String(MongoQueryText.format(fragment, style: .shellCompact).dropFirst(2).dropLast(2))
+            }
             text += "\n"
             let start = (text as NSString).length
-            text += "// " + inner
+            text += comment
             ranges.append((path, NSRange(location: start, length: (text as NSString).length - start)))
         }
         setText(text)
@@ -117,11 +124,12 @@ final class QueryPreviewView: NSView {
         paintHighlights()
     }
 
-    private static func disabledRules(_ group: FilterGroup, prefix: [Int]) -> [([Int], FilterRule)] {
+    /// The disabled rules and the incomplete ones, which the filter leaves out.
+    private static func unsentRules(_ group: FilterGroup, prefix: [Int]) -> [([Int], FilterRule)] {
         group.items.enumerated().flatMap { index, item -> [([Int], FilterRule)] in
             switch item {
-            case .rule(let rule): return rule.enabled ? [] : [(prefix + [index], rule)]
-            case .group(let child): return disabledRules(child, prefix: prefix + [index])
+            case .rule(let rule): return !rule.enabled || rule.isIncomplete ? [(prefix + [index], rule)] : []
+            case .group(let child): return unsentRules(child, prefix: prefix + [index])
             }
         }
     }

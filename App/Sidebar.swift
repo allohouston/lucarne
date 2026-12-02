@@ -224,7 +224,8 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         guard !filter.isEmpty else { return children }
         switch node.kind {
         case .connection:
-            return children.filter { matches($0) || ($0.children ?? []).contains(where: matches) }
+            // A database whose collections are not listed yet stays until they arrive: it may hold a match.
+            return children.filter { matches($0) || $0.children == nil || ($0.children ?? []).contains(where: matches) }
         case .database:
             return matches(node) ? children : children.filter(matches)
         case .collection, .index:
@@ -251,16 +252,42 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             expandedBeforeFilter = nil
             restore(roots)
         } else {
-            // Show every match: open the connections and the loaded databases that keep something.
-            for root in roots {
-                outline.expandItem(root)
-                for database in visibleChildren(of: root) where database.children != nil && !visibleChildren(of: database).isEmpty {
-                    outline.expandItem(database)
-                }
-            }
+            expandMatches()
+            loadDatabasesForFilter()
         }
         select(selectedKey)
         suppressSelection = false
+    }
+
+    /// Show every match: open the connections and the loaded databases that keep something.
+    private func expandMatches() {
+        for root in roots {
+            outline.expandItem(root)
+            for database in visibleChildren(of: root) where database.children != nil && !visibleChildren(of: database).isEmpty {
+                outline.expandItem(database)
+            }
+        }
+    }
+
+    /// Filtering looks into every database, not only the ones opened by hand: their collections are listed now.
+    private func loadDatabasesForFilter() {
+        let ticket = generation
+        for root in roots {
+            for database in root.children ?? [] where database.children == nil {
+                onOpenDatabase(database.connectionId, database.name) { [weak self] names in
+                    guard let self, self.generation == ticket, let names, database.children == nil else { return }
+                    database.children = names.map {
+                        SideNode(kind: .collection, id: $0, name: $0, connectionId: database.connectionId, database: database.name)
+                    }
+                    guard !self.filter.isEmpty else { return }
+                    self.suppressSelection = true
+                    self.outline.reloadData()
+                    self.expandMatches()
+                    self.select(self.selectedKey)
+                    self.suppressSelection = false
+                }
+            }
+        }
     }
 
     /// Puts the cursor in the filter (⌥⌘F).

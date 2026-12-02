@@ -39,6 +39,9 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         window.title = String(localized: "Index · \(database).\(collection)")
         window.minSize = NSSize(width: 560, height: 260)
         window.isReleasedWhenClosed = false
+        // Where it was last left; centred the first time rather than in the corner of the screen.
+        if !window.setFrameUsingName(Self.frameName) { window.center() }
+        window.setFrameAutosaveName(Self.frameName)
         super.init(window: window)
 
         for (id, title, width) in [
@@ -102,6 +105,8 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+
+    private static let frameName = "Lucarne.IndexPanel"
 
     private var target: [String: Any] {
         ["connection": favorite.id, "database": database, "collection": collection]
@@ -181,8 +186,8 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         return (countText(ops, one: String(localized: "accès"), many: String(localized: "accès")) + since, false)
     }
 
-    /// Runs a write on the indexes, then lists them again.
-    private func send(_ method: String, _ extra: [String: Any], progress: String, done: String) {
+    /// Runs a write on the indexes, then lists them again. `reply` gets nil, or the error (for the sheet that asked).
+    private func send(_ method: String, _ extra: [String: Any], progress: String, done: String, reply: ((String?) -> Void)? = nil) {
         busy = true
         updateButtons()
         show(progress, ok: true)
@@ -195,9 +200,11 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
                     self.show(done, ok: true)
                     self.reload(select: (value as? [String: Any])?["name"] as? String)
                     self.onChange?()
+                    reply?(nil)
                 case .failure(let error):
                     self.show(error.localizedDescription, ok: false)
                     self.updateButtons()
+                    reply?(error.localizedDescription)
                 }
             }
         }
@@ -283,9 +290,12 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         guard let window, !favorite.readOnly else { return }
         let sheet = IndexSheetController(rpc: rpc, favorite: favorite, database: database, collection: collection, editing: nil, parent: window)
         indexSheet = sheet
-        sheet.start { [weak self] params in
-            self?.indexSheet = nil
-            self?.send("indexes.create", params, progress: String(localized: "création de l’index…"), done: String(localized: "index créé"))
+        sheet.start { [weak self] params, reply in
+            guard let self else { return }
+            self.send("indexes.create", params, progress: String(localized: "création de l’index…"), done: String(localized: "index créé")) { error in
+                if error == nil { self.indexSheet = nil }
+                reply(error)
+            }
         }
     }
 
@@ -295,13 +305,16 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
         guard let window, !favorite.readOnly, let index = selectedIndex, index["name"] as? String != "_id_" else { return }
         let sheet = IndexSheetController(rpc: rpc, favorite: favorite, database: database, collection: collection, editing: index, parent: window)
         indexSheet = sheet
-        sheet.start { [weak self] params in
-            self?.indexSheet = nil
-            self?.sendModify(params)
+        sheet.start { [weak self] params, reply in
+            guard let self else { return }
+            self.sendModify(params) { error in
+                if error == nil { self.indexSheet = nil }
+                reply(error)
+            }
         }
     }
 
-    private func sendModify(_ params: [String: Any]) {
+    private func sendModify(_ params: [String: Any], reply: @escaping (String?) -> Void) {
         busy = true
         updateButtons()
         show(String(localized: "modification de l’index…"), ok: true)
@@ -321,9 +334,11 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
                     self.show(message, ok: true)
                     self.reload(select: (object?["name"] as? String) ?? (params["newName"] as? String))
                     self.onChange?()
+                    reply(nil)
                 case .failure(let error):
                     self.show(error.localizedDescription, ok: false)
                     self.updateButtons()
+                    reply(error.localizedDescription)
                 }
             }
         }
@@ -332,29 +347,34 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
     @objc private func toggleHidden(_ sender: Any?) {
         guard let name = selectedIndex?["name"] as? String else { return }
         let hidden = selectedIndex?["hidden"] as? Bool != true
-        send(
-            "indexes.hide", ["name": name, "hidden": hidden],
-            progress: hidden ? String(localized: "masquage…") : String(localized: "affichage…"), done: hidden ? String(localized: "index masqué") : String(localized: "index visible")
-        )
+        let apply: () -> Void = { [weak self] in
+            self?.send(
+                "indexes.hide", ["name": name, "hidden": hidden],
+                progress: hidden ? String(localized: "masquage…") : String(localized: "affichage…"), done: hidden ? String(localized: "index masqué") : String(localized: "index visible")
+            )
+        }
+        // In production, hiding or showing an index changes the plans of live queries: the name typed, as for the rest.
+        guard favorite.production else {
+            apply()
+            return
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = hidden ? String(localized: "Masquer l’index \(name) ?") : String(localized: "Afficher l’index \(name) ?")
+        alert.informativeText = hidden
+            ? String(localized: "Les requêtes qui l’utilisent passeront par un autre index ou un parcours complet de la collection.")
+            : String(localized: "Le planificateur pourra de nouveau choisir cet index.")
+        alert.addButton(withTitle: hidden ? String(localized: "Masquer") : String(localized: "Afficher"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        confirmTyped(alert, then: apply)
     }
 
-    @objc private func dropIndex(_ sender: Any?) {
-        guard AppSettings.allowDestructive else { return }
-        guard let window, let index = selectedIndex, let name = index["name"] as? String else { return }
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Supprimer l’index \(name) ?")
-        var lines = [
-            "\(database).\(collection) · \(Self.keysText(index))",
-            String(localized: "Les requêtes qui l’utilisent passeront par un autre index ou un parcours complet de la collection."),
-            String(localized: "Pour tester sans risque, masquez-le d’abord : un index masqué n’est plus utilisé mais reste maintenu."),
-        ]
-        if favorite.production { lines.append(String(localized: "Production : saisissez le nom exact de la base de données pour confirmer.")) }
-        alert.informativeText = lines.joined(separator: "\n")
-        alert.addButton(withTitle: String(localized: "Supprimer"))
-        alert.addButton(withTitle: String(localized: "Annuler"))
-        alert.buttons[0].hasDestructiveAction = true
+    /// Shows `alert`; in production, its first button waits for the database's name, typed in the alert.
+    private func confirmTyped(_ alert: NSAlert, then action: @escaping () -> Void) {
+        guard let window else { return }
         var field: NSTextField?
         if favorite.production {
+            alert.informativeText += (alert.informativeText.isEmpty ? "" : "\n") + String(localized: "Production : tapez « \(database) » pour confirmer.")
             let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
             input.placeholderString = database
             input.setAccessibilityLabel(String(localized: "Nom de la base de données"))
@@ -368,7 +388,26 @@ final class IndexPanelController: NSWindowController, NSTableViewDataSource, NST
             defer { self?.productionGate = nil }
             guard let self, response == .alertFirstButtonReturn else { return }
             if self.favorite.production, field?.stringValue != self.database { return }
-            self.send("indexes.drop", ["name": name], progress: String(localized: "suppression…"), done: String(localized: "index supprimé"))
+            action()
+        }
+    }
+
+    @objc private func dropIndex(_ sender: Any?) {
+        guard AppSettings.allowDestructive else { return }
+        guard let index = selectedIndex, let name = index["name"] as? String else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Supprimer l’index \(name) ?")
+        let lines = [
+            "\(database).\(collection) · \(Self.keysText(index))",
+            String(localized: "Les requêtes qui l’utilisent passeront par un autre index ou un parcours complet de la collection."),
+            String(localized: "Pour tester sans risque, masquez-le d’abord : un index masqué n’est plus utilisé mais reste maintenu."),
+        ]
+        alert.informativeText = lines.joined(separator: "\n")
+        alert.addButton(withTitle: String(localized: "Supprimer"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        alert.buttons[0].hasDestructiveAction = true
+        confirmTyped(alert) { [weak self] in
+            self?.send("indexes.drop", ["name": name], progress: String(localized: "suppression…"), done: String(localized: "index supprimé"))
         }
     }
 

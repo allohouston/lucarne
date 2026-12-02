@@ -114,7 +114,7 @@ final class ImportController: NSObject {
 
     private func showSheet() {
         guard let parent, let url else { return }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
+        let window = ReturnSheetWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
         let title = NSTextField(labelWithString: String(localized: "Importer « \(url.lastPathComponent) »"))
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         title.lineBreakMode = .byTruncatingMiddle
@@ -178,8 +178,11 @@ final class ImportController: NSObject {
         if target.favorite.production {
             let field = NSTextField()
             field.placeholderString = target.database
+            field.setAccessibilityLabel(String(localized: "Nom de la base de données"))
             field.widthAnchor.constraint(equalToConstant: 240).isActive = true
-            let row = NSStackView(views: [NSTextField(labelWithString: String(localized: "Production, nom de la base :")), field])
+            let prompt = NSTextField(labelWithString: String(localized: "Production : tapez « \(target.database) » pour confirmer."))
+            prompt.textColor = .systemRed
+            let row = NSStackView(views: [prompt, field])
             row.spacing = 8
             rows.append(row)
             productionField = field
@@ -189,6 +192,9 @@ final class ImportController: NSObject {
         importButton.target = self
         importButton.action = #selector(confirmSheet(_:))
         importButton.keyEquivalent = "\r"
+        // Return imports and Escape cancels from any field (the sheet drops the button's key equivalent).
+        window.returnButton = importButton
+        window.cancelButton = cancel
         let buttons = NSStackView(views: [NSView(), cancel, importButton])
         rows.append(buttons)
 
@@ -262,10 +268,15 @@ final class ImportController: NSObject {
                 }
                 preview.addArrangedSubview(previewLine(text))
             }
-            let total = estimatedCount()
-            summary.stringValue = String(localized: "\(grouped(total)) documents environ")
+            // Counting reads the whole file: off the main thread, the sheet stays responsive.
+            summary.stringValue = String(localized: "comptage…")
             summary.textColor = .secondaryLabelColor
-            importButton.isEnabled = total > 0 && (productionField == nil || productionField?.stringValue == target.database)
+            importButton.isEnabled = false
+            countInBackground { [weak self] total in
+                guard let self else { return }
+                self.summary.stringValue = String(localized: "\(grouped(total)) documents environ")
+                self.importButton.isEnabled = total > 0 && self.productionConfirmed
+            }
         case .failure(let error):
             summary.stringValue = error.message
             summary.textColor = .systemRed
@@ -297,10 +308,36 @@ final class ImportController: NSObject {
             row.spacing = 8
             preview.addArrangedSubview(row)
         }
-        let lines = Self.countLines(data) - (headerBox.state == .on ? 1 : 0)
-        summary.stringValue = String(localized: "\(headers.count) colonnes · \(grouped(max(0, lines))) lignes environ · types devinés sur les 200 premières")
+        summary.stringValue = String(localized: "\(headers.count) colonnes · comptage…")
         summary.textColor = .secondaryLabelColor
-        importButton.isEnabled = productionField == nil || productionField?.stringValue == target.database
+        importButton.isEnabled = productionConfirmed
+        let header = headerBox.state == .on
+        countInBackground { [weak self] count in
+            guard let self else { return }
+            let lines = count - (header ? 1 : 0)
+            self.summary.stringValue = String(localized: "\(headers.count) colonnes · \(grouped(max(0, lines))) lignes environ · types devinés sur les 200 premières")
+        }
+    }
+
+    private var productionConfirmed: Bool {
+        productionField == nil || productionField?.stringValue == target.database
+    }
+
+    /// Each change of format starts a new count; the answer of an older one is dropped.
+    private var countToken = 0
+
+    private func countInBackground(_ done: @escaping (Int) -> Void) {
+        countToken += 1
+        let token = countToken
+        let data = self.data
+        let format = self.format
+        DispatchQueue.global(qos: .userInitiated).async {
+            let total = Self.estimatedCount(data, format: format)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.countToken == token, self.sheet != nil else { return }
+                done(total)
+            }
+        }
     }
 
     @objc private func cancelSheet(_ sender: Any?) {
@@ -351,11 +388,10 @@ final class ImportController: NSObject {
         var types: [ColumnType]
     }
 
-    private func estimatedCount() -> Int {
+    private static func estimatedCount(_ data: Data, format: Format) -> Int {
         switch format {
-        case .jsonLines: return Self.countLines(data)
-        case .jsonArray, .bson: return (try? documentChunks(limit: nil).get().count) ?? 0
-        case .csv: return Self.countLines(data)
+        case .jsonLines, .csv: return countLines(data)
+        case .jsonArray, .bson: return (try? documentChunks(data, format: format, limit: nil).get().count) ?? 0
         }
     }
 
@@ -364,12 +400,16 @@ final class ImportController: NSObject {
         Self.documentChunks(data, format: format, limit: limit)
     }
 
-    private static func documentChunks(_ data: Data, format: Format, limit: Int?) -> Result<[Chunk], ImportError> {
+    /// `stop` is asked now and then: true ends the reading early (an import cancelled while it prepares).
+    private static func documentChunks(
+        _ data: Data, format: Format, limit: Int?, stop: (() -> Bool)? = nil
+    ) -> Result<[Chunk], ImportError> {
         switch format {
         case .bson:
             var chunks: [Chunk] = []
             var offset = 0
             while offset + 4 <= data.count {
+                if chunks.count % 1000 == 999, stop?() == true { break }
                 let length = data[data.startIndex + offset ..< data.startIndex + offset + 4].enumerated()
                     .reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
                 guard length >= 5, offset + length <= data.count else {
@@ -383,6 +423,7 @@ final class ImportController: NSObject {
         case .jsonLines:
             var chunks: [Chunk] = []
             for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline) {
+                if chunks.count % 1000 == 999, stop?() == true { break }
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
                 guard !trimmed.isEmpty else { continue }
                 chunks.append(.text(trimmed))
@@ -390,14 +431,14 @@ final class ImportController: NSObject {
             }
             return .success(chunks)
         case .jsonArray:
-            return arrayElements(String(decoding: data, as: UTF8.self), limit: limit).map { $0.map(Chunk.text) }
+            return arrayElements(String(decoding: data, as: UTF8.self), limit: limit, stop: stop).map { $0.map(Chunk.text) }
         case .csv:
             return .success([])
         }
     }
 
     /// The top-level elements of a JSON array, as text, found by depth without parsing them.
-    private static func arrayElements(_ text: String, limit: Int?) -> Result<[String], ImportError> {
+    private static func arrayElements(_ text: String, limit: Int?, stop: (() -> Bool)? = nil) -> Result<[String], ImportError> {
         var elements: [String] = []
         var depth = 0
         var inString = false
@@ -421,6 +462,7 @@ final class ImportController: NSObject {
                         elements.append(String(text[begin ... index]))
                         start = nil
                         if let limit, elements.count >= limit { return .success(elements) }
+                        if elements.count % 1000 == 0, stop?() == true { return .success(elements) }
                     }
                 default:
                     break
@@ -445,7 +487,7 @@ final class ImportController: NSObject {
     }
 
     /// RFC 4180 CSV: quoted fields, doubled quotes, separators and line breaks inside quotes.
-    static func parseCSV(_ text: String, separator: Character, limit: Int?) -> [[String]] {
+    static func parseCSV(_ text: String, separator: Character, limit: Int?, stop: (() -> Bool)? = nil) -> [[String]] {
         var rows: [[String]] = []
         var row: [String] = []
         var field = ""
@@ -487,6 +529,7 @@ final class ImportController: NSObject {
                 if !(row.count == 1 && row[0].isEmpty) { rows.append(row) }
                 row = []
                 if let limit, rows.count >= limit { return rows }
+                if rows.count % 1000 == 0, stop?() == true { return rows }
             default:
                 field.append(character)
             }
@@ -612,22 +655,26 @@ final class ImportController: NSObject {
         progressLabel.stringValue = String(localized: "lecture du fichier…")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
+            // Cancel is read between batches, and now and then while the file is read: it answers promptly.
+            let stop = { [weak self] in self?.cancelled ?? true }
             // Every batch prepared first: text batches of 500 documents, or 500 BSON documents.
             var batches: [[String: Any]] = []
             var failure: String?
             switch plan.format {
             case .csv:
-                let rows = Self.parseCSV(String(decoding: data, as: UTF8.self), separator: plan.separator, limit: nil)
+                let rows = Self.parseCSV(String(decoding: data, as: UTF8.self), separator: plan.separator, limit: nil, stop: stop)
                 let headers = plan.header ? (rows.first ?? []) : (rows.first ?? []).indices.map { "champ\($0 + 1)" }
                 let body = plan.header ? Array(rows.dropFirst()) : rows
                 for start in stride(from: 0, to: body.count, by: 500) {
+                    if stop() { break }
                     let texts = body[start ..< min(start + 500, body.count)].map { Self.documentText(headers: headers, row: $0, types: plan.types) }
                     batches.append(["text": "[" + texts.joined(separator: ",") + "]", "count": texts.count])
                 }
             case .jsonArray, .jsonLines, .bson:
-                switch Self.documentChunks(data, format: plan.format, limit: nil) {
+                switch Self.documentChunks(data, format: plan.format, limit: nil, stop: stop) {
                 case .success(let chunks):
                     for start in stride(from: 0, to: chunks.count, by: 500) {
+                        if stop() { break }
                         let slice = chunks[start ..< min(start + 500, chunks.count)]
                         if plan.format == .bson {
                             let encoded: [String] = slice.compactMap { if case .bson(let bytes) = $0 { return bytes.base64EncodedString() } else { return nil } }
@@ -642,6 +689,7 @@ final class ImportController: NSObject {
                 }
             }
             DispatchQueue.main.async {
+                if self.cancelled { return self.finish(String(localized: "import annulé avant toute écriture"), ok: true) }
                 if let failure { return self.finish(String(localized: "import interrompu : \(failure)"), ok: false) }
                 self.send(batches, plan: plan, started: started)
             }
@@ -707,7 +755,7 @@ final class ImportController: NSObject {
 
     private func showProgress() {
         guard let parent else { return }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 110), styleMask: [.titled], backing: .buffered, defer: false)
+        let window = ReturnSheetWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 110), styleMask: [.titled], backing: .buffered, defer: false)
         let title = NSTextField(labelWithString: String(localized: "Import de \(url?.lastPathComponent ?? "")"))
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         title.lineBreakMode = .byTruncatingMiddle
@@ -719,6 +767,7 @@ final class ImportController: NSObject {
         progressLabel.textColor = .secondaryLabelColor
         let cancel = NSButton(title: String(localized: "Annuler"), target: self, action: #selector(cancel(_:)))
         cancel.keyEquivalent = "\u{1b}"
+        window.cancelButton = cancel
         let bottom = NSStackView(views: [progressLabel, NSView(), cancel])
         let stack = NSStackView(views: [title, progressBar, bottom])
         stack.orientation = .vertical

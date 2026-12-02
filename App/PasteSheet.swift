@@ -14,7 +14,7 @@ final class PasteSheet: NSWindowController, NSTextFieldDelegate {
     init(count: Int, existing: Int, favorite: Favorite, database: String, collection: String) {
         self.database = database
         production = favorite.production
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 200), styleMask: [.titled], backing: .buffered, defer: true)
+        let window = ReturnSheetWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 200), styleMask: [.titled], backing: .buffered, defer: true)
         super.init(window: window)
         build(count: count, existing: existing, favorite: favorite, collection: collection)
     }
@@ -84,7 +84,7 @@ final class PasteSheet: NSWindowController, NSTextFieldDelegate {
 
         if production {
             let prompt = label(
-                String(localized: "Production : saisissez « \(database) » pour confirmer."),
+                String(localized: "Production : tapez « \(database) » pour confirmer."),
                 symbol: "exclamationmark.shield.fill", tint: .systemRed
             )
             confirmField.placeholderString = database
@@ -106,6 +106,9 @@ final class PasteSheet: NSWindowController, NSTextFieldDelegate {
         pasteButton.action = #selector(paste(_:))
         pasteButton.keyEquivalent = "\r"
         pasteButton.isEnabled = !production
+        // Return pastes and Escape cancels, from any field: AppKit drops the key equivalent of a sheet's button.
+        (window as? ReturnSheetWindow)?.returnButton = pasteButton
+        (window as? ReturnSheetWindow)?.cancelButton = cancel
         let buttons = NSStackView(views: [NSView(), cancel, pasteButton])
         buttons.spacing = 8
         rows.append(buttons)

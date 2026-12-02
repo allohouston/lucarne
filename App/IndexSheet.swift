@@ -3,7 +3,8 @@ import Engine
 
 /// « Ajouter un index » and « Modifier l’index » : fields proposed from a sample of documents, their direction,
 /// the options, a name made from the keys, and the equivalent `createIndexes` command, editable.
-/// It only asks: `done` gets the parameters of `indexes.create` (or `indexes.modify` when editing).
+/// It asks, then waits: `done` gets the parameters of `indexes.create` (or `indexes.modify` when editing) and a
+/// reply to call with nil once the server agreed (the sheet closes) or with its error (shown in the sheet).
 final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDelegate {
     private let rpc: AppEngine
     private let favorite: Favorite
@@ -12,7 +13,7 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
     /// The index edited, as `indexes.list` gives it; nil to add one.
     private let editing: [String: Any]?
     private weak var parent: NSWindow?
-    private var done: (([String: Any]) -> Void)?
+    private var done: (([String: Any], @escaping (String?) -> Void) -> Void)?
 
     private var sheet: NSWindow?
     private var suggestions: [String] = []
@@ -29,6 +30,11 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
     private var nameEdited = false
     private let problem = NSTextField(labelWithString: "")
     private let confirmButton = NSButton(title: "", target: nil, action: nil)
+    private let cancelButton = NSButton(title: String(localized: "Annuler"), target: nil, action: nil)
+    private let spinner = NSProgressIndicator()
+    /// Editing: said when the change drops the index before building it again.
+    private let recreateNote = NSTextField(wrappingLabelWithString: "")
+    private var waiting = false
     private var productionField: NSTextField?
     private var productionGate: BulkProductionGate?
 
@@ -45,6 +51,8 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
         init() {
             view = NSStackView(views: [field, direction, remove])
             view.spacing = 6
+            field.setAccessibilityLabel(String(localized: "Champ de l’index"))
+            direction.setAccessibilityLabel(String(localized: "Sens ou type du champ"))
         }
     }
 
@@ -57,7 +65,7 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
         self.parent = parent
     }
 
-    func start(done: @escaping ([String: Any]) -> Void) {
+    func start(done: @escaping ([String: Any], @escaping (String?) -> Void) -> Void) {
         self.done = done
         showSheet()
         loadSuggestions()
@@ -67,7 +75,7 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
 
     private func showSheet() {
         guard let parent else { return }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
+        let window = ReturnSheetWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
         let title = NSTextField(labelWithString: editing == nil
             ? String(localized: "Ajouter un index à \(database).\(collection)")
             : String(localized: "Modifier l’index « \(editing?["name"] as? String ?? "") »"))
@@ -98,6 +106,13 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
         collationRow.spacing = 6
         name.placeholderString = String(localized: "proposé depuis les clés")
         name.delegate = self
+        ttl.delegate = self
+        partial.delegate = self
+        locale.delegate = self
+        for control in [unique, sparse, hidden, strength] as [NSControl] {
+            control.target = self
+            control.action = #selector(optionChanged(_:))
+        }
         name.widthAnchor.constraint(equalToConstant: 360).isActive = true
 
         let grid = NSGridView(views: [
@@ -117,11 +132,18 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
         grid.rowAlignment = .firstBaseline
 
         var views: [NSView] = [title, grid]
+        recreateNote.font = .systemFont(ofSize: 12)
+        recreateNote.textColor = .systemOrange
+        recreateNote.isHidden = true
+        views.append(recreateNote)
         if favorite.production {
             let field = NSTextField()
             field.placeholderString = database
+            field.setAccessibilityLabel(String(localized: "Nom de la base de données"))
             field.widthAnchor.constraint(equalToConstant: 240).isActive = true
-            let row = NSStackView(views: [label(String(localized: "Production, nom de la base :")), field])
+            let prompt = label(String(localized: "Production : tapez « \(database) » pour confirmer."))
+            prompt.textColor = .systemRed
+            let row = NSStackView(views: [prompt, field])
             row.spacing = 8
             views.append(row)
             productionField = field
@@ -134,13 +156,22 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
         views.append(problem)
 
         let json = NSButton(title: String(localized: "JSON…"), target: self, action: #selector(jsonClicked(_:)))
-        let cancel = NSButton(title: String(localized: "Annuler"), target: self, action: #selector(cancelClicked(_:)))
+        let cancel = cancelButton
+        cancel.target = self
+        cancel.action = #selector(cancelClicked(_:))
         cancel.keyEquivalent = "\u{1b}"
         confirmButton.title = editing == nil ? String(localized: "Créer l’index") : String(localized: "Modifier l’index")
         confirmButton.target = self
         confirmButton.action = #selector(confirmClicked(_:))
         confirmButton.keyEquivalent = "\r"
-        let buttons = NSStackView(views: [json, NSView(), cancel, confirmButton])
+        // Return confirms and Escape cancels from any field: the sheet drops the button's key equivalent.
+        window.returnButton = confirmButton
+        window.cancelButton = cancel
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        spinner.setAccessibilityLabel(String(localized: "En attente du serveur"))
+        let buttons = NSStackView(views: [json, NSView(), spinner, cancel, confirmButton])
         buttons.spacing = 8
         views.append(buttons)
 
@@ -163,6 +194,7 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
             content.widthAnchor.constraint(equalToConstant: 600),
         ])
         fill(from: editing)
+        updateRecreateNote()
         if let productionField {
             productionGate = BulkProductionGate(expected: database, confirmButton: confirmButton)
             productionField.delegate = productionGate
@@ -170,6 +202,42 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
         sheet = window
         resize()
         parent.beginSheet(window)
+    }
+
+    @objc private func optionChanged(_ sender: Any?) {
+        updateRecreateNote()
+    }
+
+    /// Editing: whether the server will drop the index before building it again (same keys, other options), as
+    /// `indexes.modify` decides. Only the TTL and hidden change in place; other keys build the new one first.
+    private func updateRecreateNote() {
+        guard let editing else { return }
+        var recreated = false
+        if let params = try? parameters() {
+            func keyText(_ index: [String: Any]?) -> String {
+                ((index?["keys"] as? [[Any]]) ?? []).map { pair in
+                    let value = pair.count > 1 ? pair[1] : ""
+                    return "\(pair.first as? String ?? ""):\(intValue(value as? NSNumber).map(String.init) ?? "\(value)")"
+                }.joined(separator: ",")
+            }
+            func flag(_ index: [String: Any], _ key: String) -> Bool { index[key] as? Bool == true }
+            func json(_ value: Any?) -> String { value.map(compactJSON) ?? "" }
+            let sameKeys = keyText(editing) == keyText(params)
+            let newName = params["name"] as? String ?? ""
+            let inPlace = newName == editing["name"] as? String ?? ""
+                && flag(editing, "unique") == flag(params, "unique")
+                && flag(editing, "sparse") == flag(params, "sparse")
+                && json(editing["partialFilterExpression"]) == json(params["partialFilterExpression"])
+                && editing["collation"] == nil && params["collation"] == nil
+                && (editing["expireAfterSeconds"] == nil) == (params["expireAfterSeconds"] == nil)
+            recreated = sameKeys && !inPlace
+        }
+        recreateNote.stringValue = recreated
+            ? String(localized: "Mêmes clés, autres options : l’index sera supprimé puis recréé. Pendant sa construction, les requêtes ne pourront pas l’utiliser.")
+            : ""
+        let changed = recreateNote.isHidden == recreated
+        recreateNote.isHidden = !recreated
+        if changed { resize() }
     }
 
     private func label(_ text: String) -> NSTextField {
@@ -229,10 +297,12 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
         updateRemoveButtons()
         resize()
         updateName()
+        updateRecreateNote()
     }
 
     @objc private func directionChanged(_ sender: Any?) {
         updateName()
+        updateRecreateNote()
     }
 
     func controlTextDidChange(_ notification: Notification) {
@@ -241,10 +311,14 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
         } else {
             updateName()
         }
+        updateRecreateNote()
     }
 
     func comboBoxSelectionDidChange(_ notification: Notification) {
-        DispatchQueue.main.async { self.updateName() }
+        DispatchQueue.main.async {
+            self.updateName()
+            self.updateRecreateNote()
+        }
     }
 
     private var keys: [[Any]] {
@@ -415,6 +489,7 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
             var index = definition.dictionary
             index["keys"] = key.pairs.map { [$0.key, $0.value] }
             fill(from: index)
+            updateRecreateNote()
             showProblem(nil)
             resize()
         } catch {
@@ -429,6 +504,7 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
     }
 
     @objc private func confirmClicked(_ sender: Any?) {
+        guard !waiting else { return }
         if let productionField, productionField.stringValue != database { return }
         do {
             var params = try parameters()
@@ -437,12 +513,28 @@ final class IndexSheetController: NSObject, NSTextFieldDelegate, NSComboBoxDeleg
                 params["newName"] = params["name"]
                 params["name"] = editing["name"]
             }
-            let done = self.done
-            close()
-            done?(params)
+            // The sheet stays until the server answers: its error is shown here, the form kept to correct it.
+            setWaiting(true)
+            showProblem(nil)
+            done?(params) { [weak self] error in
+                guard let self else { return }
+                self.setWaiting(false)
+                if let error {
+                    self.showProblem(error)
+                } else {
+                    self.close()
+                }
+            }
         } catch {
             showProblem((error as? FormError)?.message ?? error.localizedDescription)
         }
+    }
+
+    private func setWaiting(_ on: Bool) {
+        waiting = on
+        if on { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+        confirmButton.isEnabled = !on && (productionField == nil || productionField?.stringValue == database)
+        cancelButton.isEnabled = !on
     }
 
     private func close() {

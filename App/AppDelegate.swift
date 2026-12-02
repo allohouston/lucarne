@@ -27,11 +27,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showSettings(_ sender: Any?) {
+        let created = settings == nil
         let controller = settings ?? SettingsController()
         controller.onJournalLimit = { [weak self] limit in self?.engine.journalLimit = limit }
         settings = controller
-        controller.window?.center()
+        // Centered once; afterwards the window comes back where it was left.
+        if created { controller.window?.center() }
         controller.showWindow(nil)
+    }
+
+    /// ⌘W closes what is in front: the current tab in the main window, else the key window (Settings, Console…).
+    @objc func closeFrontmost(_ sender: Any?) {
+        guard let key = NSApp.keyWindow else { return }
+        if let main = key.windowController as? MainWindowController {
+            main.closeCurrentTab(sender)
+        } else {
+            key.performClose(sender)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -101,7 +113,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let connectionItem = NSMenuItem(title: String(localized: "Connexion"), action: nil, keyEquivalent: "")
         main.addItem(connectionItem)
         let connectionMenu = NSMenu(title: String(localized: "Connexion"))
-        connectionMenu.addItem(withTitle: String(localized: "Connexion…"), action: #selector(MainWindowController.showConnectionSheet(_:)), keyEquivalent: "")
+        let manage = connectionMenu.addItem(
+            withTitle: String(localized: "Gérer les connexions…"), action: #selector(MainWindowController.showConnectionSheet(_:)), keyEquivalent: "k"
+        )
+        manage.keyEquivalentModifierMask = [.command, .shift]
         connectionMenu.addItem(withTitle: String(localized: "Déconnecter"), action: #selector(MainWindowController.closeSession(_:)), keyEquivalent: "")
         connectionItem.submenu = connectionMenu
 
@@ -135,8 +150,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let documentItem = NSMenuItem(title: String(localized: "Document"), action: nil, keyEquivalent: "")
         main.addItem(documentItem)
         let documentMenu = NSMenu(title: String(localized: "Document"))
-        documentMenu.addItem(withTitle: String(localized: "Insérer"), action: #selector(MainWindowController.insertDocument(_:)), keyEquivalent: "d")
-        documentMenu.addItem(withTitle: String(localized: "Document JSON"), action: #selector(MainWindowController.editDocument(_:)), keyEquivalent: "j")
+        documentMenu.addItem(withTitle: String(localized: "Insérer…"), action: #selector(MainWindowController.insertDocument(_:)), keyEquivalent: "d")
+        documentMenu.addItem(withTitle: String(localized: "Document JSON…"), action: #selector(MainWindowController.editDocument(_:)), keyEquivalent: "j")
         documentMenu.addItem(withTitle: String(localized: "Dupliquer le document…"), action: #selector(MainWindowController.duplicateDocument(_:)), keyEquivalent: "")
         documentMenu.addItem(withTitle: String(localized: "Enregistrer la ligne"), action: #selector(MainWindowController.saveRow(_:)), keyEquivalent: "s")
         documentMenu.addItem(withTitle: String(localized: "Supprimer"), action: #selector(MainWindowController.deleteRow(_:)), keyEquivalent: "")
@@ -173,7 +188,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.addItem(tabItem)
         let tabMenu = NSMenu(title: String(localized: "Onglet"))
         tabMenu.addItem(withTitle: String(localized: "Nouvel onglet"), action: #selector(MainWindowController.newResultTab(_:)), keyEquivalent: "t")
-        tabMenu.addItem(withTitle: String(localized: "Fermer l'onglet"), action: #selector(MainWindowController.closeCurrentTab(_:)), keyEquivalent: "w")
+        tabMenu.addItem(withTitle: String(localized: "Fermer"), action: #selector(closeFrontmost(_:)), keyEquivalent: "w")
+        tabMenu.addItem(withTitle: String(localized: "Fermer l’onglet"), action: #selector(MainWindowController.closeCurrentTab(_:)), keyEquivalent: "")
         tabItem.submenu = tabMenu
 
         let pageItem = NSMenuItem(title: String(localized: "Pagination"), action: nil, keyEquivalent: "")
@@ -185,6 +201,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pageMenu.addItem(withTitle: String(localized: "Dernière page"), action: #selector(MainWindowController.showLastPage(_:)), keyEquivalent: "")
         pageMenu.addItem(withTitle: String(localized: "Aller à la page…"), action: #selector(MainWindowController.jumpToPage(_:)), keyEquivalent: "")
         pageItem.submenu = pageMenu
+
+        let windowItem = NSMenuItem(title: String(localized: "Fenêtre"), action: nil, keyEquivalent: "")
+        main.addItem(windowItem)
+        let windowMenu = NSMenu(title: String(localized: "Fenêtre"))
+        windowMenu.addItem(withTitle: String(localized: "Réduire"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: String(localized: "Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        let fullScreen = windowMenu.addItem(
+            withTitle: String(localized: "Plein écran"), action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"
+        )
+        fullScreen.keyEquivalentModifierMask = [.command, .control]
+        windowMenu.addItem(.separator())
+        // Implemented by the main window controller, reached through the responder chain.
+        windowMenu.addItem(withTitle: String(localized: "Afficher les opérations"), action: Selector(("showOperations:")), keyEquivalent: "")
+        windowMenu.addItem(.separator())
+        windowMenu.addItem(
+            withTitle: String(localized: "Tout ramener au premier plan"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: ""
+        )
+        windowItem.submenu = windowMenu
+        NSApp.windowsMenu = windowMenu
 
         NSApp.mainMenu = main
     }

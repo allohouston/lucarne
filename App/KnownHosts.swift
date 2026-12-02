@@ -76,7 +76,7 @@ final class KnownHosts: SSHHostKeyStore {
                     Empreinte de la clé d’hôte (SHA256) :
                     \(fingerprint)
 
-                    Compare-la à celle de ton serveur avant d’accepter. Elle sera enregistrée dans known_hosts.json.
+                    Comparez-la à celle de votre serveur avant d’accepter. Elle sera enregistrée dans known_hosts.json.
                     """)
                 alert.addButton(withTitle: String(localized: "Accepter"))
                 alert.addButton(withTitle: String(localized: "Annuler"))

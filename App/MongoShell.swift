@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Engine
 import JavaScriptCore
 
@@ -22,8 +23,11 @@ final class MongoShell {
     private var database: String
     private let queue = DispatchQueue(label: "app.lucarne.shell", qos: .userInitiated)
     private var context: JSContext?
-    private var cancelled = false
-    private var productionConfirmed = false
+    /// Set by `cancel()` on the main thread, read by the run at each call to the database.
+    private let stopFlag = StopFlag()
+    private var cancelled: Bool { stopFlag.isSet }
+    /// The databases whose name was typed in this run (production asks once per database per run).
+    private var productionConfirmed: Set<String> = []
 
     init(rpc: AppEngine, favorite: Favorite, database: String) {
         self.rpc = rpc
@@ -31,23 +35,28 @@ final class MongoShell {
         self.database = database
     }
 
-    /// Stops the run at its next call to the database.
+    /// Stops the run: a loop of pure JavaScript within a quarter of a second, a call to the database at once.
     func cancel() {
-        cancelled = true
+        stopFlag.set(true)
     }
 
     func run(_ code: String, done: @escaping () -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
-            self.cancelled = false
-            self.productionConfirmed = false
+            self.stopFlag.set(false)
+            self.productionConfirmed = []
             let context = self.context ?? self.makeContext()
             self.context = context
             let script = Self.translateShellLines(code)
             let value = context.evaluateScript(script, withSourceURL: URL(string: "console"))
             if let exception = context.exception {
                 context.exception = nil
-                self.report(exception)
+                // Stopped at a call to the database: the shell's own exception says nothing to the user.
+                if self.cancelled {
+                    self.emit(String(localized: "exécution interrompue"), .error)
+                } else {
+                    self.report(exception)
+                }
             } else if let value, !value.isUndefined {
                 let display = context.objectForKeyedSubscript("__display")
                 _ = display?.call(withArguments: [value])
@@ -92,6 +101,26 @@ final class MongoShell {
         }.joined(separator: "\n")
     }
 
+    // MARK: - Stopping a loop
+
+    /// A flag shared between threads.
+    private final class StopFlag {
+        private let lock = NSLock()
+        private var value = false
+
+        var isSet: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return value
+        }
+
+        func set(_ newValue: Bool) {
+            lock.lock()
+            value = newValue
+            lock.unlock()
+        }
+    }
+
     // MARK: - Bridge
 
     private func makeContext() -> JSContext {
@@ -100,7 +129,10 @@ final class MongoShell {
         let bridge = JSValue(newObjectIn: context)!
 
         let call: @convention(block) (String, String) -> String = { [weak self] method, paramsText in
-            guard let self else { return #"{"error":"console fermée"}"# }
+            guard let self else {
+                let data = try? JSONSerialization.data(withJSONObject: ["error": String(localized: "console fermée")])
+                return data.map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+            }
             return self.call(method, paramsText)
         }
         let printText: @convention(block) (String, String) -> Void = { [weak self] text, style in
@@ -110,8 +142,12 @@ final class MongoShell {
             let documents = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [[String: Any]] ?? []
             DispatchQueue.main.async { self?.onDocuments?(documents, summary, query.isEmpty ? nil : query) }
         }
-        let permit: @convention(block) (String, String) -> String = { [weak self] kind, message in
-            self?.permit(kind: kind, message: message) ?? "console fermée"
+        let permit: @convention(block) (String, String, String, String) -> String = { [weak self] kind, message, database, collection in
+            self?.permit(kind: kind, message: message, database: database, collection: collection) ?? String(localized: "console fermée")
+        }
+        let localized: @convention(block) (String, JSValue, JSValue) -> String = { key, first, second in
+            func text(_ value: JSValue) -> String { value.isUndefined || value.isNull ? "" : value.toString() ?? "" }
+            return Self.text(key, text(first), text(second))
         }
         let setDatabase: @convention(block) (String) -> Void = { [weak self] name in
             guard let self else { return }
@@ -133,6 +169,7 @@ final class MongoShell {
         bridge.setObject(wrote, forKeyedSubscript: "wrote" as NSString)
         bridge.setObject(checkCancel, forKeyedSubscript: "cancelled" as NSString)
         bridge.setObject(newObjectId, forKeyedSubscript: "newObjectId" as NSString)
+        bridge.setObject(localized, forKeyedSubscript: "t" as NSString)
         context.setObject(bridge, forKeyedSubscript: "__lucarne" as NSString)
         context.evaluateScript(Self.prelude, withSourceURL: URL(string: "lucarne-shell"))
         if let exception = context.exception {
@@ -152,14 +189,18 @@ final class MongoShell {
         } catch {
             return encode(["error": String(localized: "paramètres illisibles : \(error.localizedDescription)")])
         }
+        final class Box { var outcome: Result<Any, Error> = .failure(ConsoleError(message: "")) }
         let semaphore = DispatchSemaphore(value: 0)
-        var outcome: Result<Any, Error> = .failure(ConsoleError(message: ""))
+        let box = Box()
         rpc.request(method: method, params: params) { result in
-            outcome = result
+            box.outcome = result
             semaphore.signal()
         }
-        semaphore.wait()
-        switch outcome {
+        // A stop does not wait for the server's answer: it is dropped when it comes.
+        while semaphore.wait(timeout: .now() + 0.2) == .timedOut {
+            if cancelled { return encode(["error": String(localized: "exécution interrompue")]) }
+        }
+        switch box.outcome {
         case .success(let value): return encode(["ok": value])
         case .failure(let error): return encode(["error": error.localizedDescription])
         }
@@ -173,31 +214,72 @@ final class MongoShell {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// Before a write: production asks once per run (the database name typed); a drop needs the Settings' consent and
-    /// always asks. Empty answer: go on; else the reason it may not.
-    private func permit(kind: String, message: String) -> String {
+    /// Before a write on `target` (the database the write goes to, not always the console's): a read-only
+    /// connection refuses at once; production asks for the target database's name once per database per run, and
+    /// at each write on a whole collection; a drop needs the Settings' consent and always asks for the name; elsewhere
+    /// an `updateMany`/`deleteMany` without filter asks a simple confirmation. Empty answer: go on; else the reason.
+    ///
+    /// `kind`: `write`, `all` (a write on every document of a collection) or `destroy`.
+    private func permit(kind: String, message: String, database target: String, collection: String) -> String {
+        if favorite.readOnly {
+            return String(localized: "connexion en lecture seule : écriture refusée")
+        }
+        let target = target.isEmpty ? database : target
         let destroying = kind == "destroy"
+        let wholeCollection = kind == "all"
         if destroying, !AppSettings.allowDestructive {
             return String(localized: "opération destructive désactivée dans les Réglages")
         }
-        guard destroying || (favorite.production && !productionConfirmed) else { return "" }
-        let question = destroying ? message : String(localized: "Ce script écrit sur la production « \(favorite.name) » (\(message)). Continuer ?")
+        let question: String
+        let requireName: Bool
+        if destroying {
+            question = message
+            requireName = true
+        } else if favorite.production {
+            guard wholeCollection || !productionConfirmed.contains(target) else { return "" }
+            question = wholeCollection
+                ? String(localized: "Ce script écrit sur la production « \(favorite.name) » (\(message)), sur tous les documents de « \(collection) ». Continuer ?")
+                : String(localized: "Ce script écrit sur la production « \(favorite.name) » (\(message)). Continuer ?")
+            requireName = true
+        } else if wholeCollection {
+            question = String(localized: "\(message) sans filtre : tous les documents de « \(collection) » sont concernés. Continuer ?")
+            requireName = false
+        } else {
+            return ""
+        }
         let semaphore = DispatchSemaphore(value: 0)
-        var allowed = false
-        let database = self.database
+        final class Answer { var allowed = false }
+        let answer = Answer()
         DispatchQueue.main.async { [weak self] in
             guard let confirm = self?.confirm else {
                 semaphore.signal()
                 return
             }
-            confirm(question, true, database) { answer in
-                allowed = answer
+            confirm(question, requireName, target) { allowed in
+                answer.allowed = allowed
                 semaphore.signal()
             }
         }
         semaphore.wait()
-        if allowed, !destroying { productionConfirmed = true }
-        return allowed ? "" : String(localized: "écriture annulée")
+        if answer.allowed, favorite.production, !destroying { productionConfirmed.insert(target) }
+        return answer.allowed ? "" : String(localized: "écriture annulée")
+    }
+
+    /// The shell's texts, localized here and handed to its JavaScript.
+    private static func text(_ key: String, _ first: String, _ second: String) -> String {
+        switch key {
+        case "interrupted": return String(localized: "exécution interrompue")
+        case "firstFifty": return String(localized: " (50 premiers : .limit(n) pour plus)")
+        case "documents": return String(localized: "\(first) documents")
+        case "dropIndex": return String(localized: "Supprimer l’index « \(first) » de « \(second) » ?")
+        case "dropCollection": return String(localized: "Supprimer la collection « \(first) » ?")
+        case "dropDatabase": return String(localized: "Supprimer la base « \(first) » ?")
+        case "currentDatabase": return String(localized: "base courante : \(first)")
+        case "unknownShow": return String(localized: "show \(first) : inconnu (show dbs, show collections)")
+        case "anonymous": return String(localized: "anonyme")
+        case "cursor": return String(localized: "[Curseur]")
+        default: return key
+        }
     }
 
     private static var counter = UInt32.random(in: 0..<0xFFFFFF)
@@ -272,15 +354,19 @@ final class MongoShell {
       }
 
       function call(method, params) {
-        if (L.cancelled()) throw new Error('exécution interrompue');
+        if (L.cancelled()) throw new Error(L.t('interrupted'));
         const r = JSON.parse(L.call(method, JSON.stringify(toEJ(params || {}))));
         if (r.error !== undefined) throw new Error(r.error);
         return fromEJ(r.ok);
       }
 
-      function permit(kind, message) {
-        const reason = L.permit(kind, message);
+      function permit(kind, message, database, collection) {
+        const reason = L.permit(kind, message, database || '', collection || '');
         if (reason) throw new Error(reason);
+      }
+
+      function isEmptyFilter(f) {
+        return !f || (typeof f === 'object' && !Array.isArray(f) && Object.keys(f).length === 0);
       }
 
       function isKey(k) { return /^[A-Za-z_$][\w$]*$/.test(k); }
@@ -295,9 +381,9 @@ final class MongoShell {
         if (v instanceof NumberDecimal) return 'Decimal128("' + v.$numberDecimal + '")';
         if (v instanceof RegExp) return String(v);
         if (typeof v === 'string') return JSON.stringify(v);
-        if (typeof v === 'function') return '[Function ' + (v.name || 'anonyme') + ']';
+        if (typeof v === 'function') return '[Function ' + (v.name || L.t('anonymous')) + ']';
         if (typeof v !== 'object') return String(v);
-        if (v instanceof Cursor || v instanceof AggregationCursor) return '[Curseur]';
+        if (v instanceof Cursor || v instanceof AggregationCursor) return L.t('cursor');
         if (Array.isArray(v)) {
           if (!v.length) return '[]';
           const parts = v.map(function (x) { return format(x, next); });
@@ -363,8 +449,8 @@ final class MongoShell {
         __display() {
           const limit = this._limit > 0 ? this._limit : 50;
           const documents = this._batch(this._skip, limit);
-          const more = this._limit === 0 && documents.length === 50 ? ' (50 premiers : .limit(n) pour plus)' : '';
-          L.showDocuments(JSON.stringify(toEJ(documents)), this._c._name + ' · ' + documents.length + ' documents' + more,
+          const more = this._limit === 0 && documents.length === 50 ? L.t('firstFifty') : '';
+          L.showDocuments(JSON.stringify(toEJ(documents)), this._c._name + ' · ' + L.t('documents', String(documents.length)) + more,
             queryText(this._c._name, this._filter, this._projection, this._sort, this._limit));
         }
       }
@@ -383,7 +469,7 @@ final class MongoShell {
           const documents = this.toArray();
           const writes = this._pipeline.some(function (s) { return s && (s.$out !== undefined || s.$merge !== undefined); });
           if (writes) L.wrote(this._c._db, this._c._name);
-          L.showDocuments(JSON.stringify(toEJ(documents)), this._c._name + ' · aggregate · ' + documents.length + ' documents', '');
+          L.showDocuments(JSON.stringify(toEJ(documents)), this._c._name + ' · aggregate · ' + L.t('documents', String(documents.length)), '');
         }
       }
 
@@ -407,18 +493,18 @@ final class MongoShell {
         }
         aggregate(pipeline) {
           const stages = Array.isArray(pipeline) ? pipeline : Array.prototype.slice.call(arguments).filter(function (s) { return s && Object.keys(s).some(function (k) { return k[0] === '$'; }); });
-          if (stages.some(function (s) { return s && (s.$out !== undefined || s.$merge !== undefined); })) permit('write', this._name + ' : $out / $merge');
+          if (stages.some(function (s) { return s && (s.$out !== undefined || s.$merge !== undefined); })) permit('write', this._name + ' : $out / $merge', this._db, this._name);
           return new AggregationCursor(this, stages);
         }
         insertOne(document) {
-          permit('write', this._name + '.insertOne');
+          permit('write', this._name + '.insertOne', this._db, this._name);
           if (document._id === undefined) document._id = new ObjectId();
           call('documents.insert', this._p({ document: document }));
           L.wrote(this._db, this._name);
           return { acknowledged: true, insertedId: document._id };
         }
         insertMany(documents) {
-          permit('write', this._name + '.insertMany');
+          permit('write', this._name + '.insertMany', this._db, this._name);
           const ids = {};
           documents.forEach(function (d, i) { if (d._id === undefined) d._id = new ObjectId(); ids[i] = d._id; });
           const r = call('documents.import', this._p({ text: JSON.stringify(toEJ(documents)), mode: 'skip' }));
@@ -427,7 +513,7 @@ final class MongoShell {
         }
         insert(d) { return Array.isArray(d) ? this.insertMany(d) : this.insertOne(d); }
         updateMany(filter, update) {
-          permit('write', this._name + '.updateMany');
+          permit(isEmptyFilter(filter) ? 'all' : 'write', this._name + '.updateMany', this._db, this._name);
           const r = call('documents.updateMany', this._p({ filter: filter || {}, update: update }));
           L.wrote(this._db, this._name);
           return { acknowledged: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount };
@@ -438,7 +524,7 @@ final class MongoShell {
           return this.updateMany({ _id: d._id }, update);
         }
         replaceOne(filter, document) {
-          permit('write', this._name + '.replaceOne');
+          permit('write', this._name + '.replaceOne', this._db, this._name);
           const d = this.findOne(filter, { _id: 1 });
           if (!d) return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
           call('documents.replace', this._p({ id: d._id, document: document }));
@@ -446,10 +532,14 @@ final class MongoShell {
           return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
         }
         deleteMany(filter) {
-          permit('write', this._name + '.deleteMany');
+          permit(isEmptyFilter(filter) ? 'all' : 'write', this._name + '.deleteMany', this._db, this._name);
           const r = call('documents.deleteMany', this._p({ filter: filter || {} }));
           L.wrote(this._db, this._name);
           return { acknowledged: true, deletedCount: r.deletedCount };
+        }
+        remove(filter, justOne) {
+          const one = justOne === true || justOne === 1 || !!(justOne && justOne.justOne);
+          return one ? this.deleteOne(filter) : this.deleteMany(filter);
         }
         deleteOne(filter) {
           const d = this.findOne(filter, { _id: 1 });
@@ -457,7 +547,7 @@ final class MongoShell {
           return this.deleteMany({ _id: d._id });
         }
         createIndex(keys, options) {
-          permit('write', this._name + '.createIndex');
+          permit('write', this._name + '.createIndex', this._db, this._name);
           const p = this._p(Object.assign({}, options || {}, { keys: Object.keys(keys).map(function (k) { return [k, keys[k]]; }) }));
           const name = call('indexes.create', p).name;
           L.wrote(this._db, this._name);
@@ -465,13 +555,13 @@ final class MongoShell {
         }
         getIndexes() { return call('indexes.list', this._p()).indexes.map(function (i) { delete i.keys; return i; }); }
         dropIndex(name) {
-          permit('destroy', 'Supprimer l’index « ' + name + ' » de « ' + this._name + ' » ?');
+          permit('destroy', L.t('dropIndex', name, this._name), this._db, this._name);
           call('indexes.drop', this._p({ name: name }));
           L.wrote(this._db, this._name);
           return { ok: 1 };
         }
         drop() {
-          permit('destroy', 'Supprimer la collection « ' + this._name + ' » ?');
+          permit('destroy', L.t('dropCollection', this._name), this._db, this._name);
           call('collections.drop', this._p());
           L.wrote(this._db, this._name);
           return true;
@@ -491,8 +581,8 @@ final class MongoShell {
           stats: function () { return this.runCommand({ dbStats: 1 }); },
           serverStatus: function () { return this.runCommand({ serverStatus: 1 }); },
           version: function () { return this.runCommand({ buildInfo: 1 }).version; },
-          createCollection: function (c) { permit('write', 'createCollection'); call('collections.create', { database: name, collection: c }); L.wrote(name, c); return { ok: 1 }; },
-          dropDatabase: function () { permit('destroy', 'Supprimer la base « ' + name + ' » ?'); call('databases.drop', { database: name }); L.wrote(name, ''); return { ok: 1, dropped: name }; },
+          createCollection: function (c) { permit('write', 'createCollection', name, c); call('collections.create', { database: name, collection: c }); L.wrote(name, c); return { ok: 1 }; },
+          dropDatabase: function () { permit('destroy', L.t('dropDatabase', name), name, ''); call('databases.drop', { database: name }); L.wrote(name, ''); return { ok: 1, dropped: name }; },
         };
         return new Proxy(base, {
           get: function (target, property) {
@@ -507,11 +597,11 @@ final class MongoShell {
       global.NumberDecimal = NumberDecimal; global.Decimal128 = NumberDecimal; global.NumberInt = NumberInt; global.Int32 = NumberInt;
       global.ISODate = ISODate;
       global.db = database(L.database());
-      global.use = function (n) { L.setDatabase(n); global.db = database(n); return 'base courante : ' + n; };
+      global.use = function (n) { L.setDatabase(n); global.db = database(n); return L.t('currentDatabase', n); };
       global.show = function (what) {
         if (what === 'dbs' || what === 'databases') return call('databases.list', {}).join('\n');
         if (what === 'collections' || what === 'tables') return global.db.getCollectionNames().join('\n');
-        throw new Error('show ' + what + ' : inconnu (show dbs, show collections)');
+        throw new Error(L.t('unknownShow', String(what)));
       };
       global.print = function () { L.print(Array.prototype.map.call(arguments, function (x) { return typeof x === 'string' ? x : format(x); }).join(' '), 'result'); };
       global.printjson = function (x) { L.print(format(x), 'result'); };
@@ -521,10 +611,11 @@ final class MongoShell {
         if (v === undefined) return;
         if (v instanceof Cursor || v instanceof AggregationCursor) return v.__display();
         if (Array.isArray(v) && v.length && v.every(function (x) { return x && typeof x === 'object' && !Array.isArray(x) && !(x instanceof Date) && !(x instanceof ObjectId); })) {
-          return L.showDocuments(JSON.stringify(toEJ(v)), v.length + ' documents', '');
+          return L.showDocuments(JSON.stringify(toEJ(v)), L.t('documents', String(v.length)), '');
         }
         L.print(typeof v === 'string' ? v : format(v), 'result');
       };
     })(this);
     """#
 }
+

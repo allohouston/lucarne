@@ -390,7 +390,32 @@ private final class SortChip: NSView, NSDraggingSource {
         ])
         setAccessibilityRole(.button)
         setAccessibilityLabel(title)
+        setAccessibilityHelp(String(localized: "Inverser le sens du tri"))
     }
+
+    // Reachable with Tab, flipped with Space or Return, and by VoiceOver's press.
+    override var acceptsFirstResponder: Bool { true }
+    override var canBecomeKeyView: Bool { true }
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
+            onClick?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return true
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {

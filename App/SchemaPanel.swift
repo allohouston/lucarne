@@ -28,7 +28,7 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
         self.favorite = favorite
         self.database = database
         self.collection = collection
-        let window = NSWindow(
+        let window = EscapeWindow(
             contentRect: NSRect(x: 0, y: 0, width: 860, height: 520),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
@@ -38,6 +38,10 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
         window.minSize = NSSize(width: 600, height: 300)
         window.isReleasedWhenClosed = false
         super.init(window: window)
+        window.onEscape = { [weak window] in
+            window?.close()
+            return true
+        }
 
         for (id, title, width) in [
             ("path", String(localized: "Champ"), 240.0), ("presence", String(localized: "Présence"), 150.0),
@@ -69,6 +73,9 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
         sizePopup.addItems(withTitles: Self.sizes.map { String(localized: "\(grouped($0)) documents") })
         sizePopup.selectItem(at: 1)
         sizePopup.setAccessibilityLabel(String(localized: "Taille de l’échantillon"))
+        // Another size: the analysis runs again on it.
+        sizePopup.target = self
+        sizePopup.action = #selector(refresh(_:))
         refreshButton.keyEquivalent = "\r"
         refreshButton.target = self
         refreshButton.action = #selector(refresh(_:))
@@ -117,6 +124,7 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
         refreshButton.isEnabled = false
         summary.stringValue = String(localized: "lecture de l’échantillon…")
         summary.textColor = .secondaryLabelColor
+        summary.toolTip = nil
         let params: [String: Any] = ["connection": favorite.id, "database": database, "collection": collection, "size": size]
         rpc.request(method: "schema.analyze", params: params) { [weak self] result in
             DispatchQueue.main.async {
@@ -127,7 +135,9 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
                 case .success(let value):
                     self.show(value as? [String: Any] ?? [:])
                 case .failure(let error):
+                    // The line cuts a long error: the tooltip has it whole.
                     self.summary.stringValue = error.localizedDescription
+                    self.summary.toolTip = error.localizedDescription
                     self.summary.textColor = .systemRed
                 }
             }

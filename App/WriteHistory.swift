@@ -1,4 +1,5 @@
 import AppKit
+import Engine
 
 /// The journal of the writes of one connection: what each one replaced or deleted, and the way back.
 final class WriteHistoryController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
@@ -14,8 +15,8 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
     private let jsonScroll = NSTextView.scrollableTextView()
     private var jsonView: NSTextView { jsonScroll.documentView as? NSTextView ?? NSTextView() }
     private let status = NSTextField(labelWithString: "")
-    private let restoreDocumentButton = NSButton(title: String(localized: "Restaurer le document"), target: nil, action: nil)
-    private let restoreBatchButton = NSButton(title: String(localized: "Restaurer le lot"), target: nil, action: nil)
+    private let restoreDocumentButton = NSButton(title: String(localized: "Restaurer le document…"), target: nil, action: nil)
+    private let restoreBatchButton = NSButton(title: String(localized: "Restaurer le lot…"), target: nil, action: nil)
     private var operations: [[String: Any]] = []
     private var documents: [[String: Any]] = []
     private var productionGate: BulkProductionGate?
@@ -36,6 +37,9 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         window.title = String(localized: "Historique des écritures · \(favorite.name)")
         window.minSize = NSSize(width: 720, height: 480)
         window.isReleasedWhenClosed = false
+        // Where it was last left; centred the first time rather than in the corner of the screen.
+        if !window.setFrameUsingName(Self.frameName) { window.center() }
+        window.setFrameAutosaveName(Self.frameName)
         super.init(window: window)
 
         scopePopup.addItems(withTitles: collection.map { [String(localized: "Cette collection (\($0.database).\($0.collection))")] } ?? [])
@@ -104,6 +108,8 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+
+    private static let frameName = "Lucarne.WriteHistory"
 
     private func scroll(_ table: NSTableView, columns: [(String, String, CGFloat)]) -> NSScrollView {
         for (id, title, width) in columns {
@@ -319,9 +325,6 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         if status != "applied" {
             lines.insert(String(localized: "Cette écriture n’est pas marquée comme appliquée : elle a pu avoir lieu en partie, ou pas du tout."), at: 2)
         }
-        if favorite.production {
-            lines.append(String(localized: "Production : saisissez le nom exact de la base de données pour confirmer."))
-        }
         alert.informativeText = lines.joined(separator: "\n")
         let restoreCount = countText(count, one: String(localized: "document"), many: String(localized: "documents"))
         alert.addButton(withTitle: String(localized: "Restaurer \(restoreCount)"))
@@ -330,11 +333,12 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         var field: NSTextField?
         if favorite.production {
             let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 52))
-            let label = NSTextField(labelWithString: String(localized: "Base de données (\(database)) :"))
+            let label = NSTextField(labelWithString: String(localized: "Production : tapez « \(database) » pour confirmer."))
             label.font = .systemFont(ofSize: 12, weight: .regular)
             label.frame = NSRect(x: 0, y: 28, width: 440, height: 16)
             let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 440, height: 24))
             input.placeholderString = database
+            input.setAccessibilityLabel(String(localized: "Nom de la base de données"))
             accessory.addSubview(label)
             accessory.addSubview(input)
             alert.accessoryView = accessory
@@ -351,9 +355,10 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         }
     }
 
-    private func restore(operation: Int, ids: [Any]?) {
+    private func restore(operation: Int, ids: [Any]?, overrideJournalLimit: Bool = false) {
         var params: [String: Any] = ["connection": favorite.id, "operation": operation]
         if let ids { params["ids"] = ids }
+        if overrideJournalLimit { params["overrideJournalLimit"] = true }
         show(String(localized: "restauration…"), ok: true)
         restoreBatchButton.isEnabled = false
         restoreDocumentButton.isEnabled = false
@@ -375,9 +380,35 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
                 case .failure(let error):
                     self.show(error.localizedDescription, ok: false)
                     self.updateButtons()
+                    // Past the journal's cap the engine refuses; the same warning as for a bulk write lets it go again.
+                    if case .overJournalLimit(let count, let limit)? = error as? SwiftEngineError, !overrideJournalLimit {
+                        self.confirmOverJournalLimit(count: count, limit: limit) { confirmed in
+                            if confirmed {
+                                self.restore(operation: operation, ids: ids, overrideJournalLimit: true)
+                            } else {
+                                self.onRestored?(error)
+                            }
+                        }
+                        return
+                    }
                     self.onRestored?(error)
                 }
             }
+        }
+    }
+
+    /// `done` gets whether « Restaurer quand même » was chosen.
+    private func confirmOverJournalLimit(count: Int, limit: Int, done: @escaping (Bool) -> Void) {
+        guard let window else { return done(false) }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        let exceedCount = countText(count, one: String(localized: "document dépasse"), many: String(localized: "documents dépassent"))
+        alert.messageText = String(localized: "\(exceedCount) le plafond du journal (\(limit))")
+        alert.informativeText = String(localized: "Avant l’écriture, l’image de chaque document sera quand même enregistrée dans le journal : cela peut être long et occuper de l’espace disque.")
+        alert.addButton(withTitle: String(localized: "Restaurer quand même"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        alert.beginSheetModal(for: window) { response in
+            done(response == .alertFirstButtonReturn)
         }
     }
 }

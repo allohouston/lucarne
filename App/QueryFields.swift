@@ -40,6 +40,10 @@ final class QueryFields {
     let limit: NSTextField
     /// A `db.c.find(…)` pasted in the filter field was spread over the four fields.
     var onSpread: (() -> Void)?
+    /// The collection open in the window: a pasted chain on another one is spread all the same, and said so.
+    var currentCollection: (() -> String?)?
+    /// A message for the status line: « collection « c » ignorée ».
+    var onNote: ((String) -> Void)?
 
     init(filter: NSTextField, projection: NSTextField, sort: NSTextField, limit: NSTextField) {
         self.filter = filter
@@ -48,6 +52,9 @@ final class QueryFields {
         self.limit = limit
         NotificationCenter.default.addObserver(
             self, selector: #selector(filterTextChanged(_:)), name: NSControl.textDidChangeNotification, object: filter
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(filterEditingEnded(_:)), name: NSControl.textDidEndEditingNotification, object: filter
         )
     }
 
@@ -88,7 +95,7 @@ final class QueryFields {
             let text = try copyText(format, collection: collection ?? "collection")
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
-            return (String(localized: "Copié · \(format.title)"), true)
+            return (String(localized: "copié · \(format.title)"), true)
         } catch let error as QueryFieldError {
             return (error.message, false)
         } catch {
@@ -104,11 +111,22 @@ final class QueryFields {
         if let value = query.limit { limit.stringValue = String(value) }
     }
 
-    /// A `db.x.find(…)` (or `find(…)`) typed or pasted in the filter field goes to the filter, projection, sort and
-    /// limit fields. Anything else stays as written.
+    /// A `db.x.find(…)` (or `find(…)`) pasted in the filter field goes to the filter, projection, sort and limit
+    /// fields; typed, it goes there when the editing ends, never while it is typed. Anything else stays as written.
     @objc private func filterTextChanged(_ notification: Notification) {
+        // A key typed (⌘V aside) is typing: a chain half typed could read, and be spread under the caret.
+        if let event = NSApp.currentEvent, event.type == .keyDown, !event.modifierFlags.contains(.command) { return }
+        spread()
+    }
+
+    @objc private func filterEditingEnded(_ notification: Notification) {
+        spread()
+    }
+
+    private func spread() {
         let text = filter.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.hasPrefix("db.") || text.hasPrefix("find("), let query = try? MongoQueryText.parse(text) else { return }
+        let named = Self.collection(inChain: text)
         write(query)
         // The field editor still holds the pasted text: put the caret at the end of the new one.
         if let editor = filter.currentEditor() {
@@ -116,6 +134,31 @@ final class QueryFields {
             editor.selectedRange = NSRange(location: (filter.stringValue as NSString).length, length: 0)
         }
         onSpread?()
+        if let named, let open = currentCollection?(), named != open {
+            onNote?(String(localized: "collection « \(named) » ignorée"))
+        }
+    }
+
+    /// The collection a chain names: `db.c.find`, `db["c"].find`, `db.getCollection("c").find`; nil for `find(…)`.
+    static func collection(inChain text: String) -> String? {
+        guard text.hasPrefix("db") else { return nil }
+        var rest = Substring(text.dropFirst(2))
+        func quoted(_ body: Substring) -> String? {
+            guard let quote = body.first, quote == "\"" || quote == "'" else { return nil }
+            let inner = body.dropFirst()
+            guard let end = inner.firstIndex(of: quote) else { return nil }
+            return String(inner[..<end])
+        }
+        if rest.hasPrefix(".getCollection(") {
+            return quoted(rest.dropFirst(".getCollection(".count).drop { $0 == " " })
+        }
+        if rest.hasPrefix("[") {
+            return quoted(rest.dropFirst().drop { $0 == " " })
+        }
+        guard rest.hasPrefix(".") else { return nil }
+        rest = rest.dropFirst()
+        let name = rest.prefix { $0 != "." && $0 != "(" && $0 != " " }
+        return name.isEmpty || name == "find" ? nil : String(name)
     }
 
     private static func read(_ text: String, label: String) throws -> MongoQuery {

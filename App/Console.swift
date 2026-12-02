@@ -80,8 +80,10 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
     private let openButton = NSButton(title: String(localized: "Ouvrir dans la table"), target: nil, action: nil)
     private let spinner = NSProgressIndicator()
     private lazy var stopButton: NSButton = {
-        let button = symbolButton("stop.fill", title: String(localized: "Arrêter"), tip: String(localized: "Arrêter le script en cours"), target: self, action: #selector(stopRun(_:)))
+        let button = symbolButton("stop.fill", title: String(localized: "Arrêter"), tip: String(localized: "Arrêter le script en cours (⌘. ou Échap)"), target: self, action: #selector(stopRun(_:)))
         button.contentTintColor = .systemRed
+        button.keyEquivalent = "."
+        button.keyEquivalentModifierMask = .command
         button.isHidden = true
         return button
     }()
@@ -90,17 +92,25 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
     private var running = false
     private var history: [String]
     private var historyIndex: Int?
+    /// What the editor held when ⌥↑ began going through the history: back past the newest entry.
+    private var historyDraft: String?
     private var productionGate: BulkProductionGate?
+    private var shellIfMade: MongoShell?
 
-    private static let historyKey = "Lucarne.consoleHistory"
+    /// Before each connection had its own history: read when a connection has none yet.
+    private static let legacyHistoryKey = "Lucarne.consoleHistory"
     private static let shownLimit = 50
+
+    /// The history of this connection's consoles.
+    private var historyKey: String { Self.legacyHistoryKey + "." + favorite.id }
 
     init(rpc: AppEngine, favorite: Favorite, database: String, initial: String? = nil) {
         self.rpc = rpc
         self.favorite = favorite
         self.database = database
-        history = UserDefaults.standard.stringArray(forKey: Self.historyKey) ?? []
-        let window = NSWindow(
+        history = UserDefaults.standard.stringArray(forKey: Self.legacyHistoryKey + "." + favorite.id)
+            ?? UserDefaults.standard.stringArray(forKey: Self.legacyHistoryKey) ?? []
+        let window = EscapeWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 640),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
@@ -110,6 +120,12 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
+        // Escape stops a running script; otherwise it does what it does in the editor.
+        window.onEscape = { [weak self] in
+            guard let self, self.running else { return false }
+            self.stopRun(nil)
+            return true
+        }
         build(initial: initial)
         updatePlace()
     }
@@ -120,6 +136,9 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        // A script still running stops with its window, and what was queued is dropped.
+        queue.removeAll()
+        shellIfMade?.cancel()
         onClose?()
     }
 
@@ -175,7 +194,8 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         editor.string = initial ?? ""
         editor.highlight()
         editor.onRun = { [weak self] all in all ? self?.runAll(nil) : self?.runCurrent(nil) }
-        editor.onHistory = { [weak self] step in self?.browseHistory(step) }
+        editor.onHistory = { [weak self] step in self?.browseHistory(step) ?? false }
+        editor.setAccessibilityLabel(String(localized: "Éditeur de commandes"))
         let editorScroll = NSScrollView()
         editorScroll.hasVerticalScroller = true
         editorScroll.documentView = editor
@@ -194,6 +214,7 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         outputTabs.target = self
         outputTabs.action = #selector(outputTabChanged(_:))
         outputTabs.controlSize = .small
+        outputTabs.setAccessibilityLabel(String(localized: "Affichage du résultat"))
         resultSummary.font = .systemFont(ofSize: 12, weight: .medium)
         resultSummary.textColor = .secondaryLabelColor
         resultSummary.lineBreakMode = .byTruncatingTail
@@ -209,6 +230,7 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
 
         output.isEditable = false
         output.isSelectable = true
+        output.setAccessibilityLabel(String(localized: "Sortie de la console"))
         output.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
         output.textContainerInset = NSSize(width: 8, height: 8)
         output.isVerticallyResizable = true
@@ -274,8 +296,12 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         print(String(localized: "Console sur \(favorite.name) › \(database)."), style: .note)
         print(String(localized: "⌘↩ exécute la commande sous le curseur (ou la sélection), ⇧⌘↩ tout le script, ⌥↑ ⌥↓ l’historique."), style: .note)
         print(String(localized: "Shell JavaScript à la mongosh : variables, fonctions, boucles, find(…).forEach(…), aggregate([…]).toArray(), print, printjson, ObjectId, ISODate, use <base>, show collections. Les variables restent d’une exécution à l’autre."), style: .note)
-        if favorite.production {
-            print(String(localized: "Production : chaque écriture demande le nom de la base."), style: .warning)
+        if favorite.readOnly {
+            print(String(localized: "Lecture seule : toute écriture est refusée."), style: .warning)
+        } else if favorite.production {
+            print(String(localized: "Production : à chaque exécution, la première écriture sur une base demande de taper son nom ; une écriture sur toute une collection le demande à chaque fois."), style: .warning)
+        } else {
+            print(String(localized: "updateMany et deleteMany sans filtre demandent confirmation."), style: .note)
         }
     }
 
@@ -361,8 +387,12 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    /// The output, the summary and the documents of the table.
     @objc private func clearOutput(_ sender: Any?) {
         output.string = ""
+        resultSummary.stringValue = ""
+        resultSummary.textColor = .secondaryLabelColor
+        resultsTable.show(documents: [], fields: [])
     }
 
     // MARK: Running
@@ -394,8 +424,9 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
             history.append(statement)
         }
         history = Array(history.suffix(200))
-        UserDefaults.standard.set(history, forKey: Self.historyKey)
+        UserDefaults.standard.set(history, forKey: historyKey)
         historyIndex = nil
+        historyDraft = nil
         next()
     }
 
@@ -418,13 +449,41 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func browseHistory(_ step: Int) {
-        guard !history.isEmpty else { return }
-        let index = max(0, min(history.count - 1, (historyIndex ?? history.count) + step))
-        historyIndex = index
-        editor.string = history[index]
-        editor.highlight()
+    /// ⌥↑ on the first line, ⌥↓ on the last: the previous or next command of the history; past the newest, the
+    /// text that was there before. False elsewhere: the keys move the caret as usual.
+    private func browseHistory(_ step: Int) -> Bool {
+        let text = editor.string as NSString
+        let selection = editor.selectedRange()
+        if step < 0 {
+            guard text.range(of: "\n", range: NSRange(location: 0, length: selection.location)).location == NSNotFound else { return false }
+        } else {
+            let end = NSMaxRange(selection)
+            guard text.range(of: "\n", range: NSRange(location: end, length: text.length - end)).location == NSNotFound else { return false }
+        }
+        guard !history.isEmpty else { return true }
+        let replacement: String
+        if let current = historyIndex {
+            let index = current + step
+            if index >= history.count {
+                replacement = historyDraft ?? ""
+                historyIndex = nil
+                historyDraft = nil
+            } else {
+                historyIndex = max(0, index)
+                replacement = history[max(0, index)]
+            }
+        } else {
+            guard step < 0 else { return true }
+            historyDraft = editor.string
+            historyIndex = history.count - 1
+            replacement = history[history.count - 1]
+        }
+        guard replacement != editor.string else { return true }
+        // Through the text system: ⌘Z brings back what was replaced.
+        editor.insertText(replacement, replacementRange: NSRange(location: 0, length: text.length))
         editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+        editor.scrollRangeToVisible(editor.selectedRange())
+        return true
     }
 
     @objc private func openInTable(_ sender: Any?) {
@@ -432,7 +491,14 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
         onOpenInTable?(database, lastFind.collection, lastFind.query)
     }
 
-    private lazy var shell: MongoShell = {
+    private var shell: MongoShell {
+        if let shellIfMade { return shellIfMade }
+        let shell = makeShell()
+        shellIfMade = shell
+        return shell
+    }
+
+    private func makeShell() -> MongoShell {
         let shell = MongoShell(rpc: rpc, favorite: favorite, database: database)
         shell.onPrint = { [weak self] text, style in
             switch style {
@@ -456,12 +522,12 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
             self?.updatePlace()
         }
         shell.onWrote = { [weak self] database, collection in self?.onWrote?(database, collection) }
-        shell.confirm = { [weak self] message, requireName, _, answer in
+        shell.confirm = { [weak self] message, requireName, database, answer in
             guard let self else { return answer(false) }
-            self.confirm(message, requireName: requireName, then: answer)
+            self.confirm(message, requireName: requireName, database: database, then: answer)
         }
         return shell
-    }()
+    }
 
     /// The collection of `db.getCollection("name").find(…)`, as the shell writes a find for the table.
     private static func collectionName(in query: String) -> String? {
@@ -479,15 +545,16 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func stopRun(_ sender: Any?) {
+        guard running else { return }
         shell.cancel()
         queue.removeAll()
-        print(String(localized: "arrêt demandé : la commande en cours s’arrête à son prochain appel à la base"), style: .warning)
+        print(String(localized: "arrêt demandé"), style: .warning)
     }
 
 
-    /// Asks before a write: on production (or for `requireName`), the database name must be typed.
-    private func confirm(_ question: String, requireName: Bool, always: Bool = true, then: @escaping (Bool) -> Void) {
-        guard let window, always || requireName else { return then(true) }
+    /// Asks before a write on `database` (the one written to): with `requireName`, its name must be typed.
+    private func confirm(_ question: String, requireName: Bool, database: String, then: @escaping (Bool) -> Void) {
+        guard let window else { return then(false) }
         let alert = NSAlert()
         alert.alertStyle = requireName ? .critical : .warning
         alert.messageText = question
@@ -507,9 +574,8 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
             field = input
         }
         alert.beginSheetModal(for: window) { [weak self] response in
-            guard let self else { return }
-            self.productionGate = nil
-            then(response == .alertFirstButtonReturn && (!requireName || field?.stringValue == self.database))
+            self?.productionGate = nil
+            then(response == .alertFirstButtonReturn && (!requireName || field?.stringValue == database))
         }
     }
 }
@@ -517,7 +583,8 @@ final class ConsoleController: NSWindowController, NSWindowDelegate {
 /// The console's editor: ⌘↩ runs, ⇧⌘↩ runs all, ⌥↑ ⌥↓ go through the history.
 final class ConsoleEditor: NSTextView {
     var onRun: ((Bool) -> Void)?
-    var onHistory: ((Int) -> Void)?
+    /// ⌥↑ (-1) or ⌥↓ (1); true when the history took the keys.
+    var onHistory: ((Int) -> Bool)?
 
     override func keyDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -525,8 +592,8 @@ final class ConsoleEditor: NSTextView {
             onRun?(flags.contains(.shift))
             return
         }
-        if flags.contains(.option), event.keyCode == 126 || event.keyCode == 125 {
-            onHistory?(event.keyCode == 126 ? -1 : 1)
+        if flags.contains(.option), !flags.contains(.shift), event.keyCode == 126 || event.keyCode == 125,
+           onHistory?(event.keyCode == 126 ? -1 : 1) == true {
             return
         }
         super.keyDown(with: event)

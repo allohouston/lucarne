@@ -86,6 +86,9 @@ final class ExportController: NSObject {
     private let typesPopup = NSPopUpButton()
     private let gzipBox = NSButton(checkboxWithTitle: String(localized: "Compresser (--gzip)"), target: nil, action: nil)
     private let optionsRow = NSStackView()
+    /// A note under the format's options, on its own line so that it wraps instead of being cut.
+    private let optionsNote = NSTextField(wrappingLabelWithString: "")
+    private var productionGate: BulkProductionGate?
     private let copyOptions = NSStackView()
     private let targetPopup = NSPopUpButton()
     private let targetDatabase = NSComboBox()
@@ -123,7 +126,7 @@ final class ExportController: NSObject {
 
     private func showSheet() {
         guard let parent else { return }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
+        let window = ReturnSheetWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
         var rows: [NSView] = []
 
         let accent = favoriteColor(source.favorite.color)
@@ -148,6 +151,9 @@ final class ExportController: NSObject {
         optionsRow.spacing = 8
         optionsRow.alignment = .centerY
         rows.append(optionsRow)
+        optionsNote.font = .systemFont(ofSize: 11)
+        optionsNote.textColor = .secondaryLabelColor
+        rows.append(optionsNote)
         rows.append(copyChoice())
 
         let cancel = NSButton(title: String(localized: "Annuler"), target: self, action: #selector(cancelSheet(_:)))
@@ -155,6 +161,9 @@ final class ExportController: NSObject {
         exportButton.target = self
         exportButton.action = #selector(confirmSheet(_:))
         exportButton.keyEquivalent = "\r"
+        // Return exports and Escape cancels from any control: the sheet drops the button's key equivalent.
+        window.returnButton = exportButton
+        window.cancelButton = cancel
         let buttons = NSStackView(views: [NSView(), cancel, exportButton])
         buttons.spacing = 8
         rows.append(buttons)
@@ -431,31 +440,33 @@ final class ExportController: NSObject {
             field.font = .systemFont(ofSize: 12)
             return field
         }
+        var note = ""
         switch format {
         case .csv:
             optionsRow.addArrangedSubview(label(String(localized: "Séparateur :")))
             optionsRow.addArrangedSubview(separatorPopup)
+            note = String(localized: "Colonnes détectées sur les 1 000 premiers documents.")
         case .json, .jsonLines:
             optionsRow.addArrangedSubview(label(String(localized: "Valeurs :")))
             optionsRow.addArrangedSubview(typesPopup)
         case .bson:
             optionsRow.addArrangedSubview(gzipBox)
         case .xlsx:
-            optionsRow.addArrangedSubview(label(String(localized: "Colonnes détectées sur les 1 000 premiers documents de chaque collection.")))
+            note = String(localized: "Colonnes détectées sur les 1 000 premiers documents de chaque collection.")
         case .collection:
             break
         }
-        optionsRow.isHidden = format == .collection
+        optionsRow.isHidden = optionsRow.arrangedSubviews.isEmpty
+        optionsNote.stringValue = note
+        optionsNote.isHidden = note.isEmpty
         copyOptions.isHidden = format != .collection
         exportButton.title = format == .collection ? String(localized: "Copier") : String(localized: "Exporter…")
+        updateExportButton()
+        // Every row in place before the sheet takes its size: nothing is added after, nothing is cut.
         if let content = sheet?.contentView {
             content.layoutSubtreeIfNeeded()
             sheet?.setContentSize(content.fittingSize)
         }
-        if format == .csv {
-            optionsRow.addArrangedSubview(label(String(localized: "Colonnes détectées sur les 1 000 premiers documents.")))
-        }
-        updateExportButton()
     }
 
     @objc private func collectionToggled(_ sender: NSButton) {
@@ -539,25 +550,32 @@ final class ExportController: NSObject {
             alert.beginSheetModal(for: sheet)
             return
         }
-        closeSheet()
-        guard favorite.production, let parent else {
+        guard favorite.production, let sheet else {
+            closeSheet()
             DispatchQueue.main.async { self.runCopy(plan, target) }
             return
         }
-        // Writing into production: the database name typed, as for any other bulk write there.
+        // Writing into production: the database name typed, as for any other bulk write there. « Copier » stays
+        // disabled until it matches; Annuler goes back to the export sheet.
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = String(localized: "Copier vers la production « \(favorite.name) » ?")
-        alert.informativeText = String(localized: "Tapez le nom de la base (\(database)) pour confirmer.")
+        alert.informativeText = String(localized: "Production : tapez « \(database) » pour confirmer.")
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
         field.placeholderString = database
+        field.setAccessibilityLabel(String(localized: "Nom de la base de données"))
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
         alert.addButton(withTitle: String(localized: "Copier"))
         alert.addButton(withTitle: String(localized: "Annuler"))
-        alert.beginSheetModal(for: parent) { [weak self] response in
+        let gate = BulkProductionGate(expected: database, confirmButton: alert.buttons[0])
+        productionGate = gate
+        field.delegate = gate
+        alert.beginSheetModal(for: sheet) { [weak self] response in
             guard let self else { return }
-            guard response == .alertFirstButtonReturn, field.stringValue == database else { return self.finish(nil, ok: true) }
+            self.productionGate = nil
+            guard response == .alertFirstButtonReturn, field.stringValue == database else { return }
+            self.closeSheet()
             DispatchQueue.main.async { self.runCopy(plan, target) }
         }
     }
@@ -566,8 +584,15 @@ final class ExportController: NSObject {
         showProgress()
         let started = Date()
         var inserted = 0, replaced = 0, skipped = 0, indexes = 0
+        // A cancelled copy may have written some documents already: the sidebar lists the target again.
+        let cancelledCopy = { [weak self] in
+            guard let self else { return }
+            self.onCopied?(target.favorite.id, target.database)
+            let written = countText(inserted + replaced, one: String(localized: "document écrit"), many: String(localized: "documents écrits"))
+            self.finish(String(localized: "copie annulée (\(written))"), ok: true)
+        }
         func next(_ position: Int) {
-            guard !cancelled else { return finish(String(localized: "copie annulée"), ok: true) }
+            guard !cancelled else { return cancelledCopy() }
             guard position < plan.collections.count else {
                 onCopied?(target.favorite.id, target.database)
                 let seconds = String(format: "%.1f", Date().timeIntervalSince(started))
@@ -604,7 +629,7 @@ final class ExportController: NSObject {
             rpc.request(method: "documents.count", params: countParams) { [weak self] result in
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    guard !self.cancelled else { return self.finish(String(localized: "copie annulée"), ok: true) }
+                    guard !self.cancelled else { return cancelledCopy() }
                     let expected = (try? result.get()).flatMap { intValue(($0 as? [String: Any])?["count"]) }
                     if let expected {
                         self.progressBar.isIndeterminate = false
@@ -635,10 +660,19 @@ final class ExportController: NSObject {
                                     indexes += intValue(object?["indexes"]) ?? 0
                                     next(position + 1)
                                 case .failure(let error):
+                                    if self.cancelled { return cancelledCopy() }
                                     self.onCopied?(target.favorite.id, target.database)
+                                    let reason = error.localizedDescription
+                                    guard plan.collections.count > 1 else {
+                                        return self.finish(String(localized: "copie interrompue : \(reason)"), ok: false)
+                                    }
+                                    // A whole database: which collection stopped it, and what is already written.
+                                    let rank = position + 1
+                                    let total = plan.collections.count
+                                    let written = countText(inserted + replaced, one: String(localized: "document déjà écrit"), many: String(localized: "documents déjà écrits"))
                                     self.finish(
-                                        self.cancelled ? String(localized: "copie annulée") : String(localized: "copie interrompue : \(error.localizedDescription)"),
-                                        ok: self.cancelled
+                                        String(localized: "copie interrompue sur « \(collection) » (\(rank) / \(total)) : \(reason) — \(written) dans les collections précédentes"),
+                                        ok: false
                                     )
                                 }
                             }
@@ -740,6 +774,11 @@ final class ExportController: NSObject {
                         let result = Result { try XLSXPackage.write(sheets: sheets, to: target) }
                         DispatchQueue.main.async {
                             cleanUp()
+                            // Cancelled while the workbook was written: the file is not kept, nothing is reported as done.
+                            if self.cancelled {
+                                try? FileManager.default.removeItem(at: target)
+                                return self.finish(String(localized: "export annulé"), ok: true)
+                            }
                             if case .failure(let error) = result {
                                 try? FileManager.default.removeItem(at: target)
                                 return self.finish(String(localized: "export interrompu : \(error.localizedDescription)"), ok: false)
@@ -922,7 +961,7 @@ final class ExportController: NSObject {
 
     private func showProgress() {
         guard let parent else { return }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 110), styleMask: [.titled], backing: .buffered, defer: false)
+        let window = ReturnSheetWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 110), styleMask: [.titled], backing: .buffered, defer: false)
         progressTitle.font = .systemFont(ofSize: 13, weight: .semibold)
         progressTitle.lineBreakMode = .byTruncatingMiddle
         progressBar.isIndeterminate = true
@@ -934,6 +973,7 @@ final class ExportController: NSObject {
         let cancel = NSButton(title: String(localized: "Annuler"), target: self, action: #selector(cancel(_:)))
         cancel.bezelStyle = .rounded
         cancel.keyEquivalent = "\u{1b}"
+        window.cancelButton = cancel
         let bottom = NSStackView(views: [progressLabel, NSView(), cancel])
         let stack = NSStackView(views: [progressTitle, progressBar, bottom])
         stack.orientation = .vertical

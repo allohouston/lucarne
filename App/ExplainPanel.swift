@@ -9,7 +9,7 @@ final class ExplainPanelController: NSWindowController {
     private var rawHeight: NSLayoutConstraint?
 
     init(explain: [String: Any], namespace: String, filter: String) {
-        let window = NSWindow(
+        let window = EscapeWindow(
             contentRect: NSRect(x: 0, y: 0, width: 620, height: 300),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
@@ -19,6 +19,10 @@ final class ExplainPanelController: NSWindowController {
         window.minSize = NSSize(width: 480, height: 240)
         window.isReleasedWhenClosed = false
         super.init(window: window)
+        window.onEscape = { [weak window] in
+            window?.close()
+            return true
+        }
 
         let summary = ExplainSummary(explain: explain)
         let headline = NSTextField(labelWithString: Self.headline(summary))
@@ -108,15 +112,28 @@ final class ExplainPanelController: NSWindowController {
         return summary.stages.first.map { String(localized: "Plan : \($0)") } ?? String(localized: "Plan inconnu")
     }
 
+    /// The advice that goes with each case of `headline`.
     private static func advice(_ summary: ExplainSummary) -> String {
         if summary.collectionScan {
             return String(localized: "Chaque document de la collection est lu pour trouver ceux qui correspondent. Sur une grosse collection, un index sur les champs du filtre évite ce parcours.")
         }
-        if let ratio = summary.examinedPerReturned, ratio > 10 {
-            let average = Int(ratio)
-            return String(localized: "L’index ne filtre qu’en partie : le serveur examine en moyenne \(average) documents par document renvoyé. Un index qui couvre plus de champs du filtre serait plus sélectif.")
+        if !summary.indexes.isEmpty {
+            if let ratio = summary.examinedPerReturned, ratio > 10 {
+                let average = Int(ratio)
+                return String(localized: "L’index ne filtre qu’en partie : le serveur examine en moyenne \(average) documents par document renvoyé. Un index qui couvre plus de champs du filtre serait plus sélectif.")
+            }
+            return String(localized: "Le filtre est servi par un index.")
         }
-        return String(localized: "Le filtre est servi par un index.")
+        if summary.stages.contains("EOF") {
+            return String(localized: "La collection n’existe pas dans cette base : vérifiez son nom. Aucun document n’est lu.")
+        }
+        if summary.stages.contains("IDHACK") || summary.stages.contains("EXPRESS_IXSCAN") || summary.stages.contains("EXPRESS_CLUSTERED_IXSCAN") {
+            return String(localized: "Recherche directe sur _id : le serveur va droit au document, sans parcours.")
+        }
+        if !summary.stages.isEmpty {
+            return String(localized: "Le plan ne nomme pas d’index : voyez ses étapes ci-dessous, et le JSON brut pour le détail.")
+        }
+        return String(localized: "Le serveur n’a pas renvoyé de plan lisible : le JSON brut montre sa réponse.")
     }
 
     private static func row(_ title: String, _ value: String, alert: Bool = false) -> [NSView] {
@@ -150,5 +167,19 @@ final class ExplainPanelController: NSWindowController {
 
     @objc private func closePanel(_ sender: Any?) {
         close()
+    }
+}
+
+/// A window that offers Escape to its owner before anything else: `onEscape` answers whether it took the key.
+final class EscapeWindow: NSWindow {
+    var onEscape: (() -> Bool)?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.keyCode == 53, attachedSheet == nil,
+           event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+           onEscape?() == true {
+            return
+        }
+        super.sendEvent(event)
     }
 }
