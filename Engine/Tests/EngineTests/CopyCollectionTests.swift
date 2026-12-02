@@ -69,13 +69,24 @@ final class CopyCollectionTests: XCTestCase {
         let none = try await call(engine, "journal.operations", ["connection": "local"]) as? [String: Any]
         XCTAssertEqual((none?["operations"] as? [[String: Any]])?.count, 0)
 
-        // Replacing, journaled (production): the replaced documents go to the journal first.
-        let journaled = try await copy(engine, base.merging(["mode": "replace", "journal": true]) { $1 })
+        // Replacing, journaled (production), more documents than the journal's cap: refused until overridden.
+        engine.journalLimit = 1_000
+        do {
+            _ = try await copy(engine, base.merging(["mode": "replace", "journal": true]) { $1 })
+            XCTFail("a journaled copy over the cap must ask first")
+        } catch let SwiftEngineError.overJournalLimit(count, limit) {
+            XCTAssertEqual(count, 2_600)
+            XCTAssertEqual(limit, 1_000)
+        }
+        // Accepted: the replaced documents go to the journal first, all in ONE operation of kind « copy ».
+        let journaled = try await copy(engine, base.merging(["mode": "replace", "journal": true, "overrideJournalLimit": true]) { $1 })
         XCTAssertEqual(journaled["replaced"] as? Int, 2_600)
         let operations = try await call(engine, "journal.operations", ["connection": "local"]) as? [String: Any]
-        let pastes = (operations?["operations"] as? [[String: Any]]) ?? []
-        XCTAssertFalse(pastes.isEmpty)
-        XCTAssertEqual(pastes.compactMap { $0["documentCount"] as? Int }.reduce(0, +), 2_600)
+        let copies = (operations?["operations"] as? [[String: Any]]) ?? []
+        XCTAssertEqual(copies.count, 1)
+        XCTAssertEqual(copies.first?["kind"] as? String, "copy")
+        XCTAssertEqual(copies.first?["documentCount"] as? Int, 2_600)
+        XCTAssertEqual(copies.first?["status"] as? String, "applied")
     }
 
     // MARK: - Benchmark

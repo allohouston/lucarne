@@ -22,6 +22,8 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
     private var productionGate: BulkProductionGate?
     /// Each reload and each new selection drops the answer of the one before.
     private var operationsToken = 0
+    /// Over the empty list of operations, once it has loaded with nothing in it.
+    private let emptyLabel = NSTextField(labelWithString: String(localized: "Aucune écriture journalisée sur cette connexion."))
     private var documentsToken = 0
 
     init(rpc: AppEngine, favorite: Favorite, collection: (database: String, collection: String)?) {
@@ -56,6 +58,18 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         let operationsScroll = scroll(operationsTable, columns: [
             ("date", String(localized: "Date"), 200), ("kind", String(localized: "Opération"), 160), ("collection", String(localized: "Collection"), 180),
             ("filter", String(localized: "Filtre"), 220), ("count", String(localized: "Documents"), 80), ("status", String(localized: "Statut"), 100),
+        ])
+        emptyLabel.font = .systemFont(ofSize: 13, weight: .regular)
+        emptyLabel.textColor = .secondaryLabelColor
+        emptyLabel.alignment = .center
+        emptyLabel.isHidden = true
+        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
+        operationsScroll.addSubview(emptyLabel)
+        NSLayoutConstraint.activate([
+            emptyLabel.centerXAnchor.constraint(equalTo: operationsScroll.centerXAnchor),
+            emptyLabel.centerYAnchor.constraint(equalTo: operationsScroll.centerYAnchor, constant: 10),
+            emptyLabel.leadingAnchor.constraint(greaterThanOrEqualTo: operationsScroll.leadingAnchor, constant: 12),
+            emptyLabel.trailingAnchor.constraint(lessThanOrEqualTo: operationsScroll.trailingAnchor, constant: -12),
         ])
         let documentsScroll = scroll(documentsTable, columns: [("_id", "_id", 160), ("document", String(localized: "Document"), 260)])
         jsonView.isEditable = false
@@ -173,6 +187,10 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
                 case .success(let value):
                     self.operations = ((value as? [String: Any])?["operations"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
                     self.operationsTable.reloadData()
+                    self.emptyLabel.stringValue = self.collection != nil && self.scopePopup.indexOfSelectedItem == 0
+                        ? String(localized: "Aucune écriture journalisée sur cette collection.")
+                        : String(localized: "Aucune écriture journalisée sur cette connexion.")
+                    self.emptyLabel.isHidden = !self.operations.isEmpty
                     let row = self.operations.firstIndex { intValue($0["id"]) == operation } ?? (self.operations.isEmpty ? nil : 0)
                     if let row {
                         self.operationsTable.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
@@ -184,6 +202,7 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
                 case .failure(let error):
                     self.operations = []
                     self.operationsTable.reloadData()
+                    self.emptyLabel.isHidden = true
                     self.loadDocuments()
                     self.show(error.localizedDescription, ok: false)
                 }
@@ -254,7 +273,7 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         case "kind": return (Self.kindText(operation["kind"] as? String), .labelColor)
         case "collection": return ("\(operation["database"] as? String ?? "").\(operation["collection"] as? String ?? "")", .labelColor)
         case "filter": return (cellText(operation["filter"]), .labelColor)
-        case "count": return (String(intValue(operation["documentCount"]) ?? 0), .labelColor)
+        case "count": return (grouped(intValue(operation["documentCount"]) ?? 0), .labelColor)
         default:
             let status = operation["status"] as? String
             return (Self.statusText(status), status == "applied" ? .labelColor : (status == "failed" ? .systemRed : .systemOrange))
@@ -274,6 +293,8 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         case "deleteMany": return String(localized: "Suppression en masse")
         case "restore": return String(localized: "Restauration")
         case "paste": return String(localized: "Collage (remplacement)")
+        case "copy": return String(localized: "Copie de collection (remplacement)")
+        case "import": return String(localized: "Import (remplacement)")
         default: return kind ?? ""
         }
     }

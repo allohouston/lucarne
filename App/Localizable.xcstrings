@@ -15936,6 +15936,870 @@
           }
         }
       }
+    },
+    "Onglet suivant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next Tab"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onglet suivant"
+          }
+        }
+      }
+    },
+    "Onglet précédent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous Tab"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onglet précédent"
+          }
+        }
+      }
+    },
+    "connexion annulée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "connection cancelled"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "connexion annulée"
+          }
+        }
+      }
+    },
+    "Connexion à « %@ »…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting to “%@”…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion à « %@ »…"
+          }
+        }
+      }
+    },
+    "Tunnel SSH par « %@ », puis le serveur MongoDB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH tunnel through “%@”, then the MongoDB server"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tunnel SSH par « %@ », puis le serveur MongoDB"
+          }
+        }
+      }
+    },
+    "Serveur MongoDB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MongoDB server"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveur MongoDB"
+          }
+        }
+      }
+    },
+    "Connexion en cours" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion en cours"
+          }
+        }
+      }
+    },
+    "%lld s" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld s"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld s"
+          }
+        }
+      }
+    },
+    "L’hôte SSH ne répond pas encore. S’il n’est joignable que par un VPN, vérifiez que le VPN est connecté." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The SSH host is not answering yet. If it can only be reached through a VPN, check that the VPN is connected."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’hôte SSH ne répond pas encore. S’il n’est joignable que par un VPN, vérifiez que le VPN est connecté."
+          }
+        }
+      }
+    },
+    "Le serveur ne répond pas encore. Vérifiez le réseau, ou le VPN si le serveur en demande un." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server is not answering yet. Check the network, or the VPN if the server needs one."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur ne répond pas encore. Vérifiez le réseau, ou le VPN si le serveur en demande un."
+          }
+        }
+      }
+    },
+    "La copie peut remplacer jusqu’à %@ documents de production" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copy may replace up to %@ production documents"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copie peut remplacer jusqu’à %@ documents de production"
+          }
+        }
+      }
+    },
+    "C’est plus que le plafond du journal (%@). L’ancienne version de chaque document remplacé sera quand même enregistrée dans le journal, en une seule opération restaurable : cela peut être long et occuper beaucoup d’espace disque." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That is more than the journal cap (%@). The former version of every replaced document will still be saved to the journal, as one restorable operation: it can take long and use a lot of disk space."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’est plus que le plafond du journal (%@). L’ancienne version de chaque document remplacé sera quand même enregistrée dans le journal, en une seule opération restaurable : cela peut être long et occuper beaucoup d’espace disque."
+          }
+        }
+      }
+    },
+    "Copier quand même" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Anyway"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier quand même"
+          }
+        }
+      }
+    },
+    "en attente : plafond du journal dépassé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "waiting: journal cap exceeded"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en attente : plafond du journal dépassé"
+          }
+        }
+      }
+    },
+    "copie non lancée : plafond du journal" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copy not started: journal cap"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copie non lancée : plafond du journal"
+          }
+        }
+      }
+    },
+    "« %@ » est encore ouverte avec ses anciens réglages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is still open with its former settings"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est encore ouverte avec ses anciens réglages"
+          }
+        }
+      }
+    },
+    "Lecture seule n’est pas encore appliquée : les écritures restent possibles." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read-only is not applied yet: writes are still possible."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecture seule n’est pas encore appliquée : les écritures restent possibles."
+          }
+        }
+      }
+    },
+    "Les écritures restent refusées jusqu’à la reconnexion." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writes stay refused until reconnecting."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les écritures restent refusées jusqu’à la reconnexion."
+          }
+        }
+      }
+    },
+    "Les changements d’URI, d’utilisateur, de tunnel SSH ou de délais s’appliquent à la reconnexion." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes to the URI, user, SSH tunnel or timeouts apply when reconnecting."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les changements d’URI, d’utilisateur, de tunnel SSH ou de délais s’appliquent à la reconnexion."
+          }
+        }
+      }
+    },
+    "Plus tard" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Later"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus tard"
+          }
+        }
+      }
+    },
+    "limite : un nombre entier d’au moins 1" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "limit: a whole number of at least 1"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "limite : un nombre entier d’au moins 1"
+          }
+        }
+      }
+    },
+    "%@ invalide : %@ (ligne %lld, colonne %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "invalid %@: %@ (line %lld, column %lld)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ invalide : %@ (ligne %lld, colonne %lld)"
+          }
+        }
+      }
+    },
+    "%@ premiers documents (Limite) : augmentez la limite pour voir la suite" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "first %@ documents (Limit): raise the limit to see more"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ premiers documents (Limite) : augmentez la limite pour voir la suite"
+          }
+        }
+      }
+    },
+    "Requête récente" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent Query"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requête récente"
+          }
+        }
+      }
+    },
+    "requête précédente rétablie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "previous query restored"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "requête précédente rétablie"
+          }
+        }
+      }
+    },
+    "Abandonner les modifications non enregistrées ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard the unsaved changes?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abandonner les modifications non enregistrées ?"
+          }
+        }
+      }
+    },
+    "Des cellules modifiées ne sont pas enregistrées. ⌘S les enregistre ; continuer les abandonne." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edited cells are not saved. ⌘S saves them; going on discards them."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Des cellules modifiées ne sont pas enregistrées. ⌘S les enregistre ; continuer les abandonne."
+          }
+        }
+      }
+    },
+    "Abandonner" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abandonner"
+          }
+        }
+      }
+    },
+    "document enregistré" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document saved"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document enregistré"
+          }
+        }
+      }
+    },
+    "documents enregistrés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "documents saved"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "documents enregistrés"
+          }
+        }
+      }
+    },
+    "Lecture…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecture…"
+          }
+        }
+      }
+    },
+    "Retirer le mot de passe enregistré…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Saved Password…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer le mot de passe enregistré…"
+          }
+        }
+      }
+    },
+    "Retirer le mot de passe enregistré de « %@ » ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the saved password of “%@”?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer le mot de passe enregistré de « %@ » ?"
+          }
+        }
+      }
+    },
+    "Il est supprimé du trousseau macOS. Pour vous connecter, il faudra le saisir à nouveau." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is deleted from the macOS Keychain. You will need to type it again to connect."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il est supprimé du trousseau macOS. Pour vous connecter, il faudra le saisir à nouveau."
+          }
+        }
+      }
+    },
+    "%@ s (réglage)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s (setting)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s (réglage)"
+          }
+        }
+      }
+    },
+    "%@ s (défaut)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s (default)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s (défaut)"
+          }
+        }
+      }
+    },
+    "aucun (défaut)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "none (default)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aucun (défaut)"
+          }
+        }
+      }
+    },
+    "Autoriser les opérations destructives ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow destructive operations?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser les opérations destructives ?"
+          }
+        }
+      }
+    },
+    "Les menus permettront de supprimer des bases, des collections et des index, et de vider des collections, sur toutes les connexions qui ne sont pas en lecture seule. Ces opérations ne s’annulent pas depuis le journal." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menus will let you drop databases, collections and indexes, and empty collections, on every connection that is not read-only. These operations cannot be undone from the journal."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les menus permettront de supprimer des bases, des collections et des index, et de vider des collections, sur toutes les connexions qui ne sont pas en lecture seule. Ces opérations ne s’annulent pas depuis le journal."
+          }
+        }
+      }
+    },
+    "Relancer Lucarne pour changer de langue ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relaunch Lucarne to change the language?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relancer Lucarne pour changer de langue ?"
+          }
+        }
+      }
+    },
+    "La nouvelle langue s’applique au prochain lancement de l’app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The new language applies the next time the app launches."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nouvelle langue s’applique au prochain lancement de l’app."
+          }
+        }
+      }
+    },
+    "Relancer maintenant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relaunch Now"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relancer maintenant"
+          }
+        }
+      }
+    },
+    "production" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "production"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "production"
+          }
+        }
+      }
+    },
+    "lecture seule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "read-only"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lecture seule"
+          }
+        }
+      }
+    },
+    "modifié, ⌘S pour enregistrer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "edited, ⌘S to save"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "modifié, ⌘S pour enregistrer"
+          }
+        }
+      }
+    },
+    "Aucun document ne correspond à cette requête." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No document matches this query."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun document ne correspond à cette requête."
+          }
+        }
+      }
+    },
+    "Entrer dans « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Step into “%@”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrer dans « %@ »"
+          }
+        }
+      }
+    },
+    "Aperçu : un clic sur une autre collection le remplace. Double-cliquez la collection dans la barre latérale pour le garder." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview: a click on another collection replaces it. Double-click the collection in the sidebar to keep it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aperçu : un clic sur une autre collection le remplace. Double-cliquez la collection dans la barre latérale pour le garder."
+          }
+        }
+      }
+    },
+    "%@, %@, aperçu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, %@, preview"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, %@, aperçu"
+          }
+        }
+      }
+    },
+    "Aucune collection ne correspond." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No collection matches."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune collection ne correspond."
+          }
+        }
+      }
+    },
+    "Aucune écriture journalisée sur cette connexion." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No write logged on this connection."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune écriture journalisée sur cette connexion."
+          }
+        }
+      }
+    },
+    "Aucune écriture journalisée sur cette collection." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No write logged on this collection."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune écriture journalisée sur cette collection."
+          }
+        }
+      }
+    },
+    "Copie de collection (remplacement)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collection copy (replace)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copie de collection (remplacement)"
+          }
+        }
+      }
+    },
+    "Import (remplacement)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import (replace)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import (remplacement)"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

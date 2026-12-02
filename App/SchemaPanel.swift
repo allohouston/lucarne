@@ -22,6 +22,12 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
     private var sampled = 0
     private var token = 0
     private static let sizes = [100, 1_000, 10_000]
+    private static let frameName = "Lucarne.SchemaPanel"
+    private var closeObserver: NSObjectProtocol?
+
+    deinit {
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+    }
 
     init(rpc: AppEngine, favorite: Favorite, database: String, collection: String) {
         self.rpc = rpc
@@ -37,7 +43,16 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
         window.title = String(localized: "Schéma · \(database).\(collection)")
         window.minSize = NSSize(width: 600, height: 300)
         window.isReleasedWhenClosed = false
+        // Where it was last left; centred the first time.
+        if !window.setFrameUsingName(Self.frameName) { window.center() }
+        window.setFrameAutosaveName(Self.frameName)
         super.init(window: window)
+        // The next panel (another collection) takes the name over: this one lets it go once closed.
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: window, queue: .main
+        ) { [weak window] _ in
+            window?.setFrameAutosaveName("")
+        }
         window.onEscape = { [weak window] in
             window?.close()
             return true

@@ -620,6 +620,8 @@ public final class SwiftEngine {
                 } else {
                     documents = try Self.pastedDocuments(try Self.required(params, "text"))
                 }
+                var params = params
+                if params["journalKind"] == nil { params["journalKind"] = "import" }
                 return try await self.writeDocuments(documents, id: id, database: database, collection: collection, params: params)
             }
         case "journal.operations":
@@ -844,14 +846,23 @@ public final class SwiftEngine {
             // An empty target (a new collection, or one just dropped): nothing to look up before inserting.
             let empty = targetCount == 0
             let journaled = params["journal"] as? Bool != false
+            // Replacing into a collection holding more documents than the journal's cap: say so before anything is
+            // written; the request comes back with `overrideJournalLimit` once the user accepted.
+            if replace, journaled, params["overrideJournalLimit"] as? Bool != true, targetCount > self.journalLimit {
+                throw SwiftEngineError.overJournalLimit(count: targetCount, limit: self.journalLimit)
+            }
+            var journalOperation: Int64?
             var read = 0, inserted = 0, replaced = 0, skipped = 0
             /// Writes one batch; returns what it inserted, replaced and skipped.
             func write(_ batch: [Document]) async throws -> (Int, Int, Int) {
                 let byId: Document = replace || !empty ? ["_id": ["$in": Self.idArray(batch)] as Document] : [:]
                 if replace {
+                    var journalParams: [String: Any] = ["overrideJournalLimit": true]
+                    if let journalOperation { journalParams["journalOperation"] = journalOperation }
                     let entry: JournalEntry? = journaled
-                        ? try await self.journalMany("paste", target, targetId, targetDatabase, targetName, byId, ["overrideJournalLimit": true]).0
+                        ? try await self.journalMany("copy", target, targetId, targetDatabase, targetName, byId, journalParams).0
                         : nil
+                    if let entry { journalOperation = entry.operation }
                     let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
                         try await Self.upsertImages(batch, target, targetDatabase, targetName)
                     }
@@ -971,8 +982,9 @@ public final class SwiftEngine {
             return ["inserted": inserted, "skipped": documents.count - fresh.count]
         case "replace":
             // The documents about to be replaced go to the journal first, as for any other write.
+            let kind = params["journalKind"] as? String ?? "paste"
             let (session, (entry, _)) = try await self.beforeWrite(id) { session in
-                try await self.journalMany("paste", session, id, database, collection, filter, params)
+                try await self.journalMany(kind, session, id, database, collection, filter, params)
             }
             let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
                 try await Self.upsertImages(documents, session, database, collection)
@@ -982,7 +994,10 @@ public final class SwiftEngine {
                     String(localized: "collage interrompu : certains des \(documents.count) documents ont peut-être été écrits : \(failure)", bundle: .module)
                 )
             }
-            return ["inserted": reply.upserted, "replaced": reply.restored - reply.upserted]
+            // The next batch of the same import passes it back, to journal into the same operation.
+            var answer: [String: Any] = ["inserted": reply.upserted, "replaced": reply.restored - reply.upserted]
+            if let entry { answer["journalOperation"] = entry.operation }
+            return answer
         default:
             throw SwiftEngineError.failure(String(localized: "mode manquant : check, skip ou replace", bundle: .module))
         }
@@ -1103,7 +1118,7 @@ public final class SwiftEngine {
 
     static func prepare(_ params: [String: Any]) async throws -> Prepared {
         let uri = try Self.required(params, "uri")
-        let ssh = try Self.sshRequest(params)
+        var ssh = try Self.sshRequest(params)
         if ssh != nil, uri.hasPrefix("mongodb+srv:") {
             throw SwiftEngineError.failure(String(localized: "mongodb+srv n’est pas pris en charge à travers un tunnel SSH.", bundle: .module))
         }
@@ -1114,14 +1129,14 @@ public final class SwiftEngine {
         }
         // NIOSSL refuses an IP address as server name; without this the error reads "Hôte injoignable.".
         if settings.useSSL, settings.hosts.contains(where: { Self.isIPAddress($0.hostname) }) {
-            throw SwiftEngineError.failure(String(localized: "TLS ne fonctionne pas avec une adresse IP : utilise le nom d’hôte du certificat.", bundle: .module))
+            throw SwiftEngineError.failure(String(localized: "TLS ne fonctionne pas avec une adresse IP : utilisez le nom d’hôte du certificat.", bundle: .module))
         }
         // MongoKitten ignores these options and always verifies: say so instead of failing on the handshake.
         if settings.useSSL, !settings.verifySSLCertificates || settings.queryParameters.contains(where: {
             Self.unverifiedTLSOptions.contains($0.key.lowercased()) && $0.value.lowercased() == "true"
         }) {
             throw SwiftEngineError.failure(
-                String(localized: "La vérification TLS ne peut pas être désactivée : choisis le certificat CA du serveur.", bundle: .module)
+                String(localized: "La vérification TLS ne peut pas être désactivée : choisissez le certificat CA du serveur.", bundle: .module)
             )
         }
         if let pem = params["caCertificate"] as? Data {
@@ -1149,6 +1164,8 @@ public final class SwiftEngine {
             settings.authenticationSource = settings.targetDatabase
         }
         let connectTimeout = try Self.optionalPositiveSeconds(params, key: "connectTimeout")
+        // The SSH host too waits that long at most: a host behind a VPN left off fails fast and says so.
+        ssh?.connectTimeout = connectTimeout
         let serverSelectionTimeout = try Self.optionalPositiveSeconds(params, key: "serverSelectionTimeout")
         let socketTimeout = try Self.optionalPositiveSeconds(params, key: "socketTimeout")
         if settings.queryParameters["connectTimeoutMS"] == nil {
@@ -1583,6 +1600,11 @@ public final class SwiftEngine {
         guard !documents.isEmpty else { return (nil, []) }
         let ids = documents.compactMap { $0["_id"] }
         guard let journal = try journal() else { return (nil, ids) }
+        // A later batch of a copy or an import: its documents join the operation of the first batch.
+        if let existing = Self.number(params["journalOperation"]).map({ Int64($0) }) {
+            try journal.append(operation: existing, documents: documents)
+            return (JournalEntry(journal: journal, operation: existing), ids)
+        }
         let operation = try journal.record(
             connection: connection,
             database: database,

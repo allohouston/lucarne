@@ -24,6 +24,12 @@ private struct Column {
     var isDocumentID = false // _id du document racine, en tête d'un champ ouvert en colonnes
 }
 
+private struct PendingEdit {
+    var text: String
+    /// The stored value the text replaces: its type decides how the text is read.
+    var original: Any?
+}
+
 private struct Crumb {
     var label: String
     var component: String
@@ -43,7 +49,13 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     var onSortCollection: ((String, Int) -> Void)?
     /// A click on a header sorted the documents on screen only: the column's name.
     var onLocalSort: ((String) -> Void)?
+    /// Asked before an action of the table drops the unsaved cell edits (a sort or a filter run on the server):
+    /// call the handler with true to go on (the edits are then dropped), false to stay. Nil: go on.
+    var confirmDiscardEdits: ((@escaping (Bool) -> Void) -> Void)?
+    /// Whether cells now hold unsaved edits (true when the first appears, false once none is left).
+    var onPendingEditsChange: ((Bool) -> Void)?
     var rootTitle = String(localized: "Documents")
+    fileprivate static let pendingTip = String(localized: "modifié, ⌘S pour enregistrer")
     private let table = DragTable()
     private let crumbBar = NSStackView()
     private var crumbHeight: NSLayoutConstraint!
@@ -66,7 +78,9 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     /// The rows on screen sorted on a column (click on its header): only what is loaded, not the collection.
     private var localSort: (path: [String], documentID: Bool, ascending: Bool)?
     private var expanded: [Set<[String]>] = [[]]
-    private var edits: [String: String] = [:]
+    /// Cells edited and left without Return (Tab, a click elsewhere): kept until ⌘S, by document (its index in
+    /// `documents`) then by Mongo path, so that a sort, an expansion or a Step Into keeps them on their cell.
+    private var edits: [Int: [String: PendingEdit]] = [:]
     private var keepNavigation = false
     private let tableScroll = OverscrollView()
     /// The table was pulled past its last row: the window may load what comes next and `append` it.
@@ -75,7 +89,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         set { tableScroll.onPull = newValue }
     }
     private let treeScroll = NSScrollView()
-    private let outline = NSOutlineView()
+    private let outline = DeleteKeyOutline()
     private let treeSource = TreeSource()
 
     // La vue arbre ignore le Step Into : ⌘J et Supprimer visent le document racine de la ligne choisie.
@@ -255,8 +269,13 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
                 expanded = saved.expanded
             }
         }
+        setEdits([:])
         rebuild()
         reloadTree()
+        // The answer of a query (or a collection's tab) with nothing in it says so instead of a blank table.
+        let answered = awaitingAnswer
+        clearLoading()
+        emptyLabel.isHidden = !(documents.isEmpty && (answered || layout != nil))
     }
 
     /// More documents of the same query, after those on screen (scrolling past the end). The navigation, sort and
@@ -320,8 +339,139 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     func refresh() {
         keepNavigation = false
-        edits = [:]
+        setEdits([:])
         table.reloadData()
+    }
+
+    // MARK: Modifications en attente
+
+    /// Whether cells hold edits not yet saved (⌘S saves them).
+    var hasPendingEdits: Bool { !edits.isEmpty }
+
+    /// One update per edited document, in the documents' order: what ⌘S writes.
+    func pendingUpdates() -> [DocumentUpdate] {
+        edits.keys.sorted().compactMap { root in
+            guard documents.indices.contains(root), let id = documents[root]["_id"], let cells = edits[root] else { return nil }
+            var set: [String: Any] = [:]
+            for (path, edit) in cells {
+                if case .success(let value) = typedEdit(edit.text, original: edit.original) { set[path] = value }
+            }
+            return set.isEmpty ? nil : DocumentUpdate(id: id, set: set, unset: [:])
+        }
+    }
+
+    /// Forgets the unsaved edits: the cells show their stored values again.
+    func discardPendingEdits() {
+        guard !edits.isEmpty else { return }
+        setEdits([:])
+        table.reloadData()
+    }
+
+    private func setEdits(_ next: [Int: [String: PendingEdit]]) {
+        let had = !edits.isEmpty
+        edits = next
+        if had != !edits.isEmpty { onPendingEditsChange?(!edits.isEmpty) }
+    }
+
+    private func setEdit(_ edit: PendingEdit?, root: Int, path: String) {
+        var next = edits
+        var cells = next[root] ?? [:]
+        cells[path] = edit
+        next[root] = cells.isEmpty ? nil : cells
+        setEdits(next)
+    }
+
+    private func pendingEdit(_ line: Line, _ column: Column) -> PendingEdit? {
+        editTarget(line, column).flatMap { edits[line.root]?[$0.path] }
+    }
+
+    /// Runs `action`, which drops the unsaved edits, once the window agreed; `kept` when it said no.
+    private func afterDroppingEdits(kept: @escaping () -> Void = {}, _ action: @escaping () -> Void) {
+        guard hasPendingEdits, let confirmDiscardEdits else { return action() }
+        confirmDiscardEdits { [weak self] proceed in
+            guard proceed else { return kept() }
+            self?.discardPendingEdits()
+            action()
+        }
+    }
+
+    // MARK: Chargement et résultat vide
+
+    private var awaitingAnswer = false
+    private var loadingTicket = 0
+
+    private lazy var loadingOverlay: (view: NSView, label: NSTextField) = {
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.startAnimation(nil)
+        let label = NSTextField(labelWithString: "")
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.textColor = .secondaryLabelColor
+        let row = NSStackView(views: [spinner, label])
+        row.spacing = 8
+        row.edgeInsets = NSEdgeInsets(top: 8, left: 14, bottom: 8, right: 16)
+        let pill = NSVisualEffectView()
+        pill.material = .hudWindow
+        pill.blendingMode = .withinWindow
+        pill.state = .active
+        pill.wantsLayer = true
+        pill.layer?.cornerRadius = 16
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        row.translatesAutoresizingMaskIntoConstraints = false
+        pill.addSubview(row)
+        addSubview(pill)
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: pill.topAnchor),
+            row.bottomAnchor.constraint(equalTo: pill.bottomAnchor),
+            row.leadingAnchor.constraint(equalTo: pill.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: pill.trailingAnchor),
+            pill.centerXAnchor.constraint(equalTo: centerXAnchor),
+            pill.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+        pill.isHidden = true
+        pill.setAccessibilityElement(true)
+        pill.setAccessibilityRole(.progressIndicator)
+        return (pill, label)
+    }()
+
+    private lazy var emptyLabel: NSTextField = {
+        let label = NSTextField(labelWithString: String(localized: "Aucun document ne correspond à cette requête."))
+        label.font = .systemFont(ofSize: 13, weight: .regular)
+        label.textColor = .secondaryLabelColor
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 16),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
+        ])
+        label.isHidden = true
+        return label
+    }()
+
+    /// A query has started: a spinner with `text` in the middle of the results (after a short delay, so that a fast
+    /// answer does not flash it), until `show(documents:)` or `clearLoading()`.
+    func showLoading(_ text: String) {
+        awaitingAnswer = true
+        loadingTicket += 1
+        let ticket = loadingTicket
+        emptyLabel.isHidden = true
+        loadingOverlay.label.stringValue = text
+        loadingOverlay.view.setAccessibilityLabel(text)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, self.loadingTicket == ticket, self.awaitingAnswer else { return }
+            self.loadingOverlay.view.isHidden = false
+        }
+    }
+
+    /// The query ended without documents to show (an error, a cancellation): the spinner goes away.
+    func clearLoading() {
+        awaitingAnswer = false
+        loadingTicket += 1
+        loadingOverlay.view.isHidden = true
     }
 
     func document(at row: Int) -> [String: Any]? {
@@ -353,28 +503,12 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         documents
     }
 
+    /// The edits of the selected document (else of the first edited one). `pendingUpdates()` gives them all.
     func pendingUpdate() -> DocumentUpdate? {
-        guard !showsTree else { return nil }
-        var roots = Set<Int>()
-        for key in edits.keys {
-            let head = key.split(separator: "\u{1e}", maxSplits: 1).first.map(String.init) ?? ""
-            if let row = Int(head), lines.indices.contains(row) { roots.insert(lines[row].root) }
-        }
-        let selected = lines.indices.contains(table.selectedRow) ? lines[table.selectedRow].root : -1
-        guard let root = roots.contains(selected) ? selected : roots.sorted().first,
-              let id = documents[root]["_id"] else { return nil }
-        var set: [String: Any] = [:]
-        for (key, text) in edits {
-            let parts = key.split(separator: "\u{1e}", maxSplits: 1).map(String.init)
-            guard parts.count == 2, let row = Int(parts[0]), let index = Int(parts[1]),
-                  lines.indices.contains(row), columns.indices.contains(index), lines[row].root == root,
-                  let target = editTarget(lines[row], columns[index]) else { continue }
-            if case .success(let value) = typedEdit(text, original: target.value) {
-                set[target.path] = value
-            }
-        }
-        if set.isEmpty { return nil }
-        return DocumentUpdate(id: id, set: set, unset: [:])
+        let updates = pendingUpdates()
+        let selected = lines.indices.contains(table.selectedRow) ? documents[lines[table.selectedRow].root]["_id"] : nil
+        let key = selected.map { cellText($0, truncate: false) }
+        return updates.first { key != nil && cellText($0.id, truncate: false) == key } ?? updates.first
     }
 
     func copySelectedRow() -> Bool {
@@ -468,12 +602,15 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         let cell = resultCell(in: tableView)
         let editKey = "\(row)\u{1e}\(index)"
         let cellValue = value(line, column)
-        cell.field.stringValue = edits[editKey] ?? displayText(cellValue)
+        let pending = pendingEdit(line, column)
+        cell.field.stringValue = pending?.text ?? displayText(cellValue)
         cell.field.isEditable = !isReadOnly && editTarget(line, column) != nil && isInlineEditable(cellValue)
         cell.field.isSelectable = true
         cell.field.identifier = NSUserInterfaceItemIdentifier(editKey)
         cell.field.alignment = isNumeric(cellValue) ? .right : .natural
         cell.toolTip = dateText(cellValue).map { $0 + " (UTC)" }
+        cell.isPending = pending != nil
+        if pending != nil { cell.toolTip = Self.pendingTip }
         // The header carries the column's type; a cell keeps an icon only when it says more than the text:
         // a container that opens, a boolean's tick, an image's thumbnail.
         let flag = boolValue(cellValue)
@@ -486,7 +623,8 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         }
         let empty = cellValue == nil || cellValue is NSNull
         cell.field.textColor = empty || flag == false ? .tertiaryLabelColor : (isContainer(cellValue) ? .secondaryLabelColor : .labelColor)
-        let spoken = cell.field.stringValue
+        if pending != nil { cell.field.textColor = .labelColor }
+        let spoken = pending == nil ? cell.field.stringValue : "\(cell.field.stringValue), \(Self.pendingTip)"
         cell.setAccessibilityElement(true)
         cell.setAccessibilityRole(.cell)
         cell.setAccessibilityLabel("\(column.id), \(spoken)")
@@ -504,27 +642,34 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
               lines.indices.contains(row), columns.indices.contains(index),
               let target = editTarget(lines[row], columns[index]) else { return }
         let original = cellText(target.value, truncate: false)
+        let root = lines[row].root
+        let cell = field.superview as? ResultCell
+        func mark(_ edit: PendingEdit?) {
+            setEdit(edit, root: root, path: target.path)
+            cell?.isPending = edit != nil
+            cell?.toolTip = edit != nil ? Self.pendingTip : dateText(target.value).map { $0 + " (UTC)" }
+        }
         // Escape cancels. Only a key event has a keyCode: editing also ends when the table reloads under it
         // (a query's answer), and reading keyCode on that event raises an exception.
         if let event = NSApp.currentEvent, event.type == .keyDown || event.type == .keyUp, event.keyCode == 53 {
-            edits.removeValue(forKey: raw)
+            mark(nil)
             field.stringValue = displayText(target.value)
             return
         }
         if field.stringValue == original {
-            edits.removeValue(forKey: raw)
+            mark(nil)
             field.stringValue = displayText(target.value)
             return
         }
         switch typedEdit(field.stringValue, original: target.value) {
         case .failure(let error):
-            edits.removeValue(forKey: raw)
+            mark(nil)
             field.stringValue = original
             onEditError?(error.message)
         case .success(let value):
             let returned = (notification.userInfo?["NSTextMovement"] as? Int) == NSTextMovement.return.rawValue
-            if returned, let id = documents[lines[row].root]["_id"] {
-                edits.removeValue(forKey: raw)
+            if returned, let id = documents[root]["_id"] {
+                mark(nil)
                 let update = DocumentUpdate(id: id, set: [target.path: value], unset: [:])
                 // Several documents selected, the edited row among them: the same value may go to all of them.
                 let ids = trail.isEmpty && table.selectedRowIndexes.contains(row) ? selectedDocuments().compactMap { $0["_id"] } : []
@@ -534,7 +679,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
                     onCommit?(update)
                 }
             } else {
-                edits[raw] = field.stringValue
+                mark(PendingEdit(text: field.stringValue, original: target.value))
             }
         }
     }
@@ -560,7 +705,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             // The cell shows a short form (a date without its milliseconds, an ObjectId without its wrapper):
             // editing starts from the full value.
             if let cell = table.view(atColumn: view, row: row, makeIfNecessary: false) as? ResultCell {
-                cell.field.stringValue = edits["\(row)\u{1e}\(index)"] ?? cellText(cellValue, truncate: false)
+                cell.field.stringValue = pendingEdit(line, column)?.text ?? cellText(cellValue, truncate: false)
             }
             table.editColumn(view, row: row, with: nil, select: true)
         } else {
@@ -603,7 +748,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         return cell
     }
 
-    // MARK: Dépliage et Step Into
+    // MARK: Dépliage et « Entrer dans »
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -681,7 +826,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             menu.addItem(item)
         }
         if drill.isEmpty, lines.indices.contains(row), let cellValue = value(lines[row], column), isContainer(cellValue) {
-            let item = NSMenuItem(title: String(localized: "Step Into"), action: #selector(stepClicked(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: String(localized: "Entrer dans « \(column.id) »"), action: #selector(stepClicked(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = [row, index]
             menu.addItem(item)
@@ -779,7 +924,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     @objc private func filterOnValue(_ sender: NSMenuItem) {
         guard let pair = sender.representedObject as? [Any], pair.count == 3, let path = pair[0] as? String, let op = pair[2] as? String else { return }
-        onFilterValue?(path, pair[1], op)
+        afterDroppingEdits { [weak self] in self?.onFilterValue?(path, pair[1], op) }
     }
 
     /// A number, a text, a date or an ObjectId: what « ≥ » and « ≤ » make sense on.
@@ -894,7 +1039,6 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     private func rebuild() {
         lines = sortedLines(makeLines())
         columns = makeColumns()
-        edits = [:]
         table.pressedColumn = -1
         buildingColumns = true
         defer { buildingColumns = false }
@@ -934,12 +1078,17 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
               let index = Int(key), columns.indices.contains(index) else { return }
         let column = columns[index]
         if NSEvent.modifierFlags.contains(.option), let path = serverSortPath(column) {
-            sortCollection(path, descriptor.ascending ? 1 : -1)
+            sortCollection(path, descriptor.ascending ? 1 : -1) { [weak self] in
+                // Kept the edits: the header goes back to the sort it showed.
+                guard let self else { return }
+                self.buildingColumns = true
+                tableView.sortDescriptors = oldDescriptors
+                self.buildingColumns = false
+            }
             return
         }
         localSort = (column.path, column.isDocumentID, descriptor.ascending)
         lines = sortedLines(lines)
-        edits = [:]
         table.reloadData()
         onLocalSort?(column.id)
     }
@@ -963,12 +1112,15 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         return parts.joined(separator: ".")
     }
 
-    private func sortCollection(_ path: String, _ direction: Int) {
-        localSort = nil
-        buildingColumns = true
-        table.sortDescriptors = []
-        buildingColumns = false
-        onSortCollection?(path, direction)
+    private func sortCollection(_ path: String, _ direction: Int, kept: @escaping () -> Void = {}) {
+        afterDroppingEdits(kept: kept) { [weak self] in
+            guard let self else { return }
+            self.localSort = nil
+            self.buildingColumns = true
+            self.table.sortDescriptors = []
+            self.buildingColumns = false
+            self.onSortCollection?(path, direction)
+        }
     }
 
     @objc private func sortCollectionClicked(_ sender: NSMenuItem) {
@@ -1410,6 +1562,19 @@ private final class ResultCell: NSTableCellView {
     private var iconHeight: NSLayoutConstraint!
     private var iconGap: NSLayoutConstraint!
 
+    /// An edit not saved yet: the cell is tinted until ⌘S.
+    var isPending = false {
+        didSet { if isPending != oldValue { needsDisplay = true } }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard isPending else { return }
+        NSColor.systemYellow.withAlphaComponent(0.28).setFill()
+        bounds.fill()
+        NSColor.systemOrange.withAlphaComponent(0.8).setFill()
+        NSRect(x: 0, y: 0, width: 2, height: bounds.height).fill()
+    }
+
     /// No image: the text starts at the cell's edge instead of after an empty slot.
     func setIcon(_ image: NSImage?, size: CGFloat = 11, tint: NSColor = .tertiaryLabelColor) {
         icon.image = image
@@ -1480,6 +1645,11 @@ private final class DragTable: NSTableView {
         super.mouseDown(with: event)
     }
 
+    override func keyDown(with event: NSEvent) {
+        if sendDeleteRow(event, from: self) { return }
+        super.keyDown(with: event)
+    }
+
     /// Column rules only as far as the last document, not down the empty space below it.
     override func drawGrid(inClipRect clipRect: NSRect) {
         guard numberOfColumns > 1, numberOfRows > 0 else { return }
@@ -1511,6 +1681,23 @@ private final class DragTable: NSTableView {
             rect(ofRow: row).intersection(clipRect).fill()
         }
     }
+}
+
+/// The tree of the results: ⌫ deletes the selected documents, as in the table.
+private final class DeleteKeyOutline: NSOutlineView {
+    override func keyDown(with event: NSEvent) {
+        if sendDeleteRow(event, from: self) { return }
+        super.keyDown(with: event)
+    }
+}
+
+/// ⌫ or ⌦ (with or without ⌘) on a selection: the window's « Supprimer » through the responder chain.
+private func sendDeleteRow(_ event: NSEvent, from view: NSTableView) -> Bool {
+    let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+    guard event.keyCode == 51 || event.keyCode == 117, modifiers.isEmpty || modifiers == .command,
+          !view.selectedRowIndexes.isEmpty else { return false }
+    NSApp.sendAction(#selector(MainWindowController.deleteRow(_:)), to: nil, from: view)
+    return true
 }
 
 private func pin(_ child: NSView, to parent: NSView) {

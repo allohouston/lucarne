@@ -4,6 +4,52 @@ Les changements visibles de Lucarne, version par version. La version et le numé
 Lucarne › À propos de Lucarne, par exemple « Version 0.2.0 (202612021337) » : le build est la date et l'heure
 UTC de sa fabrication.
 
+## [0.3.0] – 2026-12-02
+
+### Ajouté
+
+- **Progression de la connexion** : un panneau au centre de la fenêtre montre la connexion en cours (nom, chemin
+  par le tunnel SSH, temps écoulé) avec **Annuler**. Si l'hôte ne répond pas au bout de 6 s, il rappelle de
+  vérifier le réseau ou le VPN.
+- **Hôte SSH injoignable** : l'échec arrive au bout du délai de connexion (10 s par défaut, ou celui de la
+  connexion) avec un message clair : « Hôte SSH « … » injoignable (port 22) : vérifiez le réseau ou le VPN. »,
+  ou « … refuse la connexion SSH » quand le port est fermé.
+- **Modifications de cellules en attente** : une cellule modifiée et pas encore enregistrée est surlignée en
+  jaune ; ⌘S enregistre tous les documents modifiés ; changer de page, d'onglet, de requête ou trier demande
+  d'abord s'il faut les abandonner.
+- **Réglages d'une connexion ouverte** : après un changement de lecture seule, d'URI, d'utilisateur, de tunnel ou
+  de délais, Lucarne propose de reconnecter (une PROD passée en lecture seule n'est protégée qu'après).
+- Retirer le mot de passe enregistré d'une connexion.
+- Onglets : ⇧⌘] et ⇧⌘[ pour passer de l'un à l'autre ; un onglet d'aperçu (pas encore épinglé) a son titre en
+  italique ; une collection déjà épinglée revient au premier plan au lieu d'ouvrir un second onglet.
+- ⌫ supprime les documents sélectionnés (avec la confirmation habituelle).
+- États vides : « Aucun document ne correspond à cette requête. », un indicateur pendant la lecture,
+  historique des écritures vide, filtre de la barre latérale sans résultat.
+- Écran d'accueil : les connexions récentes s'ouvrent au clavier (Tab, Entrée).
+
+### Modifié
+
+- **Journal** : une copie ou un import n'écrit plus qu'une seule opération de journal (restaurable d'un coup), au
+  lieu d'une par lot. Une copie vers la production qui remplacerait plus de documents que le plafond du journal
+  demande d'abord confirmation.
+- Changer d'onglet ou lancer une autre requête arrête sur le serveur celle qui tournait encore.
+- Compter compte la requête affichée (la dernière exécutée), avec un délai maximal de 30 s.
+- Un champ de requête invalide est entouré de rouge, avec l'erreur en infobulle (ligne et colonne).
+- La Limite refuse une valeur qui n'est pas un nombre ≥ 1 ; une agrégation coupée par la Limite le dit.
+- L'éditeur de requête multi-ligne (⌥⌘E) ne vide plus Projection et Tri quand l'un est invalide.
+- Une requête récente remplace les champs de façon annulable (⌘Z).
+- « Ouvrir dans la table » depuis la console ouvre un nouvel onglet.
+- Un clic simple sur une collection l'ouvre tout de suite ; rafraîchir une base garde la sélection.
+- Nouvelle connexion depuis l'accueil : rangée hors dossier, pas dans celui de la dernière utilisée.
+- Réglages : activer les opérations destructives demande confirmation ; changer de langue propose de
+  relancer ; les délais affichent leur vraie valeur par défaut. Fenêtres Schéma et Licences : position retenue.
+- « Step Into » devient « Entrer dans … ». VoiceOver annonce PROD, lecture seule et le nombre de documents.
+
+### Corrigé
+
+- Explain ne se lance plus deux fois sur un double clic.
+- Coller des documents en remplacement au-delà du plafond du journal propose de continuer au lieu d'une erreur.
+
 ## [0.2.0] – 2026-12-02
 
 ### Ajouté

@@ -148,8 +148,29 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate, NSWindo
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// Turning it on asks first (Return keeps it off); turning it off does not.
     @objc private func destructiveChanged(_ sender: NSButton) {
-        UserDefaults.standard.set(sender.state == .on, forKey: AppSettings.allowDestructiveKey)
+        guard sender.state == .on, let window else {
+            UserDefaults.standard.set(sender.state == .on, forKey: AppSettings.allowDestructiveKey)
+            return
+        }
+        sender.state = .off
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Autoriser les opérations destructives ?")
+        alert.informativeText = String(
+            localized: "Les menus permettront de supprimer des bases, des collections et des index, et de vider des collections, sur toutes les connexions qui ne sont pas en lecture seule. Ces opérations ne s’annulent pas depuis le journal."
+        )
+        let allow = alert.addButton(withTitle: String(localized: "Autoriser"))
+        allow.hasDestructiveAction = true
+        allow.keyEquivalent = ""
+        let cancel = alert.addButton(withTitle: String(localized: "Annuler"))
+        cancel.keyEquivalent = "\r"
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            sender.state = .on
+            UserDefaults.standard.set(true, forKey: AppSettings.allowDestructiveKey)
+        }
     }
 
     private static func label(_ text: String) -> NSTextField {
@@ -244,7 +265,34 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate, NSWindo
         message.stringValue = ""
     }
 
+    /// The language is read at launch: offers to relaunch now, or to keep it for the next launch.
     @objc private func languageChanged(_ sender: NSPopUpButton) {
+        let previous = AppSettings.language
         AppSettings.language = sender.selectedItem?.representedObject as? String
+        guard AppSettings.language != previous, let window else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Relancer Lucarne pour changer de langue ?")
+        alert.informativeText = String(localized: "La nouvelle langue s’applique au prochain lancement de l’app.")
+        alert.addButton(withTitle: String(localized: "Relancer maintenant"))
+        alert.addButton(withTitle: String(localized: "Plus tard"))
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            Self.relaunch()
+        }
+    }
+
+    /// Opens a new instance of the app, then quits this one (which still asks about unsaved changes).
+    private static func relaunch() {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
+            DispatchQueue.main.async {
+                if let error {
+                    NSAlert(error: error).runModal()
+                    return
+                }
+                NSApp.terminate(nil)
+            }
+        }
     }
 }

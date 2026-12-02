@@ -48,7 +48,7 @@ final class ConnectionTests: XCTestCase {
 
     func testConnectRefusesDisabledTLSVerification() async {
         let engine = SwiftEngine(journalURL: nil)
-        let message = "La vérification TLS ne peut pas être désactivée : choisis le certificat CA du serveur."
+        let message = "La vérification TLS ne peut pas être désactivée : choisissez le certificat CA du serveur."
         for query in ["tlsAllowInvalidCertificates=true", "tlsInsecure=TRUE", "sslVerify=false", "sslInvalidHostnameAllowed=true"] {
             await assertFailure(
                 engine, "connections.connect", ["connection": "a", "uri": "mongodb://localhost/?tls=true&\(query)"], message
@@ -60,7 +60,7 @@ final class ConnectionTests: XCTestCase {
         await assertFailure(
             SwiftEngine(journalURL: nil), "connections.connect",
             ["connection": "a", "uri": "mongodb://127.0.0.1:27017/?tls=true"],
-            "TLS ne fonctionne pas avec une adresse IP : utilise le nom d’hôte du certificat."
+            "TLS ne fonctionne pas avec une adresse IP : utilisez le nom d’hôte du certificat."
         )
     }
 

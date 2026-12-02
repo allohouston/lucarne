@@ -702,6 +702,8 @@ final class ImportController: NSObject {
         progressBar.maxValue = Double(max(total, 1))
         progressBar.doubleValue = 0
         var done = 0, inserted = 0, replaced = 0, skipped = 0
+        // Every batch of this import journals into the operation the first one created: one entry to restore.
+        var journalOperation: Any?
         func next(_ position: Int) {
             guard !cancelled else {
                 onImported?(target.favorite.id, target.database, plan.collection)
@@ -724,12 +726,15 @@ final class ImportController: NSObject {
             params["collection"] = plan.collection
             params["mode"] = plan.replace ? "replace" : "skip"
             params["overrideJournalLimit"] = true
+            params["journalKind"] = "import"
+            if let journalOperation { params["journalOperation"] = journalOperation }
             rpc.request(method: "documents.import", params: params) { [weak self] result in
                 DispatchQueue.main.async {
                     guard let self else { return }
                     switch result {
                     case .success(let value):
                         let object = value as? [String: Any]
+                        if let operation = object?["journalOperation"] { journalOperation = operation }
                         inserted += intValue(object?["inserted"]) ?? 0
                         replaced += intValue(object?["replaced"]) ?? 0
                         skipped += intValue(object?["skipped"]) ?? 0

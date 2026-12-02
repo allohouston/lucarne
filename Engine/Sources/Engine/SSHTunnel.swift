@@ -149,7 +149,7 @@ final class SSHTunnel {
     )
 
     static let keyMissing = String(
-        localized: "clé SSH manquante : choisis une clé dans la connexion ou déclare un IdentityFile dans ~/.ssh/config",
+        localized: "clé SSH manquante : choisissez une clé dans la connexion ou déclarez un IdentityFile dans ~/.ssh/config",
         bundle: .module
     )
 
@@ -164,7 +164,13 @@ final class SSHTunnel {
         /// Key file content for the target host, and for the ProxyJump host when there is one.
         var privateKey: Data?
         var jumpPrivateKey: Data?
+        /// Limit for reaching each SSH host over TCP: the connection's connect timeout, else `defaultConnectTimeout`.
+        var connectTimeout: TimeInterval? = nil
     }
+
+    /// Seconds to reach an SSH host when the connection sets no connect timeout: an unreachable host (a VPN
+    /// that is not connected) fails after this delay instead of the system's.
+    static let defaultConnectTimeout: TimeInterval = 10
 
     let port: Int
     private let server: Channel
@@ -248,7 +254,8 @@ final class SSHTunnel {
             // Replaced by `with(_:)` before any connection: this one trusts nothing.
             hostKeyValidator: .trustedKeys([])
         )
-        settings.connectTimeout = .seconds(15)
+        let seconds = request.connectTimeout.flatMap { $0 > 0 ? $0 : nil } ?? defaultConnectTimeout
+        settings.connectTimeout = .milliseconds(Int64((seconds * 1000).rounded()))
         return settings
     }
 
@@ -308,10 +315,40 @@ final class SSHTunnel {
         var settings = settings
         settings.group = group
         do {
-            return (try await sshMessage { try await SSHClient.connect(to: settings) }, group)
+            return (try await sshMessage { try await reaching(settings.host, settings.port) { try await SSHClient.connect(to: settings) } }, group)
         } catch {
             try? await group.shutdownGracefully()
             throw error
+        }
+    }
+
+    static func unreachable(host: String, port: Int) -> String {
+        String(localized: "Hôte SSH « \(host) » injoignable (port \(String(port))) : vérifiez le réseau ou le VPN.", bundle: .module)
+    }
+
+    static func refused(host: String, port: Int) -> String {
+        String(
+            localized: "L’hôte « \(host) » refuse la connexion SSH (port \(String(port))) : vérifiez le port et que le serveur SSH est démarré.",
+            bundle: .module
+        )
+    }
+
+    /// Names the host when the TCP connection fails: a timeout, no route or an unknown name (typically a VPN that
+    /// is not connected) is unreachable, a refused connection says so.
+    private static func reaching<T>(_ host: String, _ port: Int, _ work: () async throws -> T) async throws -> T {
+        do {
+            return try await work()
+        } catch ChannelError.connectTimeout(_) {
+            throw SwiftEngineError.failure(unreachable(host: host, port: port))
+        } catch let error as NIOConnectionError {
+            let refused = !error.connectionErrors.isEmpty && error.connectionErrors.allSatisfy {
+                ($0.error as? IOError)?.errnoCode == ECONNREFUSED
+            }
+            throw SwiftEngineError.failure(refused ? Self.refused(host: host, port: port) : unreachable(host: host, port: port))
+        } catch let error as IOError where [ENETUNREACH, EHOSTUNREACH, ETIMEDOUT, EHOSTDOWN, ENETDOWN].contains(error.errnoCode) {
+            throw SwiftEngineError.failure(unreachable(host: host, port: port))
+        } catch let error as IOError where error.errnoCode == ECONNREFUSED {
+            throw SwiftEngineError.failure(refused(host: host, port: port))
         }
     }
 

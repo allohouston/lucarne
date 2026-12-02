@@ -1,3 +1,4 @@
+import Engine
 import AppKit
 
 // MARK: - Clipboard
@@ -469,6 +470,8 @@ final class CollectionTransferRunner {
     /// A target database got new collections or documents: to list it again in the sidebar.
     var onTargetChanged: (String, String) -> Void = { _, _ in }
     var onFinished: (TransferOperation) -> Void = { _ in }
+    /// The engine refused a journaled copy past the journal's cap: asks the user (count, cap), true to go on.
+    var confirmOverJournalLimit: (Int, Int, @escaping (Bool) -> Void) -> Void = { _, _, answer in answer(false) }
 
     init(rpc: AppEngine, view: OperationsView) {
         self.rpc = rpc
@@ -582,7 +585,8 @@ final class CollectionTransferRunner {
     }
 
     private func copy(
-        _ operation: TransferOperation, _ item: TransferItem, done: @escaping () -> Void, fail: @escaping (String) -> Void
+        _ operation: TransferOperation, _ item: TransferItem, overrideJournalLimit: Bool = false,
+        done: @escaping () -> Void, fail: @escaping (String) -> Void
     ) {
         guard !operation.cancelled else { return fail("") }
         let requestId = UUID().uuidString
@@ -591,12 +595,13 @@ final class CollectionTransferRunner {
         view.refresh(operation)
         var replaceDocuments = false
         if case .append(let replace) = item.plan.mode { replaceDocuments = replace }
-        let params: [String: Any] = [
+        var params: [String: Any] = [
             "connection": operation.sourceConnection, "database": operation.sourceDatabase, "collection": item.plan.source,
             "targetConnection": operation.targetConnection, "targetDatabase": operation.targetDatabase,
             "targetCollection": item.plan.target, "mode": replaceDocuments ? "replace" : "skip",
             "indexes": item.plan.indexes, "requestId": requestId, "journal": operation.targetProduction,
         ]
+        if overrideJournalLimit { params["overrideJournalLimit"] = true }
         rpc.copyCollection(
             params: params,
             onProgress: { [weak self] read in
@@ -626,6 +631,16 @@ final class CollectionTransferRunner {
                         self?.view.refresh(operation)
                         done()
                     case .failure(let error):
+                        // Past the journal's cap nothing was written yet: the user decides, then the copy starts again.
+                        if case .overJournalLimit(let count, let limit)? = error as? SwiftEngineError, !overrideJournalLimit, let self {
+                            item.message = String(localized: "en attente : plafond du journal dépassé")
+                            self.view.refresh(operation)
+                            self.confirmOverJournalLimit(count, limit) { go in
+                                guard go else { return fail(String(localized: "copie non lancée : plafond du journal")) }
+                                self.copy(operation, item, overrideJournalLimit: true, done: done, fail: fail)
+                            }
+                            return
+                        }
                         fail(error.localizedDescription)
                     }
                 }

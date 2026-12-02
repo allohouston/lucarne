@@ -200,6 +200,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private let uriField = NSTextField(string: "mongodb://127.0.0.1:27017")
     private let userField = NSTextField()
     private let passwordField = NSSecureTextField()
+    private let passwordClearButton = NSButton(
+        title: String(localized: "Retirer le mot de passe enregistré…"), target: nil, action: nil
+    )
     private let readOnlyBox = NSButton(checkboxWithTitle: String(localized: "Lecture seule"), target: nil, action: nil)
     private let productionBox = NSButton(checkboxWithTitle: String(localized: "Production"), target: nil, action: nil)
     private let sshBox = NSButton(checkboxWithTitle: String(localized: "Tunnel SSH"), target: nil, action: nil)
@@ -248,6 +251,8 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private var caFile: String?
     private var caBookmark: Data?
     private var uriLength = 0
+    /// False while the row selected in the list is only the one shown on opening: a new connection then goes to no folder.
+    private var selectionChosen = false
 
     init(store: ConnectionStore) {
         self.store = store
@@ -280,6 +285,8 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     /// Opens on `favorite`, else on the last one used.
     func present(on parent: NSWindow, select favorite: String? = nil) {
         reloadTree(select: favorite ?? store.lastFavorite()?.id, folder: false)
+        // The last one used is shown, not chosen: a new connection does not go into its folder.
+        selectionChosen = favorite != nil
         parent.beginSheet(window!) { [weak self] _ in
             self?.onDismiss?()
         }
@@ -288,6 +295,8 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     /// Opens on a new favorite. On first launch it is named, so a local MongoDB connects in one more click.
     func presentNew(on parent: NSWindow) {
         present(on: parent)
+        // In no folder: not in the one of the connection shown first.
+        outline.deselectAll(nil)
         newFavorite(nil)
         if store.favorites.isEmpty {
             nameField.stringValue = String(localized: "Local")
@@ -358,6 +367,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
 
     /// Another connection or folder while the shown one has unsaved changes: ask first, then go there.
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
+        selectionChosen = true
         guard isDirty, let node = item as? FavoriteNode, node.id != editingId || node.isFolder != folderMode else { return true }
         DispatchQueue.main.async { [weak self] in
             self?.confirmLeaving {
@@ -462,6 +472,15 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         }
         caChooseButton.action = #selector(chooseCA(_:))
         caClearButton.action = #selector(clearCA(_:))
+        passwordClearButton.target = self
+        passwordClearButton.action = #selector(clearStoredPassword(_:))
+        passwordClearButton.bezelStyle = .rounded
+        passwordClearButton.font = .systemFont(ofSize: 12, weight: .regular)
+        passwordClearButton.setContentHuggingPriority(.required, for: .horizontal)
+        passwordClearButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        passwordClearButton.isHidden = true
+        let passwordRow = NSStackView(views: [passwordField, passwordClearButton])
+        passwordRow.spacing = 8
         let caRow = NSStackView(views: [caLabel, caChooseButton, caClearButton])
         caRow.spacing = 8
         showCA(file: nil, bookmark: nil)
@@ -476,7 +495,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             [label(String(localized: "Couleur")), colorPopup],
             [label(String(localized: "URI")), uriField],
             [label(String(localized: "Utilisateur")), userField],
-            [label(String(localized: "Mot de passe")), passwordField],
+            [label(String(localized: "Mot de passe")), passwordRow],
             [NSGridCell.emptyContentView, favoriteFlagsRow()],
             [sectionTitle(String(localized: "Tunnel SSH"), symbol: "lock.shield"), NSGridCell.emptyContentView],
             [NSGridCell.emptyContentView, sshBox],
@@ -538,9 +557,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         ]
         for (view, name) in accessibilityNames { view.setAccessibilityLabel(name) }
         outline.setAccessibilityLabel(String(localized: "Connexions"))
-        for field in [connectTimeoutField, serverSelectionTimeoutField, socketTimeoutField] {
-            field.placeholderString = String(localized: "défaut")
-        }
+        updateTimeoutPlaceholders()
         for field in [nameField, uriField, userField, passwordField, sshHostField, sshUserField, sshMongoHostField, sshPortField,
                       connectTimeoutField, serverSelectionTimeoutField, socketTimeoutField] {
             field.controlSize = .large
@@ -699,6 +716,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     }
 
     private func reloadTree(select id: String?, folder: Bool) {
+        selectionChosen = true
         outline.reloadData()
         outline.expandItem(nil, expandChildren: true)
         guard let id else {
@@ -726,6 +744,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             field.stringValue = ""
         }
         passwordField.placeholderString = ""
+        passwordClearButton.isHidden = true
         readOnlyBox.state = .off
         productionBox.state = .off
         sshBox.state = .off
@@ -756,6 +775,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         userField.stringValue = favorite.user
         passwordField.stringValue = ""
         passwordField.placeholderString = favorite.hasPassword ? String(localized: "enregistré") : ""
+        passwordClearButton.isHidden = !favorite.hasPassword
         readOnlyBox.state = favorite.readOnly ? .on : .off
         productionBox.state = favorite.production ? .on : .off
         fillPopups(folderId: favorite.folderId, color: favorite.color)
@@ -900,7 +920,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     }
 
     private func selectedParentFolderId() -> String? {
-        guard let node = outline.item(atRow: outline.selectedRow) as? FavoriteNode else { return nil }
+        guard selectionChosen, let node = outline.item(atRow: outline.selectedRow) as? FavoriteNode else { return nil }
         if node.isFolder { return node.id }
         return store.favorites.first { $0.id == node.id }?.folderId
     }
@@ -911,6 +931,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         uriField.isEnabled = enabled
         userField.isEnabled = enabled
         passwordField.isEnabled = enabled
+        passwordClearButton.isEnabled = enabled
         readOnlyBox.isEnabled = enabled
         productionBox.isEnabled = enabled
         sshBox.isEnabled = enabled
@@ -926,6 +947,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         for field in [connectTimeoutField, serverSelectionTimeoutField, socketTimeoutField] {
             field.isEnabled = enabled
         }
+        updateTimeoutPlaceholders()
         caChooseButton.isEnabled = enabled
         caClearButton.isEnabled = enabled && caFile != nil
         updateHeader()
@@ -942,6 +964,21 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             throw SheetError(message: String(localized: "\(label) : nombre strictement positif requis."), field: field)
         }
         return value
+    }
+
+    /// An empty timeout field shows what applies instead: the value of the Settings, else the engine's default
+    /// (4 s to connect, 20 s to reach Mongo through an SSH tunnel, no limit otherwise).
+    private func updateTimeoutPlaceholders() {
+        func placeholder(_ setting: Double?, engineDefault: Double?) -> String {
+            if let setting { return String(localized: "\(formatTimeout(setting)) s (réglage)") }
+            if let engineDefault { return String(localized: "\(formatTimeout(engineDefault)) s (défaut)") }
+            return String(localized: "aucun (défaut)")
+        }
+        connectTimeoutField.placeholderString = placeholder(AppSettings.connectTimeout, engineDefault: 4)
+        serverSelectionTimeoutField.placeholderString = placeholder(
+            AppSettings.serverSelectionTimeout, engineDefault: sshBox.state == .on ? 20 : nil
+        )
+        socketTimeoutField.placeholderString = placeholder(AppSettings.socketTimeout, engineDefault: nil)
     }
 
     private func formatTimeout(_ value: Double) -> String {
@@ -1043,6 +1080,35 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         }
     }
 
+    /// Deletes the password kept in the Keychain for the connection shown, after asking (Return keeps it).
+    @objc private func clearStoredPassword(_ sender: Any?) {
+        guard let id = editingId, !folderMode, let window,
+              let favorite = store.favorites.first(where: { $0.id == id }), favorite.hasPassword else { return NSSound.beep() }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Retirer le mot de passe enregistré de « \(favorite.name) » ?")
+        alert.informativeText = String(
+            localized: "Il est supprimé du trousseau macOS. Pour vous connecter, il faudra le saisir à nouveau."
+        )
+        let remove = alert.addButton(withTitle: String(localized: "Retirer"))
+        remove.hasDestructiveAction = true
+        remove.keyEquivalent = ""
+        let cancel = alert.addButton(withTitle: String(localized: "Annuler"))
+        cancel.keyEquivalent = "\r"
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self else { return }
+            do {
+                try self.store.setSecret(id, kind: .password, value: nil)
+            } catch {
+                self.alert(error)
+                return
+            }
+            guard self.editingId == id, !self.folderMode else { return }
+            self.passwordField.placeholderString = ""
+            self.passwordClearButton.isHidden = true
+        }
+    }
+
     @objc private func clearCA(_ sender: Any?) {
         showCA(file: nil, bookmark: nil)
     }
@@ -1106,6 +1172,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         userField.stringValue = ""
         passwordField.stringValue = ""
         passwordField.placeholderString = ""
+        passwordClearButton.isHidden = true
         readOnlyBox.state = .off
         productionBox.state = .off
         sshBox.state = .off

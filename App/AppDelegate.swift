@@ -20,10 +20,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showLicenses(_ sender: Any?) {
-        let controller = licenses ?? LicensesController()
-        licenses = controller
-        controller.window?.center()
-        controller.showWindow(nil)
+        if licenses == nil {
+            let controller = LicensesController()
+            // Centered the first time only; afterwards it comes back where it was left, also after a relaunch.
+            if controller.window?.setFrameUsingName("Lucarne.licenses") != true { controller.window?.center() }
+            controller.window?.setFrameAutosaveName("Lucarne.licenses")
+            licenses = controller
+        }
+        licenses?.showWindow(nil)
     }
 
     @objc func showSettings(_ sender: Any?) {
@@ -190,6 +194,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tabMenu.addItem(withTitle: String(localized: "Nouvel onglet"), action: #selector(MainWindowController.newResultTab(_:)), keyEquivalent: "t")
         tabMenu.addItem(withTitle: String(localized: "Fermer"), action: #selector(closeFrontmost(_:)), keyEquivalent: "w")
         tabMenu.addItem(withTitle: String(localized: "Fermer l’onglet"), action: #selector(MainWindowController.closeCurrentTab(_:)), keyEquivalent: "")
+        tabMenu.addItem(.separator())
+        // As in Safari: ⇧⌘] and ⇧⌘[ move between tabs.
+        let nextTab = tabMenu.addItem(withTitle: String(localized: "Onglet suivant"), action: #selector(MainWindowController.selectNextTab(_:)), keyEquivalent: "]")
+        nextTab.keyEquivalentModifierMask = [.command, .shift]
+        let previousTab = tabMenu.addItem(withTitle: String(localized: "Onglet précédent"), action: #selector(MainWindowController.selectPreviousTab(_:)), keyEquivalent: "[")
+        previousTab.keyEquivalentModifierMask = [.command, .shift]
         tabItem.submenu = tabMenu
 
         let pageItem = NSMenuItem(title: String(localized: "Pagination"), action: nil, keyEquivalent: "")

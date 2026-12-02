@@ -20,6 +20,8 @@ final class TabStrip: NSView {
         var subtitle: String
         var isCollection: Bool
         var tooltip: String
+        /// An unpinned tab that the next single click in the sidebar replaces: its title is in italics.
+        var isPreview = false
     }
 
     struct Group {
@@ -299,7 +301,9 @@ private final class TabItemView: NSView {
         super.init(frame: .zero)
         closeAction = { [weak self] in self?.onClose() }
         translatesAutoresizingMaskIntoConstraints = false
-        toolTip = item.tooltip
+        toolTip = item.isPreview
+            ? item.tooltip + "\n" + String(localized: "Aperçu : un clic sur une autre collection le remplace. Double-cliquez la collection dans la barre latérale pour le garder.")
+            : item.tooltip
 
         let icon = NSImageView(image: NSImage(
             systemSymbolName: item.isCollection ? "tablecells" : "text.magnifyingglass", accessibilityDescription: nil
@@ -308,7 +312,8 @@ private final class TabItemView: NSView {
         icon.contentTintColor = color
         icon.setContentHuggingPriority(.required, for: .horizontal)
         let title = NSTextField(labelWithString: item.title)
-        title.font = .systemFont(ofSize: 12, weight: selected ? .semibold : .medium)
+        let font = NSFont.systemFont(ofSize: 12, weight: selected ? .semibold : .medium)
+        title.font = item.isPreview ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font
         title.textColor = selected ? .labelColor : .secondaryLabelColor
         title.lineBreakMode = .byTruncatingTail
         // Below the tab's own width (750) but above the stacks' hugging, so the text only truncates at the cap.
@@ -349,7 +354,9 @@ private final class TabItemView: NSView {
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.radioButton)
-        setAccessibilityLabel("\(item.title), \(item.subtitle)")
+        setAccessibilityLabel(
+            item.isPreview ? String(localized: "\(item.title), \(item.subtitle), aperçu") : "\(item.title), \(item.subtitle)"
+        )
         setAccessibilityValue(selected)
     }
 

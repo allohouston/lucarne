@@ -88,8 +88,11 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     private var seenOpen: Set<String> = []
     private var generation = 0
     private var suppressSelection = false
-    private var pendingClick: Timer?
     private var openedCollectionAt: Date?
+    /// The row to select again once a database reloaded by `reloadDatabase` has listed its collections.
+    private var reselectAfterReload: String?
+    /// « Aucune collection ne correspond. » under the filter when nothing matches.
+    private let noMatchLabel = NSTextField(labelWithString: String(localized: "Aucune collection ne correspond."))
     /// Size figures by collection key, kept across reloads; asked again when the database is refreshed.
     private var stats: [String: [String: Double]] = [:]
     private var statsAsked: Set<String> = []
@@ -141,6 +144,19 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             operations.leadingAnchor.constraint(equalTo: leadingAnchor),
             operations.trailingAnchor.constraint(equalTo: trailingAnchor),
             operations.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+
+        noMatchLabel.font = .systemFont(ofSize: 12, weight: .regular)
+        noMatchLabel.textColor = .secondaryLabelColor
+        noMatchLabel.alignment = .center
+        noMatchLabel.isHidden = true
+        noMatchLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(noMatchLabel)
+        NSLayoutConstraint.activate([
+            noMatchLabel.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 28),
+            noMatchLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
+            noMatchLabel.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 8),
+            noMatchLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
         ])
 
         let emptyLabel = NSTextField(labelWithString: String(localized: "Aucune connexion ouverte"))
@@ -199,6 +215,19 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         restore(roots)
         select(selectedKey)
         suppressSelection = false
+        updateNoMatch()
+    }
+
+    /// The filter matches nothing among listed collections, and no database is still being listed.
+    private func updateNoMatch() {
+        guard !filter.isEmpty, !roots.isEmpty else {
+            noMatchLabel.isHidden = true
+            return
+        }
+        let databases = roots.flatMap { $0.children ?? [] }
+        let pending = databases.contains { $0.children == nil }
+        let found = databases.contains { matches($0) || ($0.children ?? []).contains(where: matches) }
+        noMatchLabel.isHidden = found || pending
     }
 
     @objc private func openConnectionClicked() {
@@ -257,6 +286,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         }
         select(selectedKey)
         suppressSelection = false
+        updateNoMatch()
     }
 
     /// Show every match: open the connections and the loaded databases that keep something.
@@ -279,6 +309,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
                     database.children = names.map {
                         SideNode(kind: .collection, id: $0, name: $0, connectionId: database.connectionId, database: database.name)
                     }
+                    self.updateNoMatch()
                     guard !self.filter.isEmpty else { return }
                     self.suppressSelection = true
                     self.outline.reloadData()
@@ -364,11 +395,16 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     private func sideAccessibilityLabel(_ node: SideNode) -> String {
         switch node.kind {
         case .connection:
-            return String(localized: "Connexion \(node.name)")
+            var parts = [String(localized: "Connexion \(node.name)")]
+            if node.production { parts.append(String(localized: "production")) }
+            if isReadOnly(node.connectionId) { parts.append(String(localized: "lecture seule")) }
+            return parts.joined(separator: ", ")
         case .database:
             return String(localized: "Base de données, \(node.name)")
         case .collection:
-            return String(localized: "Collection, \(node.name)")
+            guard let count = stats[node.key]?["count"] else { return String(localized: "Collection, \(node.name)") }
+            return String(localized: "Collection, \(node.name)") + ", "
+                + countText(Int(count), one: String(localized: "document"), many: String(localized: "documents"))
         case .index:
             return String(localized: "Index \(node.name), \(IndexPanelController.keysText(node.index ?? [:]))")
         }
@@ -391,7 +427,14 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
                 if self.expanded.contains(node.key) {
                     self.outline.expandItem(node)
                 }
+                if let key = self.reselectAfterReload, key.hasPrefix("l:\(node.connectionId)\u{1e}\(node.name)\u{1e}") {
+                    self.reselectAfterReload = nil
+                    self.suppressSelection = true
+                    self.select(key)
+                    self.suppressSelection = false
+                }
                 self.askStats(of: node)
+                self.updateNoMatch()
             }
         case .collection where node.children == nil:
             let ticket = generation
@@ -432,7 +475,6 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
-        pendingClick?.invalidate()
         guard outline.selectedRowIndexes.count <= 1 else { return }
         guard !suppressSelection, let node = outline.item(atRow: outline.selectedRow) as? SideNode else { return }
         switch node.kind {
@@ -440,20 +482,15 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             outline.expandItem(node)
             onSelectConnection(node.id)
         case .collection:
+            // Loads at once: a double-click then only pins the tab this click filled.
             if let openedCollectionAt, Date().timeIntervalSince(openedCollectionAt) < 0.4 { break }
-            let connection = node.connectionId
-            let database = node.database ?? ""
-            let name = node.name
-            pendingClick = Timer.scheduledTimer(withTimeInterval: NSEvent.doubleClickInterval, repeats: false) { [weak self] _ in
-                self?.onSelectCollection(connection, database, name)
-            }
+            onSelectCollection(node.connectionId, node.database ?? "", node.name)
         default:
             break
         }
     }
 
     @objc private func collectionDoubleClicked() {
-        pendingClick?.invalidate()
         openedCollectionAt = Date()
         let row = outline.clickedRow
         guard row >= 0, let node = outline.item(atRow: row) as? SideNode else { return }
@@ -491,6 +528,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
                   let cell = outline.view(atColumn: 0, row: row, makeIfNecessary: false) else { continue }
             cell.toolTip = toolTip(for: node)
             (cell as? TreeCell)?.count.stringValue = countBadge(for: node)
+            cell.setAccessibilityLabel(sideAccessibilityLabel(node))
         }
     }
 
@@ -534,6 +572,14 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     func reloadDatabase(connection: String, database: String) {
         guard let node = roots.first(where: { $0.id == connection })?.children?.first(where: { $0.name == database }) else { return }
         statsAsked.remove(node.key)
+        // The selected collection is selected again once the database has listed its collections.
+        if let selected = outline.item(atRow: outline.selectedRow) as? SideNode, selected.kind == .collection,
+           selected.connectionId == connection, selected.database == database {
+            reselectAfterReload = selected.key
+            selectedKey = selected.key
+        }
+        suppressSelection = true
+        defer { suppressSelection = false }
         node.children = nil
         outline.reloadItem(node, reloadChildren: true)
         if outline.isItemExpanded(node) || expanded.contains(node.key) {
