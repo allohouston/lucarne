@@ -188,7 +188,12 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     private var sshFolderRow: NSGridRow?
     private var sshRows: [NSGridRow] = []
     private var connectButton: NSButton?
+    private var saveButton: NSButton?
     private var testButton: NSButton?
+    /// The form as it was shown or last saved: anything different is unsaved.
+    private var baseline: [String] = []
+    private let unsavedLabel = NSTextField(labelWithString: String(localized: "Modifications non enregistrées"))
+    private var updateObserver: NSObjectProtocol?
     private var nodes: [String: FavoriteNode] = [:]
     private var editingId: String?
     private var folderMode = false
@@ -201,7 +206,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
 
     init(store: ConnectionStore) {
         self.store = store
-        let window = NSWindow(
+        let window = ReturnSheetWindow(
             contentRect: NSRect(x: 0, y: 0, width: 980, height: 680),
             styleMask: [.titled],
             backing: .buffered,
@@ -210,6 +215,14 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         window.title = String(localized: "Connexion")
         super.init(window: window)
         build()
+        // After each event the window handles: compare the form with what is saved.
+        updateObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didUpdateNotification, object: window, queue: .main
+        ) { [weak self] _ in self?.refreshDirty() }
+    }
+
+    deinit {
+        if let updateObserver { NotificationCenter.default.removeObserver(updateObserver) }
     }
 
     @available(*, unavailable)
@@ -263,6 +276,18 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             cell.show(favorite: favorite)
         }
         return cell
+    }
+
+    /// Another connection or folder while the shown one has unsaved changes: ask first, then go there.
+    func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
+        guard isDirty, let node = item as? FavoriteNode, node.id != editingId || node.isFolder != folderMode else { return true }
+        DispatchQueue.main.async { [weak self] in
+            self?.confirmLeaving {
+                guard let self else { return }
+                self.reloadTree(select: node.id, folder: node.isFolder)
+            }
+        }
+        return false
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
@@ -472,6 +497,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
 
         let importButton = button(String(localized: "Importer…"), #selector(importConnections(_:)))
         let saveButton = button(String(localized: "Enregistrer"), #selector(saveFavorite(_:)))
+        self.saveButton = saveButton
         let testConnectionButton = button(String(localized: "Tester"), #selector(testConnection(_:)))
         let connect = button(String(localized: "Connecter"), #selector(connectFavorite(_:)))
         // Return connects: the blue default button.
@@ -481,8 +507,12 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         closeButton.keyEquivalent = "\u{1b}"
         connectButton = connect
         testButton = testConnectionButton
+        (window as? ReturnSheetWindow)?.returnButton = connect
         for control in [importButton, saveButton, testConnectionButton, connect, closeButton] { control.controlSize = .large }
-        let actions = NSStackView(views: [importButton, NSView(), testConnectionButton, saveButton, closeButton, connect])
+        unsavedLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        unsavedLabel.textColor = .systemOrange
+        unsavedLabel.isHidden = true
+        let actions = NSStackView(views: [importButton, NSView(), unsavedLabel, testConnectionButton, saveButton, closeButton, connect])
         actions.spacing = 8
         actions.translatesAutoresizingMaskIntoConstraints = false
         let actionsRule = NSBox()
@@ -582,6 +612,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         showIdentity(file: nil, bookmark: nil)
         showCA(file: nil, bookmark: nil)
         setDetailsEnabled(false)
+        markClean()
     }
 
     private func show(_ favorite: Favorite) {
@@ -608,6 +639,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         socketTimeoutField.stringValue = favorite.socketTimeout.map { formatTimeout($0) } ?? ""
         showCA(file: favorite.caFile, bookmark: favorite.caBookmark)
         setDetailsEnabled(true)
+        markClean()
     }
 
     private func editedFavorite() throws -> Favorite {
@@ -886,6 +918,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     }
 
     @objc private func newFolder(_ sender: Any?) {
+        guard !isDirty else { return confirmLeaving { [weak self] in self?.newFolder(sender) } }
         let parentId = selectedParentFolderId()
         let alert = NSAlert()
         alert.messageText = String(localized: "Nouveau dossier")
@@ -908,6 +941,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     }
 
     @objc private func newFavorite(_ sender: Any?) {
+        guard sender == nil || !isDirty else { return confirmLeaving { [weak self] in self?.newFavorite(sender) } }
         let parent = selectedParentFolderId()
         folderMode = false
         editingId = nil
@@ -933,6 +967,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         showCA(file: nil, bookmark: nil)
         fillPopups(folderId: parent, color: nil)
         setDetailsEnabled(true)
+        markClean()
     }
 
     @objc private func deleteSelection(_ sender: Any?) {
@@ -951,21 +986,28 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     }
 
     @objc private func saveFavorite(_ sender: Any?) {
+        save()
+    }
+
+    /// Saves the shown folder or connection; false when it could not (the reason is shown).
+    @discardableResult
+    private func save() -> Bool {
         if folderMode {
-            guard let id = editingId else { return }
+            guard let id = editingId else { return false }
             let name = trimmed(nameField)
             if name.isEmpty {
                 alert(message: String(localized: "Le nom du dossier est requis."))
-                return
+                return false
             }
             do {
                 try store.renameFolder(id, name: name)
             } catch {
                 alert(error)
-                return
+                return false
             }
             reloadTree(select: id, folder: true)
-            return
+            markClean()
+            return true
         }
         do {
             let favorite = try editedFavorite()
@@ -973,8 +1015,69 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
             try writeSecrets(favorite.id)
             editingId = favorite.id
             reloadTree(select: favorite.id, folder: false)
+            markClean()
+            return true
         } catch {
             alert(error)
+            return false
+        }
+    }
+
+    // MARK: - Unsaved changes
+
+    /// Every value the form shows, as text: equal to `baseline` while nothing changed.
+    private func formSnapshot() -> [String] {
+        let fields = [nameField, uriField, userField, passwordField, sshHostField, sshUserField, sshMongoHostField, sshPortField,
+                      connectTimeoutField, serverSelectionTimeoutField, socketTimeoutField].map(\.stringValue)
+        let flags = [readOnlyBox, productionBox, sshBox].map { $0.state == .on ? "1" : "0" }
+        let popups = [folderPopup, colorPopup].map { ($0.selectedItem?.representedObject as? String) ?? "" }
+        return fields + flags + popups + [identityFile ?? "", caFile ?? "", folderMode ? "folder" : "favorite", editingId ?? ""]
+    }
+
+    private var isDirty: Bool { !baseline.isEmpty && formSnapshot() != baseline }
+
+    private func markClean() {
+        baseline = formSnapshot()
+        refreshDirty()
+    }
+
+    /// Unsaved changes make Save the blue button (Return saves) and show a note beside it.
+    private func refreshDirty() {
+        let dirty = isDirty
+        guard dirty == unsavedLabel.isHidden else { return }
+        unsavedLabel.isHidden = !dirty
+        saveButton?.keyEquivalent = dirty ? "\r" : ""
+        saveButton?.font = .systemFont(ofSize: dirty ? 13 : 12, weight: dirty ? .semibold : .regular)
+        connectButton?.keyEquivalent = dirty ? "" : "\r"
+        connectButton?.font = .systemFont(ofSize: 13, weight: dirty ? .regular : .semibold)
+        (window as? ReturnSheetWindow)?.returnButton = dirty ? saveButton : connectButton
+        window?.isDocumentEdited = dirty
+    }
+
+    /// Before leaving the shown connection with unsaved changes: save, discard, or stay.
+    private func confirmLeaving(then proceed: @escaping () -> Void) {
+        guard isDirty, let window else { return proceed() }
+        let alert = NSAlert()
+        let name = trimmed(nameField)
+        alert.messageText = name.isEmpty
+            ? String(localized: "Enregistrer les modifications ?")
+            : String(localized: "Enregistrer les modifications de « \(name) » ?")
+        alert.informativeText = String(localized: "Sinon, elles seront perdues.")
+        alert.addButton(withTitle: String(localized: "Enregistrer"))
+        alert.addButton(withTitle: String(localized: "Ne pas enregistrer"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            switch response {
+            case .alertFirstButtonReturn:
+                if self.save() { proceed() }
+            case .alertSecondButtonReturn:
+                self.baseline = []
+                self.refreshDirty()
+                proceed()
+            default:
+                break
+            }
         }
     }
 
@@ -992,6 +1095,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
 
     @objc private func connectFavorite(_ sender: Any?) {
         guard !folderMode else { return }
+        // Unsaved changes go with the connection: once it succeeds, the window saves them (MainWindow.openConnection).
         do {
             let favorite = try editedFavorite()
             if store.contains(favorite.id) {
@@ -1039,6 +1143,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
     }
 
     @objc private func importConnections(_ sender: Any?) {
+        guard !isDirty else { return confirmLeaving { [weak self] in self?.importConnections(sender) } }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -1085,7 +1190,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
 
     @objc private func closeSheet(_ sender: Any?) {
         guard let window, let parent = window.sheetParent else { return }
-        parent.endSheet(window)
+        confirmLeaving { parent.endSheet(window) }
     }
 
     private func alert(_ error: Error) {
