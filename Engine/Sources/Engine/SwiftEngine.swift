@@ -14,6 +14,8 @@ public final class SwiftEngine {
     private var reconnections: [String: Task<Session, Error>] = [:]
     /// The finds and aggregations the app gave a `requestId`, until they finish or are cancelled.
     private var queries: [String: RunningQuery] = [:]
+    /// The commands agents are running (MCP), to kill them on the server when the MCP server stops.
+    private var agentQueries: [String: RunningQuery] = [:]
     private var verifier: SSHHostKeyVerifier?
     private let journalURL: URL?
     private var openedJournal: Journal?
@@ -2449,6 +2451,64 @@ public final class SwiftEngine {
 
     private static func message(for error: Error) -> String {
         ErrorMessages.shortMessage(for: error)
+    }
+}
+
+// MARK: - Agents (MCP)
+
+extension SwiftEngine {
+    /// Whether `id` is an open connection.
+    public func isConnected(_ id: String) -> Bool {
+        lock.withLock { sessions[id] != nil }
+    }
+
+    /// A command built by `AgentGate`, and only such a command: read on a `.basic` connection, never on the writable
+    /// one, tagged so that `cancelAgentQueries` can kill it on the server. A cursor left open is closed.
+    func agentCommand(_ id: String, _ database: String, _ command: Document) async throws -> Document {
+        guard let name = command.keys.first, AgentGate.commandNames.contains(name) else {
+            throw AgentRefusal(String(localized: "commande non autorisée pour un agent", bundle: .module))
+        }
+        let tag = "lucarne-mcp:" + UUID().uuidString
+        // Rebuilt rather than assigned: the command name must stay the first key.
+        var tagged = Document()
+        for pair in command.pairs {
+            if name == "explain", pair.key == "explain", var inner = pair.value as? Document {
+                inner["comment"] = tag
+                tagged[pair.key] = inner
+            } else {
+                tagged[pair.key] = pair.value
+            }
+        }
+        if name != "explain" { tagged["comment"] = tag }
+        let command = tagged
+        let query = RunningQuery(tag: tag, completion: { _ in })
+        lock.withLock { agentQueries[tag] = query }
+        defer {
+            lock.withLock {
+                query.finished = true
+                agentQueries[tag] = nil
+            }
+        }
+        let sent = command
+        return try await reconnecting(id) { session in
+            try self.attach(query, to: session)
+            let reply = try await Self.command(session, database, sent, writable: false)
+            if let cursor = reply["cursor"] as? Document, let cursorId = cursor["id"] as? Int, cursorId != 0,
+               let collection = sent[name] as? String {
+                _ = try? await Self.command(
+                    session, database, ["killCursors": collection, "cursors": [cursorId] as Document], writable: false
+                )
+            }
+            return reply
+        }
+    }
+
+    /// Kills on the server every command agents are running: the MCP server is stopping.
+    public func cancelAgentQueries() async {
+        let running = lock.withLock { Array(agentQueries.values) }
+        for query in running {
+            _ = await killOperations(of: query)
+        }
     }
 }
 
