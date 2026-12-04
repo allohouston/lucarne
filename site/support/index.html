@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,11 +11,24 @@
 <div class="wrap">
 <nav>
   <a class="brand" href="/"><img src="/img/icon.png" alt="">Lucarne</a>
-  <div class="links"><a href="/confidentialite/">Confidentialité</a><a href="#english">English</a></div>
+  <div class="links"><a href="/privacy/">Privacy</a><a href="#francais" lang="fr">Français</a></div>
 </nav>
 </div>
 <main class="doc">
-  <h1>Support</h1>
+<h1>Support</h1>
+  <p>A question, a bug, an idea? Write to <a href="mailto:support@getlucarne.app">support@getlucarne.app</a> with your Lucarne version (Lucarne › About Lucarne) and macOS version. We answer in English or French.</p>
+  <h2>Frequently asked questions</h2>
+  <h3>How do I import my Studio 3T or Compass connections?</h3>
+  <p>Export your connections from Studio 3T (Connection Manager › select › Export Connections…) or from Compass, then in Lucarne: Connection › Manage Connections… › Import…. Passwords encrypted by those tools must be typed again.</p>
+  <h3>How do I connect through an SSH bastion?</h3>
+  <p>In the connection form, check “Go through an SSH tunnel”, enter the server, the user and the MongoDB host as seen from that server, then choose your private key (RSA or Ed25519). Lucarne asks for access to your ~/.ssh folder once. If the server is only reachable through a VPN, connect the VPN first.</p>
+  <h3>How do I undo a change?</h3>
+  <p>Right after a write, click “Undo the Write…” in the status bar, or open Document › Write History: every modified or deleted document is kept there and restores in one click.</p>
+  <h3>Does my data go anywhere?</h3>
+  <p>No. Lucarne only talks to the servers you configure. See the <a href="/privacy/">privacy policy</a>.</p>
+
+<div lang="fr">
+<h1 id="francais" lang="fr" style="margin-top:56px">Support</h1>
   <p>Une question, un bug, une idée ? Écrivez-nous à <a href="mailto:support@getlucarne.app">support@getlucarne.app</a> en précisant la version de Lucarne (menu Lucarne › À propos de Lucarne) et celle de macOS. Nous répondons en français ou en anglais.</p>
 
   <h2>Questions fréquentes</h2>
@@ -28,20 +41,9 @@
   <h3>Pourquoi je ne trouve pas « Supprimer la collection » ?</h3>
   <p>Les opérations destructives (supprimer une base, une collection, un index, vider une collection) sont désactivées par défaut. Activez-les dans Lucarne › Réglages.</p>
   <h3>Mes données sont-elles envoyées quelque part ?</h3>
-  <p>Non. Lucarne ne parle qu’aux serveurs que vous configurez. Voir la <a href="/confidentialite/">politique de confidentialité</a>.</p>
-
-  <h1 id="english" style="margin-top:56px">Support</h1>
-  <p>A question, a bug, an idea? Write to <a href="mailto:support@getlucarne.app">support@getlucarne.app</a> with your Lucarne version (Lucarne › About Lucarne) and macOS version. We answer in English or French.</p>
-  <h2>Frequently asked questions</h2>
-  <h3>How do I import my Studio 3T or Compass connections?</h3>
-  <p>Export your connections from Studio 3T (Connection Manager › select › Export Connections…) or from Compass, then in Lucarne: Connection › Manage Connections… › Import…. Passwords encrypted by those tools must be typed again.</p>
-  <h3>How do I connect through an SSH bastion?</h3>
-  <p>In the connection form, check “Go through an SSH tunnel”, enter the server, the user and the MongoDB host as seen from that server, then choose your private key (RSA or Ed25519). Lucarne asks for access to your ~/.ssh folder once. If the server is only reachable through a VPN, connect the VPN first.</p>
-  <h3>How do I undo a change?</h3>
-  <p>Right after a write, click “Undo the Write…” in the status bar, or open Document › Write History: every modified or deleted document is kept there and restores in one click.</p>
-  <h3>Does my data go anywhere?</h3>
-  <p>No. Lucarne only talks to the servers you configure. See the <a href="/confidentialite/#english">privacy policy</a>.</p>
+  <p>Non. Lucarne ne parle qu’aux serveurs que vous configurez. Voir la <a href="/privacy/#francais">politique de confidentialité</a>.</p>
+</div>
 </main>
-<footer><div class="wrap row"><span>© 2026 ALLOHOUSTON · Lucarne</span><span><a href="/">Accueil</a> · <a href="/confidentialite/">Confidentialité</a></span></div></footer>
+<footer><div class="wrap row"><span>© 2026 ALLOHOUSTON · Lucarne</span><span><a href="/">Home</a> · <a href="/privacy/">Privacy</a></span></div></footer>
 </body>
 </html>
