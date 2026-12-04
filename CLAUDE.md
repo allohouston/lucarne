@@ -27,6 +27,7 @@ Lucarne is a native macOS client for MongoDB, published by ALLOHOUSTON on the Ma
 - Version: `MARKETING_VERSION` in `App/Lucarne.xcodeproj/project.pbxproj`. Build number: UTC date and time, set by `release.sh`.
 - Before any release: bump the version and add its section to `CHANGELOG.md` (English, user-visible changes only). `github-release.sh` uses that section as the release notes.
 - **Never upload to TestFlight or the App Store unless the maintainer asks.**
+- Branches: work happens on feature branches (`feat/…`, `fix/…`) merged into `main` through pull requests. A build for testers comes from `release/<version>`, created from `main` with the version bumped and the changelog written; `release.sh` refuses any other branch (`--any-branch` for a local trial, which skips the GitHub release). The release branch is merged back into `main` by a pull request once the beta is validated.
 - Signing needs `TEAM_ID` and, for the `.dmg`, `NOTARY_PROFILE` in the environment. No certificate, key or password goes in the repository.
 
 ## Conventions
