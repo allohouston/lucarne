@@ -4,3 +4,11 @@ build/
 xcuserdata/
 *.xcuserstate
 *.uri
+.claude/settings.local.json
+.claude/worktrees/
+Spikes/
+.build/
+*.p8
+*.p12
+*.mobileprovision
+.env
