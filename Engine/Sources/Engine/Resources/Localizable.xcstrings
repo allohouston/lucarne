@@ -2048,6 +2048,116 @@
           }
         }
       }
+    },
+    "$facet illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable $facet"
+          }
+        }
+      }
+    },
+    "%@ : seule une collection de la même base est autorisée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: only a collection of the same database is allowed"
+          }
+        }
+      }
+    },
+    "%@ n’est pas autorisé pour un agent (lecture seule, sans JavaScript)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is not allowed for an agent (read-only, no JavaScript)"
+          }
+        }
+      }
+    },
+    "%@ vers « %@ » : collection non exposée aux agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ to “%@”: collection not exposed to agents"
+          }
+        }
+      }
+    },
+    "champ illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable field"
+          }
+        }
+      }
+    },
+    "chaque étape du pipeline doit avoir un seul opérateur" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "each pipeline stage must have a single operator"
+          }
+        }
+      }
+    },
+    "commande non autorisée pour un agent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "command not allowed for an agent"
+          }
+        }
+      }
+    },
+    "du code JavaScript n’est pas autorisé pour un agent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JavaScript code is not allowed for an agent"
+          }
+        }
+      }
+    },
+    "le port %lld est déjà utilisé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "port %lld is already in use"
+          }
+        }
+      }
+    },
+    "pipeline illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable pipeline"
+          }
+        }
+      }
+    },
+    "étape %@ non autorisée pour un agent (lecture seule)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "stage %@ not allowed for an agent (read-only)"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

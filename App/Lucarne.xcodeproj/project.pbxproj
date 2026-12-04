@@ -46,7 +46,35 @@
 		AA000000000000000000003F /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000003E /* Localizable.xcstrings */; };
 		AA0000000000000000000093 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000092 /* PrivacyInfo.xcprivacy */; };
 		AA0000000000000000000044 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000043 /* Assets.xcassets */; };
+		AA00000000000000000000A1 /* AgentAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A0 /* AgentAccess.swift */; };
+		AA00000000000000000000A3 /* AgentViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A2 /* AgentViews.swift */; };
+		AA00000000000000000000B1 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000B0 /* main.swift */; };
+		AA00000000000000000000B3 /* lucarne-mcp in Embed MCP relay */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000B2 /* lucarne-mcp */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		AA00000000000000000000BA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AA0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AA00000000000000000000B9;
+			remoteInfo = "lucarne-mcp";
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		AA00000000000000000000B8 /* Embed MCP relay */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 6;
+			files = (
+				AA00000000000000000000B3 /* lucarne-mcp in Embed MCP relay */,
+			);
+			name = "Embed MCP relay";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		AA0000000000000000000003 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -88,6 +116,11 @@
 		AA000000000000000000003E /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		AA0000000000000000000092 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AA0000000000000000000043 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		AA00000000000000000000A0 /* AgentAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentAccess.swift; sourceTree = "<group>"; };
+		AA00000000000000000000A2 /* AgentViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentViews.swift; sourceTree = "<group>"; };
+		AA00000000000000000000B0 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = main.swift; path = ../Engine/Sources/LucarneMCPRelay/main.swift; sourceTree = SOURCE_ROOT; };
+		AA00000000000000000000B2 /* lucarne-mcp */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "lucarne-mcp"; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA00000000000000000000B4 /* lucarne-mcp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "lucarne-mcp.entitlements"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -96,6 +129,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA0000000000000000000027 /* Engine in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA00000000000000000000B7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -117,6 +157,8 @@
 				AA0000000000000000000045 /* TabStrip.swift */,
 				AA0000000000000000000047 /* PasteSheet.swift */,
 				AA0000000000000000000049 /* SchemaPanel.swift */,
+				AA00000000000000000000A2 /* AgentViews.swift */,
+				AA00000000000000000000A0 /* AgentAccess.swift */,
 				AA0000000000000000000080 /* QueryFields.swift */,
 				AA0000000000000000000082 /* FieldCatalog.swift */,
 				AA0000000000000000000084 /* FilterValueEditor.swift */,
@@ -143,14 +185,25 @@
 				AA0000000000000000000064 /* MapView.swift */,
 				AA0000000000000000000066 /* Console.swift */,
 				AA0000000000000000000068 /* MongoShell.swift */,
+				AA00000000000000000000B5 /* lucarne-mcp */,
 				AA0000000000000000000012 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		AA00000000000000000000B5 /* lucarne-mcp */ = {
+			isa = PBXGroup;
+			children = (
+				AA00000000000000000000B0 /* main.swift */,
+				AA00000000000000000000B4 /* lucarne-mcp.entitlements */,
+			);
+			name = "lucarne-mcp";
 			sourceTree = "<group>";
 		};
 		AA0000000000000000000012 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				AA0000000000000000000008 /* Lucarne.app */,
+				AA00000000000000000000B2 /* lucarne-mcp */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -165,10 +218,12 @@
 				AA0000000000000000000009 /* Sources */,
 				AA000000000000000000000A /* Frameworks */,
 				AA0000000000000000000040 /* Resources */,
+				AA00000000000000000000B8 /* Embed MCP relay */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				AA00000000000000000000BB /* PBXTargetDependency */,
 			);
 			name = Lucarne;
 			packageProductDependencies = (
@@ -177,6 +232,22 @@
 			productName = Lucarne;
 			productReference = AA0000000000000000000008 /* Lucarne.app */;
 			productType = "com.apple.product-type.application";
+		};
+		AA00000000000000000000B9 /* lucarne-mcp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA00000000000000000000BC /* Build configuration list for PBXNativeTarget "lucarne-mcp" */;
+			buildPhases = (
+				AA00000000000000000000B6 /* Sources */,
+				AA00000000000000000000B7 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "lucarne-mcp";
+			productName = "lucarne-mcp";
+			productReference = AA00000000000000000000B2 /* lucarne-mcp */;
+			productType = "com.apple.product-type.tool";
 		};
 /* End PBXNativeTarget section */
 
@@ -209,6 +280,7 @@
 			projectRoot = "";
 			targets = (
 				AA0000000000000000000002 /* Lucarne */,
+				AA00000000000000000000B9 /* lucarne-mcp */,
 			);
 		};
 /* End PBXProject section */
@@ -243,6 +315,8 @@
 				AA0000000000000000000046 /* TabStrip.swift in Sources */,
 				AA0000000000000000000048 /* PasteSheet.swift in Sources */,
 				AA000000000000000000004A /* SchemaPanel.swift in Sources */,
+				AA00000000000000000000A3 /* AgentViews.swift in Sources */,
+				AA00000000000000000000A1 /* AgentAccess.swift in Sources */,
 				AA0000000000000000000081 /* QueryFields.swift in Sources */,
 				AA0000000000000000000083 /* FieldCatalog.swift in Sources */,
 				AA0000000000000000000085 /* FilterValueEditor.swift in Sources */,
@@ -269,7 +343,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AA00000000000000000000B6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA00000000000000000000B1 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		AA00000000000000000000BB /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AA00000000000000000000B9 /* lucarne-mcp */;
+			targetProxy = AA00000000000000000000BA /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		AA0000000000000000000013 /* Debug */ = {
@@ -370,6 +460,48 @@
 			};
 			name = Release;
 		};
+		AA00000000000000000000BD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "lucarne-mcp.entitlements";
+				CODE_SIGN_IDENTITY = "MongoExplorer Local";
+				CODE_SIGN_STYLE = Manual;
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "lucarne-mcp-Info.plist";
+				MARKETING_VERSION = 0.3.2;
+				PRODUCT_BUNDLE_IDENTIFIER = app.lucarne.mcp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AA00000000000000000000BE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "lucarne-mcp.entitlements";
+				CODE_SIGN_IDENTITY = "MongoExplorer Local";
+				CODE_SIGN_STYLE = Manual;
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "lucarne-mcp-Info.plist";
+				MARKETING_VERSION = 0.3.2;
+				PRODUCT_BUNDLE_IDENTIFIER = app.lucarne.mcp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -387,6 +519,15 @@
 			buildConfigurations = (
 				AA0000000000000000000015 /* Debug */,
 				AA0000000000000000000016 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA00000000000000000000BC /* Build configuration list for PBXNativeTarget "lucarne-mcp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA00000000000000000000BD /* Debug */,
+				AA00000000000000000000BE /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -35,6 +35,7 @@ public struct AgentActivity: Equatable {
     public var client: String
     public var tool: String
     public var connection: String?
+    public var connectionId: String?
     public var namespace: String?
     public var detail: String?
     public var returned: Int?
@@ -208,7 +209,7 @@ public final class MCPServerCore {
     private func call(_ tool: String, _ arguments: OrderedObject, client: String, session: String) async -> [String: Any] {
         let started = Date()
         var activity = AgentActivity(
-            date: started, client: client, tool: tool, connection: nil, namespace: nil, detail: nil, returned: nil,
+            date: started, client: client, tool: tool, connection: nil, connectionId: nil, namespace: nil, detail: nil, returned: nil,
             milliseconds: 0, outcome: .ok, message: nil
         )
         defer {
@@ -256,6 +257,7 @@ public final class MCPServerCore {
         case "open_connection":
             let connection = try await resolve(arguments, host: host)
             activity.connection = connection.name
+            activity.connectionId = connection.id
             if connection.open {
                 return Self.json(["connection": connection.name, "status": "already_open"])
             }
@@ -275,6 +277,7 @@ public final class MCPServerCore {
         case "list_databases":
             let (connection, scope) = try await readable(arguments, client: client, session: session, host: host)
             activity.connection = connection.name
+            activity.connectionId = connection.id
             let rows: [[String: Any]] = scope.databases.map { ["name": $0, "collections": scope.collections[$0]?.count ?? 0] }
             activity.returned = rows.count
             return Self.json(["connection": connection.name, "databases": rows])
@@ -283,6 +286,7 @@ public final class MCPServerCore {
             let (connection, scope) = try await readable(arguments, client: client, session: session, host: host)
             let database = try Self.string(arguments, "database")
             activity.connection = connection.name
+            activity.connectionId = connection.id
             activity.namespace = database
             guard let names = scope.collections[database] else {
                 throw AgentRefusal("Base « \(database) » non exposée aux agents.")
@@ -304,6 +308,7 @@ public final class MCPServerCore {
             let database = try Self.string(arguments, "database")
             let collection = try Self.string(arguments, "collection")
             activity.connection = connection.name
+            activity.connectionId = connection.id
             activity.namespace = "\(database).\(collection)"
             guard scope.allows(database, collection) else {
                 throw AgentRefusal("Collection « \(database).\(collection) » non exposée aux agents.")

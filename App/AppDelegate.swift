@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let engine = AppEngine()
     private var settings: SettingsController?
     private var licenses: LicensesController?
+    private var agentActivity: AgentActivityController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
@@ -16,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.activate()
 
         window.ready(rpc: engine)
+        MCPController.shared.window = window
+        MCPController.shared.configure(engine: engine)
     }
 
     @objc func showAbout(_ sender: Any?) {
@@ -34,13 +37,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func showSettings(_ sender: Any?) {
+        showSettings(tab: nil)
+    }
+
+    func showSettings(tab: SettingsController.Tab?) {
         let created = settings == nil
         let controller = settings ?? SettingsController()
         controller.onJournalLimit = { [weak self] limit in self?.engine.journalLimit = limit }
+        controller.onEditExposure = { [weak self] id in self?.window.editAgentExposure(id) }
         settings = controller
+        if let tab { controller.select(tab) }
         // Centered once; afterwards the window comes back where it was left.
         if created { controller.window?.center() }
         controller.showWindow(nil)
+    }
+
+    @objc func showAgentActivity(_ sender: Any?) {
+        if agentActivity == nil {
+            let controller = AgentActivityController()
+            if controller.window?.setFrameUsingName("Lucarne.agentActivity") != true { controller.window?.center() }
+            controller.window?.setFrameAutosaveName("Lucarne.agentActivity")
+            agentActivity = controller
+        }
+        agentActivity?.showWindow(nil)
+    }
+
+    @objc func toggleAgentServer(_ sender: Any?) {
+        MCPController.shared.toggle()
     }
 
     /// ⌘W closes what is in front: the current tab in the main window, else the key window (Settings, Console…).
@@ -91,6 +114,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleAgentServer(_:)) {
+            item.state = MCPController.shared.isOn ? .on : .off
+            return true
+        }
         guard let action = item.action, let pageAction = Self.pageActions[action] else { return true }
         // Off while a text has the keys: they then reach it untouched.
         guard let main = NSApp.keyWindow?.windowController as? MainWindowController else { return false }
@@ -132,6 +159,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         appMenu.addItem(withTitle: String(localized: "Licences tierces…"), action: #selector(showLicenses(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: String(localized: "Réglages…"), action: #selector(showSettings(_:)), keyEquivalent: ",")
+        let agents = appMenu.addItem(
+            withTitle: String(localized: "Serveur MCP activé"), action: #selector(toggleAgentServer(_:)), keyEquivalent: "m"
+        )
+        agents.keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: String(localized: "Masquer \(About.name)"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(
@@ -297,6 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         windowMenu.addItem(.separator())
         // Implemented by the main window controller, reached through the responder chain.
         windowMenu.addItem(withTitle: String(localized: "Afficher les opérations"), action: Selector(("showOperations:")), keyEquivalent: "")
+        windowMenu.addItem(withTitle: String(localized: "Activité MCP"), action: #selector(showAgentActivity(_:)), keyEquivalent: "")
         windowMenu.addItem(.separator())
         windowMenu.addItem(
             withTitle: String(localized: "Tout ramener au premier plan"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: ""

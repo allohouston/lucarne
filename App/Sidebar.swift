@@ -53,10 +53,13 @@ enum SideAction: Equatable {
     case collectionStats, openWithPageSize, openAggregation, duplicateCollection, emptyCollection
     case refreshCollection, refreshAll, disconnectOthers, disconnectAll
     case importCollection, importDatabase, openConsole
+    case exposeToAgents
     case setColor(String?)
 }
 
 final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate, NSMenuItemValidation {
+    /// How a connection stands for agents: exposed (some collections checked), approved for a session, being read.
+    var agentLook: (String) -> (exposed: Bool, approved: Bool, reading: Bool) = { _ in (false, false, false) }
     var onSelectConnection: (String) -> Void = { _ in }
     var onOpenConnection: () -> Void = {}
     var onNeedDatabases: (String) -> Void = { _ in }
@@ -351,6 +354,18 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             cell.dot.isHidden = true
             cell.count.stringValue = ""
             cell.showsProduction = node.production && !nameMentionsProduction(node.name)
+            let look = agentLook(node.id)
+            cell.agentIcon.isHidden = !look.exposed
+            cell.agentIcon.image = symbol(look.reading ? "antenna.radiowaves.left.and.right.circle.fill" : "antenna.radiowaves.left.and.right", pointSize: 11)
+            cell.agentIcon.contentTintColor = look.reading ? .controlAccentColor : look.approved ? .systemGreen : .tertiaryLabelColor
+            cell.agentIcon.toolTip = look.reading
+                ? String(localized: "Un agent lit cette connexion")
+                : look.approved ? String(localized: "Lisible par un agent pour cette session") : String(localized: "Exposée aux agents (MCP)")
+            cell.label.attributedStringValue = look.reading
+                ? NSAttributedString(string: node.name, attributes: [
+                    .underlineStyle: NSUnderlineStyle.single.rawValue, .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+                ])
+                : NSAttributedString(string: node.name, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold)])
         case .database:
             cell.label.font = .systemFont(ofSize: 13, weight: .regular)
             cell.label.textColor = .labelColor
@@ -358,6 +373,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             cell.icon.contentTintColor = .secondaryLabelColor
             cell.dot.isHidden = true
             cell.showsProduction = false
+            cell.agentIcon.isHidden = true
             cell.count.stringValue = node.children.map { "\($0.count)" } ?? ""
         case .collection:
             // In its connection's color, like the connection's name; plain when the connection has none.
@@ -368,6 +384,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             cell.icon.contentTintColor = own ?? .secondaryLabelColor
             cell.dot.isHidden = true
             cell.showsProduction = false
+            cell.agentIcon.isHidden = true
             cell.count.stringValue = countBadge(for: node)
         case .index:
             let index = node.index ?? [:]
@@ -395,6 +412,12 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             var parts = [String(localized: "Connexion \(node.name)")]
             if node.production { parts.append(String(localized: "production")) }
             if isReadOnly(node.connectionId) { parts.append(String(localized: "lecture seule")) }
+            let look = agentLook(node.id)
+            if look.reading {
+                parts.append(String(localized: "lue par un agent"))
+            } else if look.exposed {
+                parts.append(String(localized: "exposée aux agents"))
+            }
             return parts.joined(separator: ", ")
         case .database:
             return String(localized: "Base de données, \(node.name)")
@@ -566,6 +589,13 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         }
     }
 
+    /// Redraws the connection rows: their agent icon follows the MCP server.
+    func refreshAgentLook() {
+        let rows = IndexSet(roots.map { outline.row(forItem: $0) }.filter { $0 >= 0 })
+        guard !rows.isEmpty else { return }
+        outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0))
+    }
+
     func reloadDatabase(connection: String, database: String) {
         guard let node = roots.first(where: { $0.id == connection })?.children?.first(where: { $0.name == database }) else { return }
         statsAsked.remove(node.key)
@@ -642,6 +672,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             add(String(localized: "Rafraîchir les bases"), .refreshDatabases)
             add(String(localized: "Tout rafraîchir"), .refreshAll)
             add(String(localized: "Modifier la connexion…"), .editConnection)
+            add(String(localized: "Exposer aux agents (MCP)…"), .exposeToAgents)
             let colors = NSMenu()
             for preset in favoriteColorPresets {
                 let item = NSMenuItem(title: preset.title, action: #selector(menuAction(_:)), keyEquivalent: "")
@@ -877,6 +908,8 @@ private final class TreeCell: NSTableCellView {
     let dot = NSView()
     let label = NSTextField(labelWithString: "")
     let count = NSTextField(labelWithString: "")
+    /// After a connection's name: exposed to agents, approved, or being read.
+    let agentIcon = NSImageView()
     /// The PROD capsule after a connection's name (its row says « production » to VoiceOver).
     private let prodBadge = ProdBadge()
     var showsProduction = false {
@@ -920,7 +953,11 @@ private final class TreeCell: NSTableCellView {
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         prodBadge.isHidden = true
         prodBadge.setAccessibilityElement(false)
-        let row = NSStackView(views: [icon, dot, label, prodBadge, count])
+        agentIcon.isHidden = true
+        agentIcon.imageScaling = .scaleProportionallyDown
+        agentIcon.setContentHuggingPriority(.required, for: .horizontal)
+        agentIcon.setAccessibilityElement(false)
+        let row = NSStackView(views: [icon, dot, label, prodBadge, agentIcon, count])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 6
