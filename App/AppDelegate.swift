@@ -2,7 +2,7 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// The page « Aide de Lucarne » opens.
-    static let supportURL = URL(string: "https://allohouston.fr")!
+    static let supportURL = URL(string: "https://getlucarne.app/support/")!
 
     private var window: MainWindowController!
     private let engine = AppEngine()
