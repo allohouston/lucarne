@@ -4,6 +4,7 @@ import Security
 
 enum SecretKind: String {
     case password
+    /// No longer stored: 0.3.1 could keep the SSH key passphrase in the keychain; only removed now.
     case passphrase
 }
 
@@ -214,6 +215,15 @@ final class ConnectionStore {
             try setSecret(id, kind: kind, value: nil)
         }
         deleteLegacySshPassword(id)
+    }
+
+    /// 0.3.1 could keep an SSH key passphrase in the keychain: the passphrase is now asked each time, and the item an
+    /// earlier build stored is removed, once per connection.
+    func forgetStoredPassphrase(_ id: String) {
+        let key = "forgotPassphrase.\(id)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        try? setSecret(id, kind: .passphrase, value: nil)
+        UserDefaults.standard.set(true, forKey: key)
     }
 
     /// SSH password authentication was removed: drop the item an older version stored.

@@ -37,8 +37,6 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     /// The panel shown while a connection opens, and the connections stopped with its Annuler.
     private var connecting: ConnectingPanel?
     private var cancelledConnects: Set<String> = []
-    /// A passphrase typed with « Enregistrer dans le trousseau »: stored once the connection works.
-    private var passphraseToKeep: [String: String] = [:]
 
     /// A failed connection's session and tabs, gone.
     private func dropFailedSession(_ id: String) {
@@ -822,11 +820,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
-    /// Asked only when the key needs it (a key without passphrase connects without any question). « Enregistrer dans
-    /// le trousseau » keeps it, as ssh-add --apple-use-keychain does, so the next connections ask nothing.
+    /// Asked only when the key needs it (a key without passphrase connects without any question). Never stored:
+    /// asked again at each connection.
     private func askPassphrase(
         for favorite: Favorite, on parent: NSWindow?, action: String, wrong: Bool = false,
-        done: @escaping (String?, Bool) -> Void
+        done: @escaping (String?) -> Void
     ) {
         let alert = NSAlert()
         alert.messageText = wrong
@@ -838,16 +836,13 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
         field.setAccessibilityLabel(String(localized: "Passphrase de la clé SSH"))
         alert.accessoryView = field
-        alert.showsSuppressionButton = true
-        alert.suppressionButton?.title = String(localized: "Enregistrer dans le trousseau")
-        alert.suppressionButton?.state = .on
         alert.window.initialFirstResponder = field
         guard let parent else {
-            done(nil, false)
+            done(nil)
             return
         }
         alert.beginSheetModal(for: parent) { response in
-            done(response == .alertFirstButtonReturn ? field.stringValue : nil, alert.suppressionButton?.state == .on)
+            done(response == .alertFirstButtonReturn ? field.stringValue : nil)
         }
     }
 
@@ -928,9 +923,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             return
         }
         var next = secrets
-        if next.passphrase.isEmpty, let stored = store.secret(favorite.id, kind: .passphrase) { next.passphrase = stored }
+        store.forgetStoredPassphrase(favorite.id)
         guard askFirst, next.passphrase.isEmpty else { return proceed(favorite, next) }
-        askPassphrase(for: favorite, on: parent, action: action) { passphrase, _ in
+        askPassphrase(for: favorite, on: parent, action: action) { passphrase in
             guard let passphrase else {
                 cancelled()
                 return
@@ -1099,29 +1094,23 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                         rpc.request(method: "connections.disconnect", params: ["connection": requested]) { _ in }
                         return
                     }
-                    if let passphrase = self.passphraseToKeep.removeValue(forKey: favorite.id) {
-                        try? self.store.setSecret(favorite.id, kind: .passphrase, value: passphrase)
-                    }
                     self.listDatabases(requested)
                 case .failure(let error):
-                    // The SSH key is protected: ask its passphrase now (or again if the stored one is wrong) and retry.
+                    // The SSH key is protected: ask its passphrase now (or again if the typed one is wrong) and retry.
                     if !wasCancelled, favorite.ssh != nil, error.localizedDescription.lowercased().contains("passphrase") {
                         let wrong = !secrets.passphrase.isEmpty
-                        if wrong { try? self.store.setSecret(favorite.id, kind: .passphrase, value: nil) }
-                        self.askPassphrase(for: favorite, on: self.window, action: String(localized: "Connecter"), wrong: wrong) { passphrase, remember in
+                        self.askPassphrase(for: favorite, on: self.window, action: String(localized: "Connecter"), wrong: wrong) { passphrase in
                             guard let passphrase, !passphrase.isEmpty else {
                                 self.dropFailedSession(requested)
                                 self.showStatus(String(localized: "connexion annulée"), ok: true)
                                 return
                             }
-                            if remember, self.store.contains(favorite.id) { self.passphraseToKeep[favorite.id] = passphrase }
                             var next = secrets
                             next.passphrase = passphrase
                             self.openConnection(favorite, secrets: next)
                         }
                         return
                     }
-                    self.passphraseToKeep[favorite.id] = nil
                     self.storeFields()
                     self.sessions.removeAll { $0.id == requested }
                     self.databasesByConnection[requested] = nil

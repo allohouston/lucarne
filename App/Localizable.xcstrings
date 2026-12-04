@@ -17328,22 +17328,6 @@
           }
         }
       }
-    },
-    "Enregistrer dans le trousseau" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save in the Keychain"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enregistrer dans le trousseau"
-          }
-        }
-      }
     }
   },
   "version" : "1.0"

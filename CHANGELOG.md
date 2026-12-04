@@ -4,6 +4,13 @@ Les changements visibles de Lucarne, version par version. La version et le numé
 Lucarne › À propos de Lucarne, par exemple « Version 0.2.0 (202612021337) » : le build est la date et l'heure
 UTC de sa fabrication.
 
+## [Non publié]
+
+### Modifié
+
+- **SSH** : la passphrase de la clé n’est plus enregistrée dans le trousseau ; elle est demandée à chaque connexion
+  (seulement si la clé en a une). Celle qu’une 0.3.1 avait enregistrée est supprimée.
+
 ## [0.3.1] – 2026-12-02
 
 Correctifs après une revue complète par de nouveaux relecteurs (utilisateur Studio 3T, designer, testeur, audit App Store).
