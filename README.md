@@ -2,7 +2,7 @@
 
 A native macOS client for MongoDB: browse and edit collections, run queries and aggregations, and work on servers behind SSH bastions. The interface is AppKit; queries run in a Swift engine (`Engine/`, built on MongoKitten and Citadel), SSH tunnels included. No Node, no Electron.
 
-Website: [getlucarne.app](https://getlucarne.app) · Changes: [CHANGELOG.md](CHANGELOG.md)
+Website: [getlucarne.app](https://getlucarne.app) · Changes: [releases](https://github.com/allohouston/lucarne/releases)
 
 ## Features
 
