@@ -5,7 +5,7 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: scripts/release.sh [--appstore] [--help]
+Usage: scripts/release.sh [--appstore] [--no-github] [--help]
 
 Builds a Release archive of the app and produces a notarized, stapled .dmg
 (Developer ID distribution). All outputs go to build/release/.
@@ -30,7 +30,12 @@ Options:
               destination upload, which sends the build to App Store Connect
               (TestFlight). Uses the Apple account signed in to Xcode. No
               notarization and no .dmg. NOTARY_PROFILE is not needed.
+  --no-github Do not tag the version nor publish the GitHub release.
   --help      Show this help.
+
+After a successful build, scripts/github-release.sh tags v<MARKETING_VERSION>
+on HEAD and publishes the GitHub release with its CHANGELOG.md section as
+notes (and the .dmg attached in the Developer ID flow).
 
 One-time setup of the notarization profile (prompts for the credentials,
 stores them in the login keychain):
@@ -53,9 +58,11 @@ log() {
 }
 
 APPSTORE=0
+GITHUB=1
 for arg in "$@"; do
   case "$arg" in
     --appstore) APPSTORE=1 ;;
+    --no-github) GITHUB=0 ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; die "unknown argument: $arg" ;;
   esac
@@ -145,6 +152,13 @@ staple() {
   xcrun stapler validate "$1"
 }
 
+# publish_github_release [file ...]: tag the version and publish the GitHub release (scripts/github-release.sh).
+# The build is already done at this point: a failure here is reported without failing the release.
+publish_github_release() {
+  [ "$GITHUB" -eq 1 ] || return 0
+  "$ROOT/scripts/github-release.sh" "$@" || echo "warning: GitHub release not published; fix the error above, then run scripts/github-release.sh $*" >&2
+}
+
 # --- Archive -----------------------------------------------------------------------
 
 # The project signs with the self-signed "MongoExplorer Local" identity, used by
@@ -191,6 +205,7 @@ if [ "$APPSTORE" -eq 1 ]; then
     -exportPath "$EXPORT_DIR" \
     -allowProvisioningUpdates
   log "Upload sent. Check the build in App Store Connect > TestFlight."
+  publish_github_release
   exit 0
 fi
 
@@ -236,3 +251,4 @@ notarize "$DMG"
 staple "$DMG"
 
 log "Done: $DMG"
+publish_github_release "$DMG"
