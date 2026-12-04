@@ -22,13 +22,19 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
     private var sampled = 0
     private var token = 0
     private static let sizes = [100, 1_000, 10_000]
+    private static let frameName = "Lucarne.SchemaPanel"
+    private var closeObserver: NSObjectProtocol?
+
+    deinit {
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+    }
 
     init(rpc: AppEngine, favorite: Favorite, database: String, collection: String) {
         self.rpc = rpc
         self.favorite = favorite
         self.database = database
         self.collection = collection
-        let window = NSWindow(
+        let window = EscapeWindow(
             contentRect: NSRect(x: 0, y: 0, width: 860, height: 520),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
@@ -37,7 +43,20 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
         window.title = String(localized: "Schéma · \(database).\(collection)")
         window.minSize = NSSize(width: 600, height: 300)
         window.isReleasedWhenClosed = false
+        // Where it was last left; centred the first time.
+        if !window.setFrameUsingName(Self.frameName) { window.center() }
+        window.setFrameAutosaveName(Self.frameName)
         super.init(window: window)
+        // The next panel (another collection) takes the name over: this one lets it go once closed.
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: window, queue: .main
+        ) { [weak window] _ in
+            window?.setFrameAutosaveName("")
+        }
+        window.onEscape = { [weak window] in
+            window?.close()
+            return true
+        }
 
         for (id, title, width) in [
             ("path", String(localized: "Champ"), 240.0), ("presence", String(localized: "Présence"), 150.0),
@@ -52,7 +71,7 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
         table.dataSource = self
         table.delegate = self
         table.usesAlternatingRowBackgroundColors = true
-        table.rowHeight = 22
+        table.rowHeight = 24
         table.style = .fullWidth
         table.setAccessibilityLabel(String(localized: "Champs de la collection"))
         let menu = NSMenu()
@@ -69,6 +88,9 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
         sizePopup.addItems(withTitles: Self.sizes.map { String(localized: "\(grouped($0)) documents") })
         sizePopup.selectItem(at: 1)
         sizePopup.setAccessibilityLabel(String(localized: "Taille de l’échantillon"))
+        // Another size: the analysis runs again on it.
+        sizePopup.target = self
+        sizePopup.action = #selector(refresh(_:))
         refreshButton.keyEquivalent = "\r"
         refreshButton.target = self
         refreshButton.action = #selector(refresh(_:))
@@ -117,6 +139,7 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
         refreshButton.isEnabled = false
         summary.stringValue = String(localized: "lecture de l’échantillon…")
         summary.textColor = .secondaryLabelColor
+        summary.toolTip = nil
         let params: [String: Any] = ["connection": favorite.id, "database": database, "collection": collection, "size": size]
         rpc.request(method: "schema.analyze", params: params) { [weak self] result in
             DispatchQueue.main.async {
@@ -127,7 +150,9 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
                 case .success(let value):
                     self.show(value as? [String: Any] ?? [:])
                 case .failure(let error):
+                    // The line cuts a long error: the tooltip has it whole.
                     self.summary.stringValue = error.localizedDescription
+                    self.summary.toolTip = error.localizedDescription
                     self.summary.textColor = .systemRed
                 }
             }
@@ -184,12 +209,9 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
         if identifier.rawValue == "presence" {
             return presenceView(field, in: tableView)
         }
-        let text = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTextField ?? {
-            let text = NSTextField(labelWithString: "")
-            text.identifier = identifier
-            text.lineBreakMode = .byTruncatingTail
-            return text
-        }()
+        // In a cell view, centred in the row.
+        let cell = reusedCell(in: tableView, identifier: "schema-\(identifier.rawValue)")
+        guard let text = cell.textField else { return cell }
         text.textColor = .labelColor
         switch identifier.rawValue {
         case "path":
@@ -211,7 +233,7 @@ final class SchemaPanelController: NSWindowController, NSTableViewDataSource, NS
             text.textColor = .secondaryLabelColor
             text.toolTip = field.examples.joined(separator: "\n")
         }
-        return text
+        return cell
     }
 
     /// A bar and the share of documents that have the field.
@@ -236,7 +258,7 @@ private final class PresenceCell: NSView {
         bar.maxValue = 1
         bar.fillColor = .controlAccentColor
         bar.translatesAutoresizingMaskIntoConstraints = false
-        label.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
+        label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         label.alignment = .right
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(bar)

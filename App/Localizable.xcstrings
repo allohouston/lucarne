@@ -12416,6 +12416,4918 @@
           }
         }
       }
+    },
+    "« %@ » existe aussi dans la cible." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” also exists in the target."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » existe aussi dans la cible."
+          }
+        }
+      }
+    },
+    "« %@ » existe déjà dans la cible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” already exists in the target"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » existe déjà dans la cible"
+          }
+        }
+      }
+    },
+    "%@ remplacés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ replaced"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ remplacés"
+          }
+        }
+      }
+    },
+    "%@ déjà présents gardés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ already there kept"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ déjà présents gardés"
+          }
+        }
+      }
+    },
+    "%lld index" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld indexes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld index"
+          }
+        }
+      }
+    },
+    "ajout, documents au même _id gardés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "append, documents with the same _id kept"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ajout, documents au même _id gardés"
+          }
+        }
+      }
+    },
+    "ajout, documents au même _id remplacés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "append, documents with the same _id replaced"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ajout, documents au même _id remplacés"
+          }
+        }
+      }
+    },
+    "Ajouter à la collection existante" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Append to the existing collection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter à la collection existante"
+          }
+        }
+      }
+    },
+    "annulée : %lld copiées, %lld en échec" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cancelled: %lld copied, %lld failed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "annulée : %lld copiées, %lld en échec"
+          }
+        }
+      }
+    },
+    "annulée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cancelled"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "annulée"
+          }
+        }
+      }
+    },
+    "Annuler la copie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel the copy"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler la copie"
+          }
+        }
+      }
+    },
+    "Appliquer à la collision suivante" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply to the next name clash"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appliquer à la collision suivante"
+          }
+        }
+      }
+    },
+    "Appliquer aux %lld collisions suivantes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply to the next %lld name clashes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appliquer aux %lld collisions suivantes"
+          }
+        }
+      }
+    },
+    "Appliquer aux collisions suivantes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply to the next name clashes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appliquer aux collisions suivantes"
+          }
+        }
+      }
+    },
+    "Cible :" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Target:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cible :"
+          }
+        }
+      }
+    },
+    "Cible en PRODUCTION" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PRODUCTION target"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cible en PRODUCTION"
+          }
+        }
+      }
+    },
+    "collection cible supprimée puis recopiée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "target collection dropped, then copied again"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "collection cible supprimée puis recopiée"
+          }
+        }
+      }
+    },
+    "Collection existante :" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Existing collection:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collection existante :"
+          }
+        }
+      }
+    },
+    "Continuer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuer"
+          }
+        }
+      }
+    },
+    "Copie de %lld collections" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy of %lld collections"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copie de %lld collections"
+          }
+        }
+      }
+    },
+    "Copie de 1 collection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy of 1 collection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copie de 1 collection"
+          }
+        }
+      }
+    },
+    "copie des documents…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copying documents…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copie des documents…"
+          }
+        }
+      }
+    },
+    "copie sous un autre nom" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copy under another name"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copie sous un autre nom"
+          }
+        }
+      }
+    },
+    "Copier les index de la source" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy the source’s indexes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier les index de la source"
+          }
+        }
+      }
+    },
+    "Copier sous un autre nom" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy under another name"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier sous un autre nom"
+          }
+        }
+      }
+    },
+    "De %@ @ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From %@ @ %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De %@ @ %@"
+          }
+        }
+      }
+    },
+    "Documents au même _id :" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Documents with the same _id:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Documents au même _id :"
+          }
+        }
+      }
+    },
+    "Durée : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duration: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durée : %@"
+          }
+        }
+      }
+    },
+    "Durée totale : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total time: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durée totale : %@"
+          }
+        }
+      }
+    },
+    "Effacer les opérations terminées" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear finished operations"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacer les opérations terminées"
+          }
+        }
+      }
+    },
+    "en attente · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "waiting · %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en attente · %@"
+          }
+        }
+      }
+    },
+    "en attente" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "waiting"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en attente"
+          }
+        }
+      }
+    },
+    "Garder ceux de la cible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the target’s"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Garder ceux de la cible"
+          }
+        }
+      }
+    },
+    "Indiquez un nom." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a name."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indiquez un nom."
+          }
+        }
+      }
+    },
+    "La collection cible est supprimée avant la copie. Cette suppression n’est pas journalisée." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The target collection is dropped before the copy. This drop is not journaled."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La collection cible est supprimée avant la copie. Cette suppression n’est pas journalisée."
+          }
+        }
+      }
+    },
+    "Masquer les opérations" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide operations"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer les opérations"
+          }
+        }
+      }
+    },
+    "Ne pas copier cette collection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don’t copy this collection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne pas copier cette collection"
+          }
+        }
+      }
+    },
+    "non copiée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not copied"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "non copiée"
+          }
+        }
+      }
+    },
+    "Nouveau nom :" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New name:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouveau nom :"
+          }
+        }
+      }
+    },
+    "nouvelle collection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "new collection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nouvelle collection"
+          }
+        }
+      }
+    },
+    "Opération destructive désactivée dans les Réglages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destructive operation turned off in Settings"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opération destructive désactivée dans les Réglages"
+          }
+        }
+      }
+    },
+    "Opérations" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Operations"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opérations"
+          }
+        }
+      }
+    },
+    "Remplacer la collection existante" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace the existing collection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplacer la collection existante"
+          }
+        }
+      }
+    },
+    "Remplacer par ceux de la source (journalisé)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace with the source’s (journaled)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplacer par ceux de la source (journalisé)"
+          }
+        }
+      }
+    },
+    "Remplacer par ceux de la source" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace with the source’s"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplacer par ceux de la source"
+          }
+        }
+      }
+    },
+    "renommée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "renamed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "renommée"
+          }
+        }
+      }
+    },
+    "Source :" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Source:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Source :"
+          }
+        }
+      }
+    },
+    "suppression de la collection cible…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dropping the target collection…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "suppression de la collection cible…"
+          }
+        }
+      }
+    },
+    "Temps écoulé : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elapsed time: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temps écoulé : %@"
+          }
+        }
+      }
+    },
+    "terminée : %lld copiées, %lld en échec" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "finished: %lld copied, %lld failed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "terminée : %lld copiées, %lld en échec"
+          }
+        }
+      }
+    },
+    "Tout annuler" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel all"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout annuler"
+          }
+        }
+      }
+    },
+    "Vers %@ @ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To %@ @ %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vers %@ @ %@"
+          }
+        }
+      }
+    },
+    "« %@ » est en lecture seule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is read-only"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est en lecture seule"
+          }
+        }
+      }
+    },
+    "• et %lld autres" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "• and %lld more"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "• et %lld autres"
+          }
+        }
+      }
+    },
+    "%lld collections de production seront supprimées puis recopiées, sans journal." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld production collections will be dropped, then copied again, without journal."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld collections de production seront supprimées puis recopiées, sans journal."
+          }
+        }
+      }
+    },
+    "%lld collections copiées : ⌘V sur une base pour les coller" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld collections copied: ⌘V on a database to paste them"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld collections copiées : ⌘V sur une base pour les coller"
+          }
+        }
+      }
+    },
+    "1 collection de production sera supprimée puis recopiée, sans journal." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 production collection will be dropped, then copied again, without journal."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 collection de production sera supprimée puis recopiée, sans journal."
+          }
+        }
+      }
+    },
+    "collection « %@ » copiée : ⌘V sur une base pour la coller" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "collection “%@” copied: ⌘V on a database to paste it"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "collection « %@ » copiée : ⌘V sur une base pour la coller"
+          }
+        }
+      }
+    },
+    "Coller les collections" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste collections"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coller les collections"
+          }
+        }
+      }
+    },
+    "copie vers %@ @ %@ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copy to %@ @ %@ %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copie vers %@ @ %@ %@"
+          }
+        }
+      }
+    },
+    "Copier %lld collections vers la PRODUCTION « %@ » ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy %lld collections to PRODUCTION “%@”?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier %lld collections vers la PRODUCTION « %@ » ?"
+          }
+        }
+      }
+    },
+    "Copier 1 collection vers la PRODUCTION « %@ » ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy 1 collection to PRODUCTION “%@”?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier 1 collection vers la PRODUCTION « %@ » ?"
+          }
+        }
+      }
+    },
+    "Copier en production" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy to production"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier en production"
+          }
+        }
+      }
+    },
+    "Copier la collection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy collection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier la collection"
+          }
+        }
+      }
+    },
+    "Copier les %lld collections" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy the %lld collections"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier les %lld collections"
+          }
+        }
+      }
+    },
+    "Copier les noms" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy names"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier les noms"
+          }
+        }
+      }
+    },
+    "impossible de lister les collections de « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "couldn’t list the collections of “%@”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "impossible de lister les collections de « %@ »"
+          }
+        }
+      }
+    },
+    "la connexion des collections copiées n’est plus ouverte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the connection of the copied collections is no longer open"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "la connexion des collections copiées n’est plus ouverte"
+          }
+        }
+      }
+    },
+    "lecture des collections de « %@ »…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "reading the collections of “%@”…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lecture des collections de « %@ »…"
+          }
+        }
+      }
+    },
+    "Les documents remplacés sont d’abord copiés dans le journal, restaurables depuis l’historique." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The replaced documents are first copied to the journal, restorable from the history."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les documents remplacés sont d’abord copiés dans le journal, restaurables depuis l’historique."
+          }
+        }
+      }
+    },
+    "rien à coller" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nothing to paste"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rien à coller"
+          }
+        }
+      }
+    },
+    "Une copie de collections est en cours : elle sera interrompue." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A copy of collections is running: it will be interrupted."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une copie de collections est en cours : elle sera interrompue."
+          }
+        }
+      }
+    },
+    "%lld %% (%lld / %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%% (%lld / %lld)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld %% (%lld / %lld)"
+          }
+        }
+      }
+    },
+    "Vous écrivez dans une base de PRODUCTION. Le nom de la base vous sera demandé avant la copie." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You are writing to a PRODUCTION database. You will be asked for the database name before the copy."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous écrivez dans une base de PRODUCTION. Le nom de la base vous sera demandé avant la copie."
+          }
+        }
+      }
+    },
+    "La collection de PRODUCTION est supprimée avant la copie, avec ses index. Cette suppression n’est pas journalisée et ne peut pas être annulée." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PRODUCTION collection is dropped before the copy, with its indexes. This drop is not journaled and cannot be undone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La collection de PRODUCTION est supprimée avant la copie, avec ses index. Cette suppression n’est pas journalisée et ne peut pas être annulée."
+          }
+        }
+      }
+    },
+    "Les documents de PRODUCTION au même _id seront remplacés (journalisés)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PRODUCTION documents with the same _id will be replaced (journaled)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les documents de PRODUCTION au même _id seront remplacés (journalisés)."
+          }
+        }
+      }
+    },
+    "Destination" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destination"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destination"
+          }
+        }
+      }
+    },
+    "Source" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Source"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Source"
+          }
+        }
+      }
+    },
+    "Cible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Target"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cible"
+          }
+        }
+      }
+    },
+    "Modifications non enregistrées" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unsaved changes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifications non enregistrées"
+          }
+        }
+      }
+    },
+    "Enregistrer les modifications ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save the changes?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer les modifications ?"
+          }
+        }
+      }
+    },
+    "Enregistrer les modifications de « %@ » ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save the changes to “%@”?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer les modifications de « %@ » ?"
+          }
+        }
+      }
+    },
+    "Sinon, elles seront perdues." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otherwise they will be lost."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sinon, elles seront perdues."
+          }
+        }
+      }
+    },
+    "Ne pas enregistrer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don’t Save"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne pas enregistrer"
+          }
+        }
+      }
+    },
+    "« %@ » déconnectée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” disconnected"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » déconnectée"
+          }
+        }
+      }
+    },
+    "« %@ » existe déjà dans « %@ » : choisissez un autre nom" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” already exists in “%@”: choose another name"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » existe déjà dans « %@ » : choisissez un autre nom"
+          }
+        }
+      }
+    },
+    "« %@ » reconnectée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” reconnected"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » reconnectée"
+          }
+        }
+      }
+    },
+    ", avec leurs requêtes et leurs résultats." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ", with their queries and results."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ", avec leurs requêtes et leurs résultats."
+          }
+        }
+      }
+    },
+    "$out remplace la collection cible, $merge y fusionne des documents. Cette écriture n’est pas journalisée." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "$out replaces the target collection, $merge merges documents into it. This write is not journaled."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "$out remplace la collection cible, $merge y fusionne des documents. Cette écriture n’est pas journalisée."
+          }
+        }
+      }
+    },
+    "certificat CA illisible : choisissez-le à nouveau" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CA certificate unreadable: choose it again"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "certificat CA illisible : choisissez-le à nouveau"
+          }
+        }
+      }
+    },
+    "Cette agrégation écrit dans « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This aggregation writes to “%@”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette agrégation écrit dans « %@ »"
+          }
+        }
+      }
+    },
+    "connexion en lecture seule : $out et $merge sont refusés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "read-only connection: $out and $merge are refused"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "connexion en lecture seule : $out et $merge sont refusés"
+          }
+        }
+      }
+    },
+    "Déconnecter « %@ » ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect “%@”?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déconnecter « %@ » ?"
+          }
+        }
+      }
+    },
+    "Déconnecter %lld connexions ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect %lld connections?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déconnecter %lld connexions ?"
+          }
+        }
+      }
+    },
+    "Dupliquer « %@ » en « %@ » sur la PRODUCTION « %@ » ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duplicate “%@” as “%@” on PRODUCTION “%@”?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dupliquer « %@ » en « %@ » sur la PRODUCTION « %@ » ?"
+          }
+        }
+      }
+    },
+    "Écrire" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écrire"
+          }
+        }
+      }
+    },
+    "écriture sur « %@ » en échec : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "write on “%@” failed: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "écriture sur « %@ » en échec : %@"
+          }
+        }
+      }
+    },
+    "écriture terminée sur « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "write finished on “%@”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "écriture terminée sur « %@ »"
+          }
+        }
+      }
+    },
+    "explain…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "explain…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "explain…"
+          }
+        }
+      }
+    },
+    "Insérer un document… (⌘D)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insert a document… (⌘D)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insérer un document… (⌘D)"
+          }
+        }
+      }
+    },
+    "Le document est enregistré dans le journal avant d’être supprimé." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The document is saved to the journal before being deleted."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le document est enregistré dans le journal avant d’être supprimé."
+          }
+        }
+      }
+    },
+    "Les applications qui lisent « %@ » ne la trouveront plus." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applications reading “%@” will no longer find it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les applications qui lisent « %@ » ne la trouveront plus."
+          }
+        }
+      }
+    },
+    "Les documents sont enregistrés dans le journal avant d’être modifiés." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The documents are saved to the journal before being modified."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les documents sont enregistrés dans le journal avant d’être modifiés."
+          }
+        }
+      }
+    },
+    "Nom de la base" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Database name"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nom de la base"
+          }
+        }
+      }
+    },
+    "Nom de la requête" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Query name"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nom de la requête"
+          }
+        }
+      }
+    },
+    "Production : tapez « %@ » pour confirmer." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Production: type “%@” to confirm."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Production : tapez « %@ » pour confirmer."
+          }
+        }
+      }
+    },
+    "reconnexion de « %@ » en échec : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "reconnecting “%@” failed: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "reconnexion de « %@ » en échec : %@"
+          }
+        }
+      }
+    },
+    "Renommer « %@ » en « %@ » sur la PRODUCTION « %@ » ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename “%@” to “%@” on PRODUCTION “%@”?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renommer « %@ » en « %@ » sur la PRODUCTION « %@ » ?"
+          }
+        }
+      }
+    },
+    "requête annulée · arrêt côté serveur impossible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "query cancelled · could not stop it on the server"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "requête annulée · arrêt côté serveur impossible"
+          }
+        }
+      }
+    },
+    "Supprimer les %lld documents…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the %lld documents…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer les %lld documents…"
+          }
+        }
+      }
+    },
+    "Tapez « %@ » pour confirmer." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type “%@” to confirm."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tapez « %@ » pour confirmer."
+          }
+        }
+      }
+    },
+    "Une copie, un import ou un export est en cours : il sera interrompu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A copy, import or export is running: it will be interrupted."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une copie, un import ou un export est en cours : il sera interrompu."
+          }
+        }
+      }
+    },
+    "Une nouvelle collection est créée, avec les index de la source." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A new collection is created, with the source’s indexes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une nouvelle collection est créée, avec les index de la source."
+          }
+        }
+      }
+    },
+    "clé SSH illisible : %@ n’a pas accès à %@. Autorisez le dossier ~/.ssh dans la fenêtre de connexion, ou choisissez la clé." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable SSH key: %@ cannot access %@. Allow the ~/.ssh folder in the connection window, or choose the key."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clé SSH illisible : %@ n’a pas accès à %@. Autorisez le dossier ~/.ssh dans la fenêtre de connexion, ou choisissez la clé."
+          }
+        }
+      }
+    },
+    "%@ a besoin de lire ~/.ssh pour utiliser vos clés et votre config SSH. Choisissez le dossier .ssh." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ needs to read ~/.ssh to use your SSH keys and config. Choose the .ssh folder."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a besoin de lire ~/.ssh pour utiliser vos clés et votre config SSH. Choisissez le dossier .ssh."
+          }
+        }
+      }
+    },
+    "Choisissez le dossier .ssh lui-même, pas un de ses sous-dossiers." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the .ssh folder itself, not one of its subfolders."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez le dossier .ssh lui-même, pas un de ses sous-dossiers."
+          }
+        }
+      }
+    },
+    "« %@ » ne contient ni config ni clé. L’accès est enregistré quand même, mais votre config et vos clés ne seront lues que si elles sont dedans." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” contains neither a config nor a key. Access is saved anyway, but your config and keys will only be read if they are in it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » ne contient ni config ni clé. L’accès est enregistré quand même, mais votre config et vos clés ne seront lues que si elles sont dedans."
+          }
+        }
+      }
+    },
+    "Première connexion à %@:%lld.\n\nEmpreinte de la clé d’hôte (SHA256) :\n%@\n\nComparez-la à celle de votre serveur avant d’accepter. Elle sera enregistrée dans known_hosts.json." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First connection to %@:%lld.\n\nHost key fingerprint (SHA256):\n%@\n\nCompare it with your server’s before accepting. It will be saved in known_hosts.json."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Première connexion à %@:%lld.\n\nEmpreinte de la clé d’hôte (SHA256) :\n%@\n\nComparez-la à celle de votre serveur avant d’accepter. Elle sera enregistrée dans known_hosts.json."
+          }
+        }
+      }
+    },
+    "Gérer les connexions…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage Connections…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gérer les connexions…"
+          }
+        }
+      }
+    },
+    "Insérer…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insert…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insérer…"
+          }
+        }
+      }
+    },
+    "Document JSON…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JSON Document…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Document JSON…"
+          }
+        }
+      }
+    },
+    "Fermer l’onglet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close Tab"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermer l’onglet"
+          }
+        }
+      }
+    },
+    "Fenêtre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Window"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fenêtre"
+          }
+        }
+      }
+    },
+    "Réduire" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minimize"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réduire"
+          }
+        }
+      }
+    },
+    "Zoom" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoom"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoom"
+          }
+        }
+      }
+    },
+    "Plein écran" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter Full Screen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plein écran"
+          }
+        }
+      }
+    },
+    "Afficher les opérations" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Operations"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les opérations"
+          }
+        }
+      }
+    },
+    "Tout ramener au premier plan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bring All to Front"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout ramener au premier plan"
+          }
+        }
+      }
+    },
+    "Délai : un nombre de secondes supérieur à 0, au plus 3 600." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timeout: a number of seconds greater than 0, at most 3,600."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Délai : un nombre de secondes supérieur à 0, au plus 3 600."
+          }
+        }
+      }
+    },
+    "Valeur précédente rétablie." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous value restored."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valeur précédente rétablie."
+          }
+        }
+      }
+    },
+    "Test en cours…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testing…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test en cours…"
+          }
+        }
+      }
+    },
+    "Test terminé." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test finished."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test terminé."
+          }
+        }
+      }
+    },
+    "Connexions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connections"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexions"
+          }
+        }
+      }
+    },
+    "Nom du dossier" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folder name"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nom du dossier"
+          }
+        }
+      }
+    },
+    "Supprimer le dossier « %@ » ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the folder “%@”?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer le dossier « %@ » ?"
+          }
+        }
+      }
+    },
+    "Les connexions et dossiers qu’il contient remontent d’un niveau." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connections and folders it contains move up one level."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les connexions et dossiers qu’il contient remontent d’un niveau."
+          }
+        }
+      }
+    },
+    "Supprimer « %@ » ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete “%@”?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer « %@ » ?"
+          }
+        }
+      }
+    },
+    "Le mot de passe enregistré sera aussi supprimé." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The saved password will be deleted too."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le mot de passe enregistré sera aussi supprimé."
+          }
+        }
+      }
+    },
+    "Cette suppression est définitive." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This cannot be undone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette suppression est définitive."
+          }
+        }
+      }
+    },
+    "1 connexion ajoutée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 connection added"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 connexion ajoutée"
+          }
+        }
+      }
+    },
+    "%lld connexions ajoutées" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld connections added"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld connexions ajoutées"
+          }
+        }
+      }
+    },
+    "1 connexion mise à jour" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 connection updated"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 connexion mise à jour"
+          }
+        }
+      }
+    },
+    "%lld connexions mises à jour" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld connections updated"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld connexions mises à jour"
+          }
+        }
+      }
+    },
+    "Aucune connexion trouvée dans le fichier (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No connections found in the file (%@)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune connexion trouvée dans le fichier (%@)."
+          }
+        }
+      }
+    },
+    "%lld utilisaient un mot de passe SSH, qui n’est plus pris en charge : choisissez une clé SSH pour chacune (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld used an SSH password, which is no longer supported: choose an SSH key for each (%@)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld utilisaient un mot de passe SSH, qui n’est plus pris en charge : choisissez une clé SSH pour chacune (%@)."
+          }
+        }
+      }
+    },
+    "%lld mots de passe étaient chiffrés dans l’export et n’ont pas été importés : saisissez-les dans chaque connexion." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld passwords were encrypted in the export and were not imported: enter them in each connection."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld mots de passe étaient chiffrés dans l’export et n’ont pas été importés : saisissez-les dans chaque connexion."
+          }
+        }
+      }
+    },
+    "Port SSH différent de 22 (%@) : déclarez-le avec Port dans ~/.ssh/config." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH port other than 22 (%@): declare it with Port in ~/.ssh/config."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port SSH différent de 22 (%@) : déclarez-le avec Port dans ~/.ssh/config."
+          }
+        }
+      }
+    },
+    "Import terminé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import Complete"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import terminé"
+          }
+        }
+      }
+    },
+    "console fermée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "console closed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "console fermée"
+          }
+        }
+      }
+    },
+    "connexion en lecture seule : écriture refusée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "read-only connection: write refused"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "connexion en lecture seule : écriture refusée"
+          }
+        }
+      }
+    },
+    "Ce script écrit sur la production « %@ » (%@), sur tous les documents de « %@ ». Continuer ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This script writes to production “%1$@” (%2$@), on every document of “%3$@”. Continue?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce script écrit sur la production « %@ » (%@), sur tous les documents de « %@ ». Continuer ?"
+          }
+        }
+      }
+    },
+    "%@ sans filtre : tous les documents de « %@ » sont concernés. Continuer ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ without a filter: every document of “%2$@” is affected. Continue?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sans filtre : tous les documents de « %@ » sont concernés. Continuer ?"
+          }
+        }
+      }
+    },
+    " (50 premiers : .limit(n) pour plus)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " (first 50: .limit(n) for more)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " (50 premiers : .limit(n) pour plus)"
+          }
+        }
+      }
+    },
+    "%@ documents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ documents"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ documents"
+          }
+        }
+      }
+    },
+    "Supprimer l’index « %@ » de « %@ » ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drop index “%1$@” from “%2$@”?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer l’index « %@ » de « %@ » ?"
+          }
+        }
+      }
+    },
+    "show %@ : inconnu (show dbs, show collections)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "show %@: unknown (show dbs, show collections)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "show %@ : inconnu (show dbs, show collections)"
+          }
+        }
+      }
+    },
+    "anonyme" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "anonymous"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "anonyme"
+          }
+        }
+      }
+    },
+    "[Curseur]" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Cursor]"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Curseur]"
+          }
+        }
+      }
+    },
+    "Arrêter le script en cours (⌘. ou Échap)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop the running script (⌘. or Esc)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter le script en cours (⌘. ou Échap)"
+          }
+        }
+      }
+    },
+    "Éditeur de commandes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command editor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Éditeur de commandes"
+          }
+        }
+      }
+    },
+    "Affichage du résultat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Result view"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affichage du résultat"
+          }
+        }
+      }
+    },
+    "Sortie de la console" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Console output"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sortie de la console"
+          }
+        }
+      }
+    },
+    "Lecture seule : toute écriture est refusée." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read-only: every write is refused."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecture seule : toute écriture est refusée."
+          }
+        }
+      }
+    },
+    "Production : à chaque exécution, la première écriture sur une base demande de taper son nom ; une écriture sur toute une collection le demande à chaque fois." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Production: in each run, the first write to a database asks you to type its name; a write on a whole collection asks every time."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Production : à chaque exécution, la première écriture sur une base demande de taper son nom ; une écriture sur toute une collection le demande à chaque fois."
+          }
+        }
+      }
+    },
+    "updateMany et deleteMany sans filtre demandent confirmation." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "updateMany and deleteMany without a filter ask for confirmation."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "updateMany et deleteMany sans filtre demandent confirmation."
+          }
+        }
+      }
+    },
+    "arrêt demandé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "stop requested"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "arrêt demandé"
+          }
+        }
+      }
+    },
+    "La collection n’existe pas dans cette base : vérifiez son nom. Aucun document n’est lu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The collection does not exist in this database: check its name. No document is read."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La collection n’existe pas dans cette base : vérifiez son nom. Aucun document n’est lu."
+          }
+        }
+      }
+    },
+    "Recherche directe sur _id : le serveur va droit au document, sans parcours." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct lookup on _id: the server goes straight to the document, without a scan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche directe sur _id : le serveur va droit au document, sans parcours."
+          }
+        }
+      }
+    },
+    "Le plan ne nomme pas d’index : voyez ses étapes ci-dessous, et le JSON brut pour le détail." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The plan names no index: see its stages below, and the raw JSON for details."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le plan ne nomme pas d’index : voyez ses étapes ci-dessous, et le JSON brut pour le détail."
+          }
+        }
+      }
+    },
+    "Le serveur n’a pas renvoyé de plan lisible : le JSON brut montre sa réponse." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server returned no readable plan: the raw JSON shows its answer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas renvoyé de plan lisible : le JSON brut montre sa réponse."
+          }
+        }
+      }
+    },
+    "// règle ignorée : champ manquant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "// rule ignored: field missing"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "// règle ignorée : champ manquant"
+          }
+        }
+      }
+    },
+    "// %@ ignorée : valeur incomplète" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "// %@ ignored: incomplete value"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "// %@ ignorée : valeur incomplète"
+          }
+        }
+      }
+    },
+    "copié · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copied · %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copié · %@"
+          }
+        }
+      }
+    },
+    "collection « %@ » ignorée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "collection “%@” ignored"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "collection « %@ » ignorée"
+          }
+        }
+      }
+    },
+    "Respecter la casse" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Match case"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Respecter la casse"
+          }
+        }
+      }
+    },
+    "Valeur numérique" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numeric value"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valeur numérique"
+          }
+        }
+      }
+    },
+    "Valeur ObjectId" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ObjectId value"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valeur ObjectId"
+          }
+        }
+      }
+    },
+    "Valeur en syntaxe shell" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Value in shell syntax"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valeur en syntaxe shell"
+          }
+        }
+      }
+    },
+    "Valeurs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Values"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valeurs"
+          }
+        }
+      }
+    },
+    "Valeur booléenne" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boolean value"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valeur booléenne"
+          }
+        }
+      }
+    },
+    "Type BSON" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BSON type"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type BSON"
+          }
+        }
+      }
+    },
+    "Fuseau horaire" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Time zone"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fuseau horaire"
+          }
+        }
+      }
+    },
+    "Libellés des règles" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rule labels"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Libellés des règles"
+          }
+        }
+      }
+    },
+    "Modifier les règles" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change Rules"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier les règles"
+          }
+        }
+      }
+    },
+    "règle incomplète : complétez-la ou désactivez-la" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "incomplete rule: complete it or turn it off"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "règle incomplète : complétez-la ou désactivez-la"
+          }
+        }
+      }
+    },
+    "≈ ? documents (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "≈ ? documents (%@)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "≈ ? documents (%@)"
+          }
+        }
+      }
+    },
+    "trop long" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "too slow"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "trop long"
+          }
+        }
+      }
+    },
+    "échec" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "failed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "échec"
+          }
+        }
+      }
+    },
+    "règle copiée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rule copied"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "règle copiée"
+          }
+        }
+      }
+    },
+    "requête collée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "query pasted"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "requête collée"
+          }
+        }
+      }
+    },
+    "Combinaison des règles du groupe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How the group’s rules combine"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Combinaison des règles du groupe"
+          }
+        }
+      }
+    },
+    "Règle active" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rule enabled"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Règle active"
+          }
+        }
+      }
+    },
+    "Règle ignorée : choisissez un champ" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rule ignored: choose a field"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Règle ignorée : choisissez un champ"
+          }
+        }
+      }
+    },
+    "Règle ignorée : valeur incomplète ou invalide" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rule ignored: incomplete or invalid value"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Règle ignorée : valeur incomplète ou invalide"
+          }
+        }
+      }
+    },
+    "Inverser le sens du tri" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reverse the sort order"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inverser le sens du tri"
+          }
+        }
+      }
+    },
+    "Remplacer par ceux de la source (non journalisé)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace with the source’s (not journaled)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplacer par ceux de la source (non journalisé)"
+          }
+        }
+      }
+    },
+    "Les documents de la cible au même _id seront remplacés sans être journalisés : leur version actuelle sera perdue." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Target documents with the same _id will be replaced without being journaled: their current version will be lost."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les documents de la cible au même _id seront remplacés sans être journalisés : leur version actuelle sera perdue."
+          }
+        }
+      }
+    },
+    "collection cible supprimée, copie interrompue : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "target collection dropped, copy interrupted: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "collection cible supprimée, copie interrompue : %@"
+          }
+        }
+      }
+    },
+    "en cours" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "running"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en cours"
+          }
+        }
+      }
+    },
+    "terminée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "finished"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "terminée"
+          }
+        }
+      }
+    },
+    "en échec" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "failed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en échec"
+          }
+        }
+      }
+    },
+    "Aucune opération" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No operations"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune opération"
+          }
+        }
+      }
+    },
+    "%lld colonnes · comptage…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld columns · counting…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld colonnes · comptage…"
+          }
+        }
+      }
+    },
+    "import annulé avant toute écriture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "import cancelled before anything was written"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "import annulé avant toute écriture"
+          }
+        }
+      }
+    },
+    "document écrit" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document written"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document écrit"
+          }
+        }
+      }
+    },
+    "documents écrits" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "documents written"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "documents écrits"
+          }
+        }
+      }
+    },
+    "copie annulée (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copy cancelled (%@)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copie annulée (%@)"
+          }
+        }
+      }
+    },
+    "document déjà écrit" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document already written"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document déjà écrit"
+          }
+        }
+      }
+    },
+    "documents déjà écrits" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "documents already written"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "documents déjà écrits"
+          }
+        }
+      }
+    },
+    "copie interrompue sur « %@ » (%lld / %lld) : %@ — %@ dans les collections précédentes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copy interrupted at “%@” (%lld / %lld): %@ — %@ in the previous collections"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copie interrompue sur « %@ » (%lld / %lld) : %@ — %@ dans les collections précédentes"
+          }
+        }
+      }
+    },
+    "Champ de l’index" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Index field"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Champ de l’index"
+          }
+        }
+      }
+    },
+    "Sens ou type du champ" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Field direction or type"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sens ou type du champ"
+          }
+        }
+      }
+    },
+    "En attente du serveur" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for the server"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente du serveur"
+          }
+        }
+      }
+    },
+    "Mêmes clés, autres options : l’index sera supprimé puis recréé. Pendant sa construction, les requêtes ne pourront pas l’utiliser." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Same keys, other options: the index will be dropped and then created again. While it builds, queries cannot use it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mêmes clés, autres options : l’index sera supprimé puis recréé. Pendant sa construction, les requêtes ne pourront pas l’utiliser."
+          }
+        }
+      }
+    },
+    "Masquer l’index %@ ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide index %@?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer l’index %@ ?"
+          }
+        }
+      }
+    },
+    "Afficher l’index %@ ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show index %@?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher l’index %@ ?"
+          }
+        }
+      }
+    },
+    "Le planificateur pourra de nouveau choisir cet index." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The query planner will be able to choose this index again."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le planificateur pourra de nouveau choisir cet index."
+          }
+        }
+      }
+    },
+    "Restaurer le document…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore Document…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restaurer le document…"
+          }
+        }
+      }
+    },
+    "Restaurer le lot…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore Batch…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restaurer le lot…"
+          }
+        }
+      }
+    },
+    "Restaurer quand même" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore Anyway"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restaurer quand même"
+          }
+        }
+      }
+    },
+    "Onglet suivant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next Tab"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onglet suivant"
+          }
+        }
+      }
+    },
+    "Onglet précédent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous Tab"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onglet précédent"
+          }
+        }
+      }
+    },
+    "connexion annulée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "connection cancelled"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "connexion annulée"
+          }
+        }
+      }
+    },
+    "Connexion à « %@ »…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting to “%@”…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion à « %@ »…"
+          }
+        }
+      }
+    },
+    "Tunnel SSH par « %@ », puis le serveur MongoDB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH tunnel through “%@”, then the MongoDB server"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tunnel SSH par « %@ », puis le serveur MongoDB"
+          }
+        }
+      }
+    },
+    "Serveur MongoDB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MongoDB server"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveur MongoDB"
+          }
+        }
+      }
+    },
+    "Connexion en cours" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion en cours"
+          }
+        }
+      }
+    },
+    "%lld s" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld s"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld s"
+          }
+        }
+      }
+    },
+    "L’hôte SSH ne répond pas encore. S’il n’est joignable que par un VPN, vérifiez que le VPN est connecté." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The SSH host is not answering yet. If it can only be reached through a VPN, check that the VPN is connected."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’hôte SSH ne répond pas encore. S’il n’est joignable que par un VPN, vérifiez que le VPN est connecté."
+          }
+        }
+      }
+    },
+    "Le serveur ne répond pas encore. Vérifiez le réseau, ou le VPN si le serveur en demande un." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server is not answering yet. Check the network, or the VPN if the server needs one."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur ne répond pas encore. Vérifiez le réseau, ou le VPN si le serveur en demande un."
+          }
+        }
+      }
+    },
+    "La copie peut remplacer jusqu’à %@ documents de production" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copy may replace up to %@ production documents"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copie peut remplacer jusqu’à %@ documents de production"
+          }
+        }
+      }
+    },
+    "C’est plus que le plafond du journal (%@). L’ancienne version de chaque document remplacé sera quand même enregistrée dans le journal, en une seule opération restaurable : cela peut être long et occuper beaucoup d’espace disque." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That is more than the journal cap (%@). The former version of every replaced document will still be saved to the journal, as one restorable operation: it can take long and use a lot of disk space."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’est plus que le plafond du journal (%@). L’ancienne version de chaque document remplacé sera quand même enregistrée dans le journal, en une seule opération restaurable : cela peut être long et occuper beaucoup d’espace disque."
+          }
+        }
+      }
+    },
+    "Copier quand même" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Anyway"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier quand même"
+          }
+        }
+      }
+    },
+    "en attente : plafond du journal dépassé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "waiting: journal cap exceeded"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en attente : plafond du journal dépassé"
+          }
+        }
+      }
+    },
+    "copie non lancée : plafond du journal" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copy not started: journal cap"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copie non lancée : plafond du journal"
+          }
+        }
+      }
+    },
+    "« %@ » est encore ouverte avec ses anciens réglages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is still open with its former settings"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est encore ouverte avec ses anciens réglages"
+          }
+        }
+      }
+    },
+    "Lecture seule n’est pas encore appliquée : les écritures restent possibles." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read-only is not applied yet: writes are still possible."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecture seule n’est pas encore appliquée : les écritures restent possibles."
+          }
+        }
+      }
+    },
+    "Les écritures restent refusées jusqu’à la reconnexion." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writes stay refused until reconnecting."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les écritures restent refusées jusqu’à la reconnexion."
+          }
+        }
+      }
+    },
+    "Les changements d’URI, d’utilisateur, de tunnel SSH ou de délais s’appliquent à la reconnexion." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes to the URI, user, SSH tunnel or timeouts apply when reconnecting."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les changements d’URI, d’utilisateur, de tunnel SSH ou de délais s’appliquent à la reconnexion."
+          }
+        }
+      }
+    },
+    "Plus tard" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Later"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus tard"
+          }
+        }
+      }
+    },
+    "limite : un nombre entier d’au moins 1" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "limit: a whole number of at least 1"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "limite : un nombre entier d’au moins 1"
+          }
+        }
+      }
+    },
+    "%@ invalide : %@ (ligne %lld, colonne %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "invalid %@: %@ (line %lld, column %lld)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ invalide : %@ (ligne %lld, colonne %lld)"
+          }
+        }
+      }
+    },
+    "%@ premiers documents (Limite) : augmentez la limite pour voir la suite" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "first %@ documents (Limit): raise the limit to see more"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ premiers documents (Limite) : augmentez la limite pour voir la suite"
+          }
+        }
+      }
+    },
+    "Requête récente" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent Query"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requête récente"
+          }
+        }
+      }
+    },
+    "requête précédente rétablie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "previous query restored"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "requête précédente rétablie"
+          }
+        }
+      }
+    },
+    "Abandonner les modifications non enregistrées ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard the unsaved changes?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abandonner les modifications non enregistrées ?"
+          }
+        }
+      }
+    },
+    "Des cellules modifiées ne sont pas enregistrées. ⌘S les enregistre ; continuer les abandonne." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edited cells are not saved. ⌘S saves them; going on discards them."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Des cellules modifiées ne sont pas enregistrées. ⌘S les enregistre ; continuer les abandonne."
+          }
+        }
+      }
+    },
+    "Abandonner" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abandonner"
+          }
+        }
+      }
+    },
+    "document enregistré" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document saved"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document enregistré"
+          }
+        }
+      }
+    },
+    "documents enregistrés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "documents saved"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "documents enregistrés"
+          }
+        }
+      }
+    },
+    "Lecture…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecture…"
+          }
+        }
+      }
+    },
+    "Retirer le mot de passe enregistré…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Saved Password…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer le mot de passe enregistré…"
+          }
+        }
+      }
+    },
+    "Retirer le mot de passe enregistré de « %@ » ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the saved password of “%@”?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer le mot de passe enregistré de « %@ » ?"
+          }
+        }
+      }
+    },
+    "Il est supprimé du trousseau macOS. Pour vous connecter, il faudra le saisir à nouveau." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is deleted from the macOS Keychain. You will need to type it again to connect."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il est supprimé du trousseau macOS. Pour vous connecter, il faudra le saisir à nouveau."
+          }
+        }
+      }
+    },
+    "%@ s (réglage)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s (setting)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s (réglage)"
+          }
+        }
+      }
+    },
+    "%@ s (défaut)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s (default)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s (défaut)"
+          }
+        }
+      }
+    },
+    "aucun (défaut)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "none (default)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aucun (défaut)"
+          }
+        }
+      }
+    },
+    "Autoriser les opérations destructives ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow destructive operations?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser les opérations destructives ?"
+          }
+        }
+      }
+    },
+    "Les menus permettront de supprimer des bases, des collections et des index, et de vider des collections, sur toutes les connexions qui ne sont pas en lecture seule. Ces opérations ne s’annulent pas depuis le journal." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menus will let you drop databases, collections and indexes, and empty collections, on every connection that is not read-only. These operations cannot be undone from the journal."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les menus permettront de supprimer des bases, des collections et des index, et de vider des collections, sur toutes les connexions qui ne sont pas en lecture seule. Ces opérations ne s’annulent pas depuis le journal."
+          }
+        }
+      }
+    },
+    "Relancer Lucarne pour changer de langue ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relaunch Lucarne to change the language?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relancer Lucarne pour changer de langue ?"
+          }
+        }
+      }
+    },
+    "La nouvelle langue s’applique au prochain lancement de l’app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The new language applies the next time the app launches."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nouvelle langue s’applique au prochain lancement de l’app."
+          }
+        }
+      }
+    },
+    "Relancer maintenant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relaunch Now"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relancer maintenant"
+          }
+        }
+      }
+    },
+    "production" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "production"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "production"
+          }
+        }
+      }
+    },
+    "lecture seule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "read-only"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lecture seule"
+          }
+        }
+      }
+    },
+    "modifié, ⌘S pour enregistrer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "edited, ⌘S to save"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "modifié, ⌘S pour enregistrer"
+          }
+        }
+      }
+    },
+    "Aucun document ne correspond à cette requête." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No document matches this query."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun document ne correspond à cette requête."
+          }
+        }
+      }
+    },
+    "Entrer dans « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Step into “%@”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrer dans « %@ »"
+          }
+        }
+      }
+    },
+    "Aperçu : un clic sur une autre collection le remplace. Double-cliquez la collection dans la barre latérale pour le garder." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview: a click on another collection replaces it. Double-click the collection in the sidebar to keep it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aperçu : un clic sur une autre collection le remplace. Double-cliquez la collection dans la barre latérale pour le garder."
+          }
+        }
+      }
+    },
+    "%@, %@, aperçu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, %@, preview"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, %@, aperçu"
+          }
+        }
+      }
+    },
+    "Aucune collection ne correspond." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No collection matches."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune collection ne correspond."
+          }
+        }
+      }
+    },
+    "Aucune écriture journalisée sur cette connexion." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No write logged on this connection."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune écriture journalisée sur cette connexion."
+          }
+        }
+      }
+    },
+    "Aucune écriture journalisée sur cette collection." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No write logged on this collection."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune écriture journalisée sur cette collection."
+          }
+        }
+      }
+    },
+    "Copie de collection (remplacement)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collection copy (replace)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copie de collection (remplacement)"
+          }
+        }
+      }
+    },
+    "Import (remplacement)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import (replace)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import (remplacement)"
+          }
+        }
+      }
+    },
+    "« %@ » trié sur les documents affichés seulement (⌥-clic) · un clic sur l’en-tête trie toute la collection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” sorted on the documents shown only (⌥-click) · a click on the header sorts the whole collection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » trié sur les documents affichés seulement (⌥-clic) · un clic sur l’en-tête trie toute la collection"
+          }
+        }
+      }
+    },
+    "document illisible : %@ (ligne %lld, colonne %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable document: %@ (line %lld, column %lld)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document illisible : %@ (ligne %lld, colonne %lld)"
+          }
+        }
+      }
+    },
+    "Annuler l’écriture…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo the Write…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler l’écriture…"
+          }
+        }
+      }
+    },
+    "Ouvre l’historique des écritures, d’où l’on restaure les documents d’avant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the write history, where the former documents can be restored"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre l’historique des écritures, d’où l’on restaure les documents d’avant"
+          }
+        }
+      }
+    },
+    "Enregistrer les cellules modifiées (⌘S)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save the edited cells (⌘S)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer les cellules modifiées (⌘S)"
+          }
+        }
+      }
+    },
+    "Supprimer les documents sélectionnés (⌫)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the selected documents (⌫)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer les documents sélectionnés (⌫)"
+          }
+        }
+      }
+    },
+    "Les délais d’une connexion, dans sa section Avancé, priment sur ceux-ci. Vide : valeur par défaut." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A connection’s own timeouts, in its Advanced section, win over these. Empty: default value."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les délais d’une connexion, dans sa section Avancé, priment sur ceux-ci. Vide : valeur par défaut."
+          }
+        }
+      }
+    },
+    "Connexion de production" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Production connection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion de production"
+          }
+        }
+      }
+    },
+    "Activer dans Réglages › Sécurité" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enable in Settings › Security"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activer dans Réglages › Sécurité"
+          }
+        }
+      }
+    },
+    "Les modifications, remplacements et suppressions faits dans Lucarne apparaissent ici, avec de quoi revenir en arrière." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edits, replacements and deletions made in Lucarne appear here, with a way to undo them."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les modifications, remplacements et suppressions faits dans Lucarne apparaissent ici, avec de quoi revenir en arrière."
+          }
+        }
+      }
+    },
+    "Fichier" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fichier"
+          }
+        }
+      }
+    },
+    "Aide" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Help"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aide"
+          }
+        }
+      }
+    },
+    "Aide de %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Help"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aide de %@"
+          }
+        }
+      }
+    },
+    "Explain…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explain…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explain…"
+          }
+        }
+      }
+    },
+    "updateMany et deleteMany sans filtre (ou avec $expr), $out et $merge demandent confirmation." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "updateMany and deleteMany without a filter (or with $expr), $out and $merge ask for confirmation."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "updateMany et deleteMany sans filtre (ou avec $expr), $out et $merge demandent confirmation."
+          }
+        }
+      }
+    },
+    "%@ › %@ › %@. Tapez le nom de la collection pour confirmer." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ › %@ › %@. Type the collection’s name to confirm."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ › %@ › %@. Tapez le nom de la collection pour confirmer."
+          }
+        }
+      }
+    },
+    "%@ › %@. Cette écriture n’est pas journalisée : elle ne pourra pas être annulée depuis l’historique." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ › %@. This write is not journaled: it cannot be undone from the history."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ › %@. Cette écriture n’est pas journalisée : elle ne pourra pas être annulée depuis l’historique."
+          }
+        }
+      }
+    },
+    "écriture non autorisée sans confirmation : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "write not allowed without confirmation: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "écriture non autorisée sans confirmation : %@"
+          }
+        }
+      }
+    },
+    "méthode non disponible dans la console : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "method not available in the console: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "méthode non disponible dans la console : %@"
+          }
+        }
+      }
+    },
+    "Cette agrégation fusionne son résultat dans la collection « %@ » ($merge). Continuer ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This aggregation merges its result into the collection “%@” ($merge). Continue?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette agrégation fusionne son résultat dans la collection « %@ » ($merge). Continuer ?"
+          }
+        }
+      }
+    },
+    "Cette agrégation remplace la collection « %@ » par son résultat ($out). Continuer ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This aggregation replaces the collection “%@” with its result ($out). Continue?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette agrégation remplace la collection « %@ » par son résultat ($out). Continuer ?"
+          }
+        }
+      }
+    },
+    "%@ avec un filtre $expr ou $where : il peut concerner tous les documents de « %@ ». Continuer ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ with a $expr or $where filter: it may affect every document of “%@”. Continue?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ avec un filtre $expr ou $where : il peut concerner tous les documents de « %@ ». Continuer ?"
+          }
+        }
+      }
+    },
+    "%@ : les options doivent être un objet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: the options must be an object"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ : les options doivent être un objet"
+          }
+        }
+      }
+    },
+    "option « %@ » non prise en charge par %@ dans la console" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "option “%@” is not supported by %@ in the console"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "option « %@ » non prise en charge par %@ dans la console"
+          }
+        }
+      }
+    },
+    "upsert : l’update doit n’avoir que des opérateurs ($set, $inc…)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "upsert: the update must contain only operators ($set, $inc…)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "upsert : l’update doit n’avoir que des opérateurs ($set, $inc…)"
+          }
+        }
+      }
+    },
+    "replaceOne : le document de remplacement ne peut pas contenir d’opérateur $" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "replaceOne: the replacement document cannot contain a $ operator"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "replaceOne : le document de remplacement ne peut pas contenir d’opérateur $"
+          }
+        }
+      }
+    },
+    "Champ absent de l’échantillon. Vouliez-vous dire « %@ » ? Cliquez pour l’utiliser." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Field not in the sample. Did you mean “%@”? Click to use it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Champ absent de l’échantillon. Vouliez-vous dire « %@ » ? Cliquez pour l’utiliser."
+          }
+        }
+      }
+    },
+    "Champ absent de l’échantillon" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Field not in the sample"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Champ absent de l’échantillon"
+          }
+        }
+      }
+    },
+    "%lld / %lld documents placés · %lld coordonnées invalides" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld documents placed · %lld invalid coordinates"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld documents placés · %lld coordonnées invalides"
+          }
+        }
+      }
+    },
+    "Géométries laissées de côté : une coordonnée hors des bornes (longitude −180…180, latitude −90…90) ou illisible." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geometries left out: a coordinate out of bounds (longitude −180…180, latitude −90…90) or unreadable."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Géométries laissées de côté : une coordonnée hors des bornes (longitude −180…180, latitude −90…90) ou illisible."
+          }
+        }
+      }
+    },
+    "Aucune géométrie dans ces documents.\nLa carte lit le GeoJSON (Point, LineString, Polygon, Feature…), le WKT (POINT(…)…), les paires { X, Y } ou { lng, lat } et [lng, lat]." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No geometry in these documents.\nThe map reads GeoJSON (Point, LineString, Polygon, Feature…), WKT (POINT(…)…), { X, Y } or { lng, lat } pairs and [lng, lat]."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune géométrie dans ces documents.\nLa carte lit le GeoJSON (Point, LineString, Polygon, Feature…), le WKT (POINT(…)…), les paires { X, Y } ou { lng, lat } et [lng, lat]."
+          }
+        }
+      }
+    },
+    "Passphrase incorrecte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incorrect Passphrase"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passphrase incorrecte"
+          }
+        }
+      }
+    },
+    "La clé SSH de « %@ » est protégée par une passphrase." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The SSH key of “%@” is protected by a passphrase."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clé SSH de « %@ » est protégée par une passphrase."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -267,7 +267,7 @@ public enum EJSON {
         return binary(data, subType: subType)
     }
 
-    private static func subTypeByte(_ subType: Binary.SubType) -> UInt8 {
+    static func subTypeByte(_ subType: Binary.SubType) -> UInt8 {
         switch subType {
         case .generic: return 0x00
         case .function: return 0x01
@@ -282,7 +282,7 @@ public enum EJSON {
     /// js-bson only writes the ISO form for years 1970 to 9999.
     private static let isoRange: Range<Int64> = 0 ..< 253_402_318_800_000
 
-    private static func milliseconds(of date: Date) -> Int64 {
+    static func milliseconds(of date: Date) -> Int64 {
         Int64((date.timeIntervalSince1970 * 1000).rounded())
     }
 
@@ -331,7 +331,7 @@ public enum EJSON {
             return String(text[r])
         }
         guard let year = Int(group(1)!), let month = Int(group(2)!), let day = Int(group(3)!),
-              (1 ... 12).contains(month), (1 ... 31).contains(day) else { return nil }
+              (1 ... 12).contains(month), (1 ... daysInMonth(year, month)).contains(day) else { return nil }
         let hour = Int(group(4) ?? "0")!
         let minute = Int(group(5) ?? "0")!
         let second = Int(group(6) ?? "0")!
@@ -346,6 +346,15 @@ public enum EJSON {
         let days = Int64(days(fromCivil: year, month, day))
         let seconds = days * 86_400 + Int64(hour * 3600 + minute * 60 + second - offsetMinutes * 60)
         return seconds * 1000 + Int64(millis)
+    }
+
+    /// February 30 is refused rather than read as March 1.
+    private static func daysInMonth(_ year: Int, _ month: Int) -> Int {
+        switch month {
+        case 2: return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) ? 29 : 28
+        case 4, 6, 9, 11: return 30
+        default: return 31
+        }
     }
 
     // Howard Hinnant's civil calendar algorithms (proleptic Gregorian, days since 1970-01-01).
@@ -376,6 +385,12 @@ public enum EJSON {
     //
     // BSON's `Decimal128` exposes neither its bits nor an initializer, so they travel through
     // the BSON wire format (type 0x13, 16 bytes little endian: low word then high word).
+
+    /// The decimal's text, as `$numberDecimal` writes it.
+    static func decimalText(_ value: Decimal128) -> String {
+        let (high, low) = decimal128Bits(value)
+        return decimal128String(high: high, low: low)
+    }
 
     private static func decimal128Bits(_ value: Decimal128) -> (high: UInt64, low: UInt64) {
         var document = Document()
@@ -857,7 +872,9 @@ extension EJSON {
             case "\t": output += "\\t"
             case "\u{08}": output += "\\b"
             case "\u{0C}": output += "\\f"
-            case _ where scalar.value < 0x20: output += String(format: "\\u%04x", scalar.value)
+            // U+0085, U+2028 and U+2029 end a line for some readers: escaped, a document stays on one line (JSON Lines).
+            case _ where scalar.value < 0x20 || scalar.value == 0x85 || scalar.value == 0x2028 || scalar.value == 0x2029:
+                output += String(format: "\\u%04x", scalar.value)
             default: output.unicodeScalars.append(scalar)
             }
         }

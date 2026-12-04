@@ -11,6 +11,72 @@ func connectionTextColor(_ color: String?) -> NSColor {
     favoriteColor(color) ?? .labelColor
 }
 
+/// The PROD mark, the same everywhere: a small red capsule with « PROD » in white, 10 pt bold. `onColor`: set
+/// on a colored fill (a connection pill), it gets a white ring so that it stays apart from a red connection.
+final class ProdBadge: NSView {
+    init(onColor: Bool = false) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.systemRed.cgColor
+        layer?.cornerRadius = 7
+        if onColor {
+            layer?.borderWidth = 1
+            layer?.borderColor = NSColor.white.cgColor
+        }
+        let label = NSTextField(labelWithString: "PROD")
+        label.font = .systemFont(ofSize: 10, weight: .bold)
+        label.textColor = .white
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.setAccessibilityElement(false)
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            heightAnchor.constraint(equalToConstant: 14),
+        ])
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        toolTip = String(localized: "Connexion de production")
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel(String(localized: "production"))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+/// Whether a connection's name already says production (`Client PROD`, `api-prod`): the PROD badge is then left
+/// out, not shown twice. `preprod` and `product` are other words.
+func nameMentionsProduction(_ name: String) -> Bool {
+    name.lowercased().split { !$0.isLetter && !$0.isNumber }.contains { $0 == "prod" || $0 == "production" }
+}
+
+/// The fill and text colors of a pill in a connection's color, with a text contrast of at least 4.5:1: white
+/// on the color, darkened as much as needed, or near-black on a light color (yellow, light green).
+func connectionPillColors(_ color: NSColor) -> (fill: NSColor, text: NSColor) {
+    guard let rgb = color.usingColorSpace(.sRGB) else { return (color, .white) }
+    func linear(_ c: CGFloat) -> CGFloat { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+    func luminance(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGFloat {
+        0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    }
+    let r = rgb.redComponent, g = rgb.greenComponent, b = rgb.blueComponent
+    let base = luminance(r, g, b)
+    // Near-black text (luminance ≈ 0.01) reads at 4.5:1 from 0.22 up; keep a margin.
+    if base >= 0.40 {
+        return (rgb, NSColor(srgbRed: 0.08, green: 0.08, blue: 0.09, alpha: 1))
+    }
+    // White reads at 4.5:1 up to a luminance of 0.183.
+    var factor: CGFloat = 1
+    while factor > 0.2, luminance(r * factor, g * factor, b * factor) > 0.175 { factor -= 0.04 }
+    return (NSColor(srgbRed: r * factor, green: g * factor, blue: b * factor, alpha: 1), .white)
+}
+
 /// The result tabs, grouped by connection: each group opens with a pill in the connection's color and keeps
 /// a band of that color under its tabs; each tab names its collection and, below, its connection and database.
 final class TabStrip: NSView {
@@ -20,6 +86,8 @@ final class TabStrip: NSView {
         var subtitle: String
         var isCollection: Bool
         var tooltip: String
+        /// An unpinned tab that the next single click in the sidebar replaces: its title is in italics.
+        var isPreview = false
     }
 
     struct Group {
@@ -198,25 +266,25 @@ private final class GroupPill: NSView {
         let capsule = NSView()
         capsule.wantsLayer = true
         capsule.translatesAutoresizingMaskIntoConstraints = false
-        let fill = color
+        let colors = connectionPillColors(color)
         capsule.layer?.cornerRadius = 6
-        capsule.layer?.backgroundColor = fill.cgColor
+        capsule.layer?.backgroundColor = colors.fill.cgColor
 
         let icon = NSImageView(image: NSImage(systemSymbolName: "server.rack", accessibilityDescription: nil) ?? NSImage())
         icon.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
-        icon.contentTintColor = .white
+        icon.contentTintColor = colors.text
         let label = NSTextField(labelWithString: name)
         label.font = .systemFont(ofSize: 11.5, weight: .bold)
-        label.textColor = .white
+        label.textColor = colors.text
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.widthAnchor.constraint(lessThanOrEqualToConstant: 170).isActive = true
         var views: [NSView] = [icon, label]
-        if production { views.append(badge("PROD", text: .systemRed, back: .white)) }
+        if production, !nameMentionsProduction(name) { views.append(ProdBadge(onColor: true)) }
         if readOnly {
             let lock = NSImageView(image: NSImage(systemSymbolName: "lock.fill", accessibilityDescription: String(localized: "lecture seule")) ?? NSImage())
             lock.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
-            lock.contentTintColor = NSColor.white.withAlphaComponent(0.85)
+            lock.contentTintColor = colors.text.withAlphaComponent(0.85)
             lock.toolTip = String(localized: "lecture seule")
             views.append(lock)
         }
@@ -240,34 +308,15 @@ private final class GroupPill: NSView {
         ])
         setContentHuggingPriority(.required, for: .horizontal)
         setAccessibilityElement(true)
-        setAccessibilityLabel(name)
+        var spoken = [name]
+        if production { spoken.append(String(localized: "production")) }
+        if readOnly { spoken.append(String(localized: "lecture seule")) }
+        setAccessibilityLabel(spoken.joined(separator: ", "))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    private func badge(_ text: String, text color: NSColor, back: NSColor) -> NSView {
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 9, weight: .heavy)
-        label.textColor = color
-        label.alignment = .center
-        label.wantsLayer = true
-        label.translatesAutoresizingMaskIntoConstraints = false
-        let box = NSView()
-        box.wantsLayer = true
-        box.layer?.backgroundColor = back.cgColor
-        box.layer?.cornerRadius = 3
-        box.translatesAutoresizingMaskIntoConstraints = false
-        box.addSubview(label)
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 4),
-            label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -4),
-            label.centerYAnchor.constraint(equalTo: box.centerYAnchor),
-            box.heightAnchor.constraint(equalToConstant: 14),
-        ])
-        return box
     }
 }
 
@@ -299,7 +348,9 @@ private final class TabItemView: NSView {
         super.init(frame: .zero)
         closeAction = { [weak self] in self?.onClose() }
         translatesAutoresizingMaskIntoConstraints = false
-        toolTip = item.tooltip
+        toolTip = item.isPreview
+            ? item.tooltip + "\n" + String(localized: "Aperçu : un clic sur une autre collection le remplace. Double-cliquez la collection dans la barre latérale pour le garder.")
+            : item.tooltip
 
         let icon = NSImageView(image: NSImage(
             systemSymbolName: item.isCollection ? "tablecells" : "text.magnifyingglass", accessibilityDescription: nil
@@ -308,7 +359,8 @@ private final class TabItemView: NSView {
         icon.contentTintColor = color
         icon.setContentHuggingPriority(.required, for: .horizontal)
         let title = NSTextField(labelWithString: item.title)
-        title.font = .systemFont(ofSize: 12, weight: selected ? .semibold : .medium)
+        let font = NSFont.systemFont(ofSize: 12, weight: selected ? .semibold : .medium)
+        title.font = item.isPreview ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font
         title.textColor = selected ? .labelColor : .secondaryLabelColor
         title.lineBreakMode = .byTruncatingTail
         // Below the tab's own width (750) but above the stacks' hugging, so the text only truncates at the cap.
@@ -349,7 +401,9 @@ private final class TabItemView: NSView {
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.radioButton)
-        setAccessibilityLabel("\(item.title), \(item.subtitle)")
+        setAccessibilityLabel(
+            item.isPreview ? String(localized: "\(item.title), \(item.subtitle), aperçu") : "\(item.title), \(item.subtitle)"
+        )
         setAccessibilityValue(selected)
     }
 
@@ -518,7 +572,7 @@ final class LocationBar: NSView {
             row.addArrangedSubview(symbol("tablecells", color: .secondaryLabelColor))
             row.addArrangedSubview(text(collection, color: .labelColor, weight: .semibold))
         }
-        if connection.production { row.addArrangedSubview(tag("PROD", color: .systemRed)) }
+        if connection.production, !nameMentionsProduction(connection.name) { row.addArrangedSubview(ProdBadge()) }
         if connection.readOnly { row.addArrangedSubview(tag(String(localized: "lecture seule").uppercased(), color: .secondaryLabelColor)) }
     }
 

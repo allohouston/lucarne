@@ -1,6 +1,9 @@
 import AppKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    /// The page « Aide de Lucarne » opens.
+    static let supportURL = URL(string: "https://getlucarne.app/support/")!
+
     private var window: MainWindowController!
     private let engine = AppEngine()
     private var settings: SettingsController?
@@ -20,18 +23,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showLicenses(_ sender: Any?) {
-        let controller = licenses ?? LicensesController()
-        licenses = controller
-        controller.window?.center()
-        controller.showWindow(nil)
+        if licenses == nil {
+            let controller = LicensesController()
+            // Centered the first time only; afterwards it comes back where it was left, also after a relaunch.
+            if controller.window?.setFrameUsingName("Lucarne.licenses") != true { controller.window?.center() }
+            controller.window?.setFrameAutosaveName("Lucarne.licenses")
+            licenses = controller
+        }
+        licenses?.showWindow(nil)
     }
 
     @objc func showSettings(_ sender: Any?) {
+        let created = settings == nil
         let controller = settings ?? SettingsController()
         controller.onJournalLimit = { [weak self] limit in self?.engine.journalLimit = limit }
         settings = controller
-        controller.window?.center()
+        // Centered once; afterwards the window comes back where it was left.
+        if created { controller.window?.center() }
         controller.showWindow(nil)
+    }
+
+    /// ⌘W closes what is in front: the current tab in the main window, else the key window (Settings, Console…).
+    @objc func closeFrontmost(_ sender: Any?) {
+        guard let key = NSApp.keyWindow else { return }
+        if let main = key.windowController as? MainWindowController {
+            main.closeCurrentTab(sender)
+        } else {
+            key.performClose(sender)
+        }
+    }
+
+    @objc func showHelp(_ sender: Any?) {
+        NSWorkspace.shared.open(Self.supportURL)
+    }
+
+    // MARK: - Pagination from the keyboard
+
+    /// ⌘← ⌘→ ⌥⌘← ⌥⌘→ turn the pages of the results; typed in a text (query field, JSON editor), ⌘← and ⌘→
+    /// keep their meaning there: start and end of the line.
+    @objc func pageFirst(_ sender: Any?) { page(#selector(MainWindowController.showFirstPage(_:)), text: nil) }
+    @objc func pagePrevious(_ sender: Any?) {
+        page(#selector(MainWindowController.showPreviousPage(_:)), text: #selector(NSResponder.moveToBeginningOfLine(_:)))
+    }
+    @objc func pageNext(_ sender: Any?) {
+        page(#selector(MainWindowController.showNextPage(_:)), text: #selector(NSResponder.moveToEndOfLine(_:)))
+    }
+    @objc func pageLast(_ sender: Any?) { page(#selector(MainWindowController.showLastPage(_:)), text: nil) }
+
+    private static let pageActions: [Selector: Selector] = [
+        #selector(pageFirst(_:)): #selector(MainWindowController.showFirstPage(_:)),
+        #selector(pagePrevious(_:)): #selector(MainWindowController.showPreviousPage(_:)),
+        #selector(pageNext(_:)): #selector(MainWindowController.showNextPage(_:)),
+        #selector(pageLast(_:)): #selector(MainWindowController.showLastPage(_:)),
+    ]
+
+    private var focusedText: NSTextView? {
+        NSApp.keyWindow?.firstResponder as? NSTextView
+    }
+
+    private func page(_ action: Selector, text: Selector?) {
+        if let text, let view = focusedText, NSApp.currentEvent?.type == .keyDown {
+            view.doCommand(by: text)
+            return
+        }
+        guard let main = NSApp.keyWindow?.windowController as? MainWindowController else { return }
+        NSApp.sendAction(action, to: main, from: nil)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let action = item.action, let pageAction = Self.pageActions[action] else { return true }
+        // Off while a text has the keys: they then reach it untouched.
+        guard let main = NSApp.keyWindow?.windowController as? MainWindowController else { return false }
+        let probe = NSMenuItem(title: item.title, action: pageAction, keyEquivalent: "")
+        return main.validateMenuItem(probe)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -79,6 +143,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(withTitle: String(localized: "Quitter \(About.name)"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
 
+        // MainWindowController implements « newConnection: » and « importIntoCurrent: », reached through the
+        // responder chain: named by selector so that this menu does not depend on their declaration.
+        let fileItem = NSMenuItem(title: String(localized: "Fichier"), action: nil, keyEquivalent: "")
+        main.addItem(fileItem)
+        let fileMenu = NSMenu(title: String(localized: "Fichier"))
+        fileMenu.addItem(withTitle: String(localized: "Nouvelle connexion…"), action: Selector(("newConnection:")), keyEquivalent: "n")
+        fileMenu.addItem(
+            withTitle: String(localized: "Ouvrir une connexion…"), action: #selector(MainWindowController.showConnectionSheet(_:)), keyEquivalent: "o"
+        )
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(withTitle: String(localized: "Importer…"), action: Selector(("importIntoCurrent:")), keyEquivalent: "i")
+        let export = fileMenu.addItem(withTitle: String(localized: "Exporter…"), action: #selector(MainWindowController.exportDocuments(_:)), keyEquivalent: "e")
+        export.keyEquivalentModifierMask = [.command, .shift]
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(withTitle: String(localized: "Fermer"), action: #selector(closeFrontmost(_:)), keyEquivalent: "w")
+        fileItem.submenu = fileMenu
+
         // The standard Edit menu: without it, Cmd-V, Cmd-X, Cmd-A and Cmd-Z reach no text view.
         let editItem = NSMenuItem(title: String(localized: "Édition"), action: nil, keyEquivalent: "")
         main.addItem(editItem)
@@ -101,7 +182,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let connectionItem = NSMenuItem(title: String(localized: "Connexion"), action: nil, keyEquivalent: "")
         main.addItem(connectionItem)
         let connectionMenu = NSMenu(title: String(localized: "Connexion"))
-        connectionMenu.addItem(withTitle: String(localized: "Connexion…"), action: #selector(MainWindowController.showConnectionSheet(_:)), keyEquivalent: "")
+        let manage = connectionMenu.addItem(
+            withTitle: String(localized: "Gérer les connexions…"), action: #selector(MainWindowController.showConnectionSheet(_:)), keyEquivalent: "k"
+        )
+        manage.keyEquivalentModifierMask = [.command, .shift]
         connectionMenu.addItem(withTitle: String(localized: "Déconnecter"), action: #selector(MainWindowController.closeSession(_:)), keyEquivalent: "")
         connectionItem.submenu = connectionMenu
 
@@ -126,8 +210,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         pipelineEditor.keyEquivalentModifierMask = [.command, .option]
         queryMenu.addItem(withTitle: String(localized: "Compter"), action: #selector(MainWindowController.countCollection(_:)), keyEquivalent: "")
-        let export = queryMenu.addItem(withTitle: String(localized: "Exporter…"), action: #selector(MainWindowController.exportDocuments(_:)), keyEquivalent: "e")
-        export.keyEquivalentModifierMask = [.command, .shift]
         let saveAs = queryMenu.addItem(withTitle: String(localized: "Enregistrer sous…"), action: #selector(MainWindowController.saveQueryAs(_:)), keyEquivalent: "s")
         saveAs.keyEquivalentModifierMask = [.command, .shift]
         queryItem.submenu = queryMenu
@@ -135,8 +217,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let documentItem = NSMenuItem(title: String(localized: "Document"), action: nil, keyEquivalent: "")
         main.addItem(documentItem)
         let documentMenu = NSMenu(title: String(localized: "Document"))
-        documentMenu.addItem(withTitle: String(localized: "Insérer"), action: #selector(MainWindowController.insertDocument(_:)), keyEquivalent: "d")
-        documentMenu.addItem(withTitle: String(localized: "Document JSON"), action: #selector(MainWindowController.editDocument(_:)), keyEquivalent: "j")
+        documentMenu.addItem(withTitle: String(localized: "Insérer…"), action: #selector(MainWindowController.insertDocument(_:)), keyEquivalent: "d")
+        documentMenu.addItem(withTitle: String(localized: "Document JSON…"), action: #selector(MainWindowController.editDocument(_:)), keyEquivalent: "j")
         documentMenu.addItem(withTitle: String(localized: "Dupliquer le document…"), action: #selector(MainWindowController.duplicateDocument(_:)), keyEquivalent: "")
         documentMenu.addItem(withTitle: String(localized: "Enregistrer la ligne"), action: #selector(MainWindowController.saveRow(_:)), keyEquivalent: "s")
         documentMenu.addItem(withTitle: String(localized: "Supprimer"), action: #selector(MainWindowController.deleteRow(_:)), keyEquivalent: "")
@@ -164,8 +246,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let analysisItem = NSMenuItem(title: String(localized: "Analyse"), action: nil, keyEquivalent: "")
         main.addItem(analysisItem)
         let analysisMenu = NSMenu(title: String(localized: "Analyse"))
-        analysisMenu.addItem(withTitle: String(localized: "Explain"), action: #selector(MainWindowController.explainFind(_:)), keyEquivalent: "")
-        analysisMenu.addItem(withTitle: String(localized: "Index"), action: #selector(MainWindowController.showIndexes(_:)), keyEquivalent: "")
+        // Each opens a window of its own: an ellipsis.
+        analysisMenu.addItem(withTitle: String(localized: "Explain…"), action: #selector(MainWindowController.explainFind(_:)), keyEquivalent: "")
+        analysisMenu.addItem(withTitle: String(localized: "Index…"), action: #selector(MainWindowController.showIndexes(_:)), keyEquivalent: "")
         analysisMenu.addItem(withTitle: String(localized: "Analyser le schéma…"), action: #selector(MainWindowController.analyzeSchema(_:)), keyEquivalent: "")
         analysisItem.submenu = analysisMenu
 
@@ -173,18 +256,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.addItem(tabItem)
         let tabMenu = NSMenu(title: String(localized: "Onglet"))
         tabMenu.addItem(withTitle: String(localized: "Nouvel onglet"), action: #selector(MainWindowController.newResultTab(_:)), keyEquivalent: "t")
-        tabMenu.addItem(withTitle: String(localized: "Fermer l'onglet"), action: #selector(MainWindowController.closeCurrentTab(_:)), keyEquivalent: "w")
+        tabMenu.addItem(withTitle: String(localized: "Fermer l’onglet"), action: #selector(MainWindowController.closeCurrentTab(_:)), keyEquivalent: "")
+        tabMenu.addItem(.separator())
+        // As in Safari: ⇧⌘] and ⇧⌘[ move between tabs.
+        let nextTab = tabMenu.addItem(withTitle: String(localized: "Onglet suivant"), action: #selector(MainWindowController.selectNextTab(_:)), keyEquivalent: "]")
+        nextTab.keyEquivalentModifierMask = [.command, .shift]
+        let previousTab = tabMenu.addItem(withTitle: String(localized: "Onglet précédent"), action: #selector(MainWindowController.selectPreviousTab(_:)), keyEquivalent: "[")
+        previousTab.keyEquivalentModifierMask = [.command, .shift]
         tabItem.submenu = tabMenu
 
         let pageItem = NSMenuItem(title: String(localized: "Pagination"), action: nil, keyEquivalent: "")
         main.addItem(pageItem)
         let pageMenu = NSMenu(title: String(localized: "Pagination"))
-        pageMenu.addItem(withTitle: String(localized: "Première page"), action: #selector(MainWindowController.showFirstPage(_:)), keyEquivalent: "")
-        pageMenu.addItem(withTitle: String(localized: "Page précédente"), action: #selector(MainWindowController.showPreviousPage(_:)), keyEquivalent: "")
-        pageMenu.addItem(withTitle: String(localized: "Page suivante"), action: #selector(MainWindowController.showNextPage(_:)), keyEquivalent: "")
-        pageMenu.addItem(withTitle: String(localized: "Dernière page"), action: #selector(MainWindowController.showLastPage(_:)), keyEquivalent: "")
+        // ⌘← ⌘→ page by page, ⌥⌘← ⌥⌘→ to the ends; sent through the app delegate, which leaves ⌘← and ⌘→ to a
+        // text being typed.
+        let left = String(UnicodeScalar(NSLeftArrowFunctionKey)!)
+        let right = String(UnicodeScalar(NSRightArrowFunctionKey)!)
+        for (title, action, key, option) in [
+            (String(localized: "Première page"), #selector(pageFirst(_:)), left, true),
+            (String(localized: "Page précédente"), #selector(pagePrevious(_:)), left, false),
+            (String(localized: "Page suivante"), #selector(pageNext(_:)), right, false),
+            (String(localized: "Dernière page"), #selector(pageLast(_:)), right, true),
+        ] {
+            let item = pageMenu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            item.target = self
+            item.keyEquivalentModifierMask = option ? [.command, .option] : .command
+        }
         pageMenu.addItem(withTitle: String(localized: "Aller à la page…"), action: #selector(MainWindowController.jumpToPage(_:)), keyEquivalent: "")
         pageItem.submenu = pageMenu
+
+        let windowItem = NSMenuItem(title: String(localized: "Fenêtre"), action: nil, keyEquivalent: "")
+        main.addItem(windowItem)
+        let windowMenu = NSMenu(title: String(localized: "Fenêtre"))
+        windowMenu.addItem(withTitle: String(localized: "Réduire"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: String(localized: "Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        let fullScreen = windowMenu.addItem(
+            withTitle: String(localized: "Plein écran"), action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"
+        )
+        fullScreen.keyEquivalentModifierMask = [.command, .control]
+        windowMenu.addItem(.separator())
+        // Implemented by the main window controller, reached through the responder chain.
+        windowMenu.addItem(withTitle: String(localized: "Afficher les opérations"), action: Selector(("showOperations:")), keyEquivalent: "")
+        windowMenu.addItem(.separator())
+        windowMenu.addItem(
+            withTitle: String(localized: "Tout ramener au premier plan"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: ""
+        )
+        windowItem.submenu = windowMenu
+        NSApp.windowsMenu = windowMenu
+
+        // The Help menu: macOS adds its search field to it.
+        let helpItem = NSMenuItem(title: String(localized: "Aide"), action: nil, keyEquivalent: "")
+        main.addItem(helpItem)
+        let helpMenu = NSMenu(title: String(localized: "Aide"))
+        helpMenu.addItem(withTitle: String(localized: "Aide de \(About.name)"), action: #selector(showHelp(_:)), keyEquivalent: "")
+        helpItem.submenu = helpMenu
+        NSApp.helpMenu = helpMenu
 
         NSApp.mainMenu = main
     }

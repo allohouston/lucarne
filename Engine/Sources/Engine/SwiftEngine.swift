@@ -47,7 +47,7 @@ public final class SwiftEngine {
             "collections.list", "collections.stats", "collections.create", "collections.rename", "collections.drop",
             "databases.drop", "documents.find", "documents.count", "documents.insert", "documents.update", "documents.delete",
             "documents.replace", "documents.updateMany", "documents.deleteMany", "aggregate.run", "indexes.list", "indexes.stats", "export.metadata", "schema.analyze", "schema.sample", "indexes.create", "indexes.modify", "indexes.drop", "indexes.hide", "explain.find",
-            "documents.canonical", "documents.paste", "documents.import", "database.command", "journal.operations",
+            "documents.canonical", "documents.shellText", "documents.paste", "documents.import", "database.command", "journal.operations",
             "journal.documents", "journal.restore", "queries.cancel":
             return true
         default:
@@ -198,10 +198,13 @@ public final class SwiftEngine {
                 let id = try Self.required(params, "connection")
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
-                var document = try Self.requiredDocument(params, "document")
+                var document = try Self.documentOrText(params)
                 let (session, _) = try await self.beforeWrite(id) { _ in }
                 if document["_id"] == nil {
-                    document["_id"] = ObjectId()
+                    // First, as a pasted document gets it.
+                    var withId: Document = ["_id": ObjectId()]
+                    for pair in document.pairs { withId[pair.key] = pair.value }
+                    document = withId
                 }
                 let reply = try await Self.once { try await session.cluster[database][collection].insert(document) }
                 try Self.checkWrite(reply.ok)
@@ -219,12 +222,18 @@ public final class SwiftEngine {
                 let hasSet = Self.hasObjectKeys(params, "set")
                 let hasUnset = Self.hasObjectKeys(params, "unset")
                 var update = Document()
-                if hasSet { update["$set"] = try Self.optionalDocument(params, "set") }
+                var set = hasSet ? try Self.optionalDocument(params, "set") : Document()
                 if hasUnset { update["$unset"] = try Self.optionalDocument(params, "unset") }
-                let (session, entry) = try await self.beforeWrite(id) { session in
-                    hasSet || hasUnset
-                        ? try await self.journalBefore("update", session, id, database, collection, filter) : nil
+                let keepTypes = params["keepNumericTypes"] as? Bool == true
+                    && set.values.contains { $0 is Int32 || $0 is Int || $0 is Double }
+                let (session, entry) = try await self.beforeWrite(id) { session -> JournalEntry? in
+                    guard hasSet || hasUnset else { return nil }
+                    if keepTypes, let current = try await session.cluster[database][collection].findOne(filter) {
+                        set = Self.keepingNumericTypes(set, of: current)
+                    }
+                    return try await self.journalBefore("update", session, id, database, collection, filter)
                 }
+                if hasSet { update["$set"] = set }
                 if !hasSet, !hasUnset {
                     return ["matchedCount": 0, "modifiedCount": 0]
                 }
@@ -255,7 +264,7 @@ public final class SwiftEngine {
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
                 let filter = try Self.idFilter(params)
-                var replacement = try Self.requiredDocument(params, "document")
+                var replacement = try Self.documentOrText(params)
                 replacement["_id"] = nil
                 let (session, entry) = try await self.beforeWrite(id) { session in
                     try await self.journalBefore("replace", session, id, database, collection, filter)
@@ -324,7 +333,9 @@ public final class SwiftEngine {
                 }
                 let documents: [Document]
                 if writes {
+                    // $out and $merge write: refused on a read-only connection, like every other write.
                     let session = try await self.reconnecting(id) { session in
+                        try self.assertWritable(session)
                         _ = try await session.cluster.next(for: .writable)
                         return session
                     }
@@ -480,20 +491,40 @@ public final class SwiftEngine {
                     _ = try await Self.once { try await Self.command(session, database, ["collMod": collection, "index": change]) }
                     return ["mode": "collMod"]
                 }
-                func text(_ value: Primitive?) -> String { value.map { EJSON.text(fromValue: $0, canonical: true) } ?? "" }
-                if text(old["key"]) == text(index["key"]) {
-                    _ = try await Self.once { try await Self.command(session, database, ["dropIndexes": collection, "index": name]) }
+                let wanted = index["name"] as? String ?? name
+                let sameKeys = Self.indexText(old["key"]) == Self.indexText(index["key"])
+                func create(_ index: Document) async throws {
                     _ = try await Self.once {
                         try await Self.command(session, database, ["createIndexes": collection, "indexes": [index] as Document])
                     }
-                    return ["mode": "recreated"]
                 }
-                if index["name"] as? String == name { index["name"] = name + "_new" }
-                _ = try await Self.once {
-                    try await Self.command(session, database, ["createIndexes": collection, "indexes": [index] as Document])
+                // Another name and other keys: both indexes can coexist, the new one is built before the old one goes.
+                if wanted != name, !sameKeys {
+                    try await create(index)
+                    _ = try await Self.once { try await Self.command(session, database, ["dropIndexes": collection, "index": name]) }
+                    return ["mode": "replaced", "name": wanted]
                 }
+                // The same name, or the same keys: the old index goes first. When the new one cannot be built
+                // (a unique index on duplicated values), the old one is built again.
                 _ = try await Self.once { try await Self.command(session, database, ["dropIndexes": collection, "index": name]) }
-                return ["mode": "replaced", "name": index["name"] as? String ?? ""]
+                do {
+                    try await create(index)
+                } catch {
+                    let reason = Self.reported(error).localizedDescription
+                    var original = old
+                    original["v"] = nil
+                    original["ns"] = nil
+                    do {
+                        try await create(original)
+                    } catch {
+                        let again = Self.reported(error).localizedDescription
+                        throw SwiftEngineError.failure(
+                            String(localized: "\(reason) ; l’index d’origine n’a pas pu être rétabli : \(again)", bundle: .module)
+                        )
+                    }
+                    throw SwiftEngineError.failure(String(localized: "\(reason) ; l’index d’origine a été rétabli", bundle: .module))
+                }
+                return ["mode": sameKeys ? "recreated" : "replaced", "name": wanted]
             }
         case "indexes.drop":
             run(completion) {
@@ -531,11 +562,16 @@ public final class SwiftEngine {
                 let collection = try Self.required(params, "collection")
                 let filter = try Self.optionalDocument(params, "filter")
                 let limit = Self.clampLimit(Self.number(params["limit"]) ?? Double(Self.pageLimit))
+                // The same query as documents.find: a sort can make the server choose another index.
+                let projection = params["projection"] != nil ? try Self.optionalDocument(params, "projection") : nil
+                let sort = params["sort"] != nil ? try Self.optionalDocument(params, "sort") : nil
                 let explanation = try await self.reconnecting(id) { session in
-                    try await session.cluster[database][collection]
-                        .find(filter)
+                    var query = session.cluster[database][collection].find(filter)
+                        .skip(Self.clampSkip(Self.number(params["skip"]) ?? 0))
                         .limit(limit)
-                        .explain(verbosity: .executionStats)
+                    if let projection { query = query.project(projection) }
+                    if let sort { query = query.sort(sort) }
+                    return try await query.explain(verbosity: .executionStats)
                 }
                 return ["explain": EJSON.object(from: explanation)]
             }
@@ -549,13 +585,11 @@ public final class SwiftEngine {
                     throw SwiftEngineError.failure(String(localized: "au plus \(Self.clipboardLimit) documents à la fois", bundle: .module))
                 }
                 let wanted = try ids.map { try EJSON.document(from: ["_id": $0])["_id"] ?? Null() }
-                var list = Document(isArray: true)
-                wanted.forEach { list.append($0) }
                 let found = try await self.reconnecting(id) { session in
-                    try await session.cluster[database][collection].find(["_id": ["$in": list] as Document]).drain()
+                    try await session.cluster[database][collection].find(Self.idsFilter(wanted)).drain()
                 }
-                // In the order of the selection; a number `_id` matches whatever its width.
-                func key(_ value: Primitive?) -> String { value.map { EJSON.text(fromValue: $0, canonical: false) } ?? "" }
+                // In the order of the selection; a number `_id` matches whatever its type, a subdocument whatever its key order.
+                func key(_ value: Primitive?) -> String { value.map { Self.comparableText($0) } ?? "" }
                 let byId = Dictionary(found.map { (key($0["_id"]), $0) }, uniquingKeysWith: { first, _ in first })
                 var exporter = DocumentExporter(format: .json(canonical: true))
                 var text = exporter.header
@@ -566,6 +600,23 @@ public final class SwiftEngine {
                     count += 1
                 }
                 return ["text": text + exporter.footer, "count": count]
+            }
+        case "documents.shellText":
+            // The stored document in shell syntax, for the JSON editor: key order and types kept, read back by
+            // `documents.replace` / `documents.insert` with `text`. `omitId` leaves the `_id` out (a duplicate).
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.required(params, "collection")
+                let filter = try Self.idFilter(params)
+                let found = try await self.reconnecting(id) { session in
+                    try await session.cluster[database][collection].findOne(filter)
+                }
+                guard var document = found else {
+                    throw SwiftEngineError.failure(String(localized: "document introuvable", bundle: .module))
+                }
+                if params["omitId"] as? Bool == true { document["_id"] = nil }
+                return ["text": ShellSyntax.text(from: document)]
             }
         case "database.command":
             // db.runCommand() from the console: commands that only read. A write (or a drop) goes through the
@@ -615,6 +666,8 @@ public final class SwiftEngine {
                 } else {
                     documents = try Self.pastedDocuments(try Self.required(params, "text"))
                 }
+                var params = params
+                if params["journalKind"] == nil { params["journalKind"] = "import" }
                 return try await self.writeDocuments(documents, id: id, database: database, collection: collection, params: params)
             }
         case "journal.operations":
@@ -806,10 +859,10 @@ public final class SwiftEngine {
     }
 
     /// Copies the documents a filter matches (the whole collection with `{}`) into another collection, maybe on another
-    /// connection, in batches of 500, never holding them all. `params`: the source as for `documents.find`
+    /// connection, in batches of 1000 documents or 8 MB, one written while the next is read, never holding them all. `params`: the source as for `documents.find`
     /// (`connection`, `database`, `collection`, `filter`), the target (`targetConnection`, `targetDatabase`,
     /// `targetCollection`), `mode` for the `_id` already in the target (`skip` keeps them, `replace` overwrites them,
-    /// journaled first as a paste), and `indexes` to create the source's indexes on the target. `onProgress` gets the
+    /// journaled first as a paste unless `journal` is false), and `indexes` to create the source's indexes on the target. `onProgress` gets the
     /// count read so far. Cancelled with `queries.cancel` and the `requestId`.
     /// The answer is `["copied": n, "inserted": n, "replaced": n, "skipped": n, "indexes": n]`.
     public func copyCollection(
@@ -833,49 +886,97 @@ public final class SwiftEngine {
             // Not `reconnecting` around the loop: running it again would copy the first batches twice.
             let source = try await self.ready(id)
             try self.attach(running, to: source)
-            let (target, _) = try await self.beforeWrite(targetId) { _ in }
+            let (target, targetCount) = try await self.beforeWrite(targetId) { session in
+                try await session.cluster[targetDatabase][targetName].count()
+            }
+            // An empty target (a new collection, or one just dropped): nothing to look up before inserting.
+            let empty = targetCount == 0
+            let journaled = params["journal"] as? Bool != false
+            // Replacing into a collection holding more documents than the journal's cap: say so before anything is
+            // written; the request comes back with `overrideJournalLimit` once the user accepted.
+            if replace, journaled, params["overrideJournalLimit"] as? Bool != true, targetCount > self.journalLimit {
+                throw SwiftEngineError.overJournalLimit(count: targetCount, limit: self.journalLimit)
+            }
+            if empty {
+                await Self.createTarget(like: source, database, collection, on: target, targetDatabase, targetName)
+            }
+            var journalOperation: Int64?
             var read = 0, inserted = 0, replaced = 0, skipped = 0
-            var batch: [Document] = []
-            func flush() async throws {
-                guard !batch.isEmpty else { return }
-                defer { batch.removeAll(keepingCapacity: true) }
-                let byId: Document = ["_id": ["$in": Self.idArray(batch)] as Document]
+            /// Writes one batch; returns what it inserted, replaced and skipped.
+            func write(_ batch: [Document]) async throws -> (Int, Int, Int) {
+                let byId: Document = replace || !empty ? ["_id": ["$in": Self.idArray(batch)] as Document] : [:]
                 if replace {
-                    let (entry, _) = try await self.journalMany("paste", target, targetId, targetDatabase, targetName, byId, ["overrideJournalLimit": true])
+                    var journalParams: [String: Any] = ["overrideJournalLimit": true]
+                    if let journalOperation { journalParams["journalOperation"] = journalOperation }
+                    let entry: JournalEntry? = journaled
+                        ? try await self.journalMany("copy", target, targetId, targetDatabase, targetName, byId, journalParams).0
+                        : nil
+                    if let entry { journalOperation = entry.operation }
                     let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
                         try await Self.upsertImages(batch, target, targetDatabase, targetName)
                     }
-                    inserted += reply.upserted
-                    replaced += reply.restored - reply.upserted
                     if let failure = reply.failure {
                         throw SwiftEngineError.failure(
                             String(localized: "copie interrompue après \(inserted + replaced) documents écrits : \(failure)", bundle: .module)
                         )
                     }
-                } else {
-                    let taken = try await target.cluster[targetDatabase][targetName].find(byId).project(["_id": 1]).drain().compactMap { $0["_id"] }
-                    let takenKeys = Set(taken.map { EJSON.text(fromValue: $0, canonical: true) })
-                    let fresh = batch.filter { !takenKeys.contains(EJSON.text(fromValue: $0["_id"] ?? Null(), canonical: true)) }
-                    skipped += batch.count - fresh.count
-                    guard !fresh.isEmpty else { return }
-                    let reply = try await Self.once { try await target.cluster[targetDatabase][targetName].insertMany(fresh) }
-                    inserted += reply.insertCount
-                    if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
-                        throw SwiftEngineError.failure(
-                            String(localized: "copie interrompue après \(inserted) documents insérés : \(Self.writeError(reply.writeErrors))", bundle: .module)
-                        )
-                    }
+                    return (reply.upserted, reply.restored - reply.upserted, 0)
                 }
-                onProgress(read)
+                var fresh = batch
+                if !empty {
+                    let taken = try await target.cluster[targetDatabase][targetName].find(byId).project(["_id": 1]).drain().compactMap { $0["_id"] }
+                    let takenKeys = Set(taken.map { Self.comparableText($0) })
+                    fresh = batch.filter { !takenKeys.contains(Self.comparableText($0["_id"] ?? Null())) }
+                }
+                guard !fresh.isEmpty else { return (0, 0, batch.count) }
+                let reply = try await Self.once { try await Self.insertDocuments(fresh, target, targetDatabase, targetName) }
+                if let failure = reply.failure {
+                    throw SwiftEngineError.failure(
+                        String(localized: "copie interrompue après \(inserted + reply.inserted) documents insérés : \(failure)", bundle: .module)
+                    )
+                }
+                return (reply.inserted, 0, batch.count - fresh.count)
             }
-            for try await document in source.cluster[database][collection].find(filter).batchSize(1000) {
-                try Task.checkCancellation()
-                batch.append(document)
-                read += 1
-                if batch.count == 500 { try await flush() }
+            // One batch is written while the next one is read: the source and the target work at the same time.
+            var pending: Task<(Int, Int, Int), Error>?
+            func settle() async throws {
+                guard let task = pending else { return }
+                pending = nil
+                let (i, r, k) = try await task.value
+                inserted += i
+                replaced += r
+                skipped += k
+                onProgress(inserted + replaced + skipped)
             }
-            try await flush()
-            onProgress(read)
+            var batch: [Document] = []
+            var bytes = 0
+            do {
+                for try await document in source.cluster[database][collection].find(filter).batchSize(1000) {
+                    try Task.checkCancellation()
+                    let size = document.makeByteBuffer().readableBytes
+                    // Under the 16 MB of a command, whatever the size of the documents: the batch goes before the
+                    // document that would take it over 8 MB.
+                    if !batch.isEmpty, batch.count == Self.insertBatchCount || bytes + size > Self.insertBatchBytes {
+                        try await settle()
+                        let full = batch
+                        batch = []
+                        bytes = 0
+                        pending = Task { try await write(full) }
+                    }
+                    batch.append(document)
+                    bytes += size
+                    read += 1
+                }
+                try await settle()
+                if !batch.isEmpty {
+                    pending = Task { try await write(batch) }
+                    try await settle()
+                }
+            } catch {
+                pending?.cancel()
+                _ = try? await pending?.value
+                throw error
+            }
             var created = 0
             if params["indexes"] as? Bool == true {
                 let listed = try await Self.command(
@@ -900,6 +1001,52 @@ public final class SwiftEngine {
         }
     }
 
+    /// A target collection that does not exist yet is created with the source's options: capped, validation,
+    /// collation, time series. What the server refuses is left out, and nothing here fails the copy: at worst the
+    /// first insert creates a plain collection.
+    private static func createTarget(
+        like source: Session, _ database: String, _ collection: String,
+        on target: Session, _ targetDatabase: String, _ targetName: String
+    ) async {
+        func first(_ reply: Document?) -> Document? {
+            ((reply?["cursor"] as? Document)?["firstBatch"] as? Document)?.values.first as? Document
+        }
+        let existing = try? await command(
+            target, targetDatabase, ["listCollections": 1, "filter": ["name": targetName] as Document, "nameOnly": true], writable: false
+        )
+        guard let existing, first(existing) == nil else { return }
+        let listed = try? await command(
+            source, database, ["listCollections": 1, "filter": ["name": collection] as Document], writable: false
+        )
+        guard let info = first(listed), let options = info["options"] as? Document,
+              ["collection", "timeseries"].contains(info["type"] as? String ?? "collection") else { return }
+        let groups: [[String]] = [
+            ["capped", "size", "max"],
+            ["collation"],
+            ["validator", "validationLevel", "validationAction"],
+            ["timeseries", "expireAfterSeconds"],
+            ["clusteredIndex"],
+        ]
+        var copied: [[(String, Primitive)]] = groups.map { keys in
+            keys.compactMap { key -> (String, Primitive)? in
+                guard var value = options[key] else { return nil }
+                if key == "clusteredIndex", var index = value as? Document {
+                    index["v"] = nil
+                    value = index
+                }
+                return (key, value)
+            }
+        }.filter { !$0.isEmpty }
+        // A capped collection needs its size: without it, nothing of the group.
+        copied.removeAll { group in group.contains { $0.0 == "capped" } && !group.contains { $0.0 == "size" } }
+        while !copied.isEmpty {
+            var create: Document = ["create": targetName]
+            for (key, value) in copied.joined() { create[key] = value }
+            if (try? await once({ try await command(target, targetDatabase, create) })) != nil { return }
+            copied.removeLast()
+        }
+    }
+
     /// Writes pasted or imported documents (each with an `_id`). `mode`: `check` counts the `_id` already there,
     /// `skip` inserts only the new ones, `replace` overwrites the others, journaled first.
     private func writeDocuments(
@@ -915,25 +1062,25 @@ public final class SwiftEngine {
             return ["count": documents.count, "existing": found.count]
         case "skip":
             let (session, taken) = try await self.beforeWrite(id) { try await existing($0) }
-            let takenKeys = Set(taken.map { EJSON.text(fromValue: $0, canonical: true) })
-            let fresh = documents.filter { !takenKeys.contains(EJSON.text(fromValue: $0["_id"] ?? Null(), canonical: true)) }
+            // An Int32 1 and an Int64 1 are the same `_id` for MongoDB.
+            let takenKeys = Set(taken.map { Self.comparableText($0) })
+            let fresh = documents.filter { !takenKeys.contains(Self.comparableText($0["_id"] ?? Null())) }
             var inserted = 0
-            for start in stride(from: 0, to: fresh.count, by: 500) {
-                let batch = Array(fresh[start ..< min(start + 500, fresh.count)])
-                let reply = try await Self.once { try await session.cluster[database][collection].insertMany(batch) }
-                inserted += reply.insertCount
-                if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
-                    let writeError = Self.writeError(reply.writeErrors)
+            for batch in Self.insertBatches(fresh) {
+                let reply = try await Self.once { try await Self.insertDocuments(batch, session, database, collection) }
+                inserted += reply.inserted
+                if let failure = reply.failure {
                     throw SwiftEngineError.failure(
-                        String(localized: "collage interrompu après \(inserted) documents insérés : \(writeError)", bundle: .module)
+                        String(localized: "collage interrompu après \(inserted) documents insérés : \(failure)", bundle: .module)
                     )
                 }
             }
             return ["inserted": inserted, "skipped": documents.count - fresh.count]
         case "replace":
             // The documents about to be replaced go to the journal first, as for any other write.
+            let kind = params["journalKind"] as? String ?? "paste"
             let (session, (entry, _)) = try await self.beforeWrite(id) { session in
-                try await self.journalMany("paste", session, id, database, collection, filter, params)
+                try await self.journalMany(kind, session, id, database, collection, filter, params)
             }
             let reply = try await Self.write(entry, applied: { $0.failure == nil }) {
                 try await Self.upsertImages(documents, session, database, collection)
@@ -943,7 +1090,10 @@ public final class SwiftEngine {
                     String(localized: "collage interrompu : certains des \(documents.count) documents ont peut-être été écrits : \(failure)", bundle: .module)
                 )
             }
-            return ["inserted": reply.upserted, "replaced": reply.restored - reply.upserted]
+            // The next batch of the same import passes it back, to journal into the same operation.
+            var answer: [String: Any] = ["inserted": reply.upserted, "replaced": reply.restored - reply.upserted]
+            if let entry { answer["journalOperation"] = entry.operation }
+            return answer
         default:
             throw SwiftEngineError.failure(String(localized: "mode manquant : check, skip ou replace", bundle: .module))
         }
@@ -1064,7 +1214,7 @@ public final class SwiftEngine {
 
     static func prepare(_ params: [String: Any]) async throws -> Prepared {
         let uri = try Self.required(params, "uri")
-        let ssh = try Self.sshRequest(params)
+        var ssh = try Self.sshRequest(params)
         if ssh != nil, uri.hasPrefix("mongodb+srv:") {
             throw SwiftEngineError.failure(String(localized: "mongodb+srv n’est pas pris en charge à travers un tunnel SSH.", bundle: .module))
         }
@@ -1075,14 +1225,14 @@ public final class SwiftEngine {
         }
         // NIOSSL refuses an IP address as server name; without this the error reads "Hôte injoignable.".
         if settings.useSSL, settings.hosts.contains(where: { Self.isIPAddress($0.hostname) }) {
-            throw SwiftEngineError.failure(String(localized: "TLS ne fonctionne pas avec une adresse IP : utilise le nom d’hôte du certificat.", bundle: .module))
+            throw SwiftEngineError.failure(String(localized: "TLS ne fonctionne pas avec une adresse IP : utilisez le nom d’hôte du certificat.", bundle: .module))
         }
         // MongoKitten ignores these options and always verifies: say so instead of failing on the handshake.
         if settings.useSSL, !settings.verifySSLCertificates || settings.queryParameters.contains(where: {
             Self.unverifiedTLSOptions.contains($0.key.lowercased()) && $0.value.lowercased() == "true"
         }) {
             throw SwiftEngineError.failure(
-                String(localized: "La vérification TLS ne peut pas être désactivée : choisis le certificat CA du serveur.", bundle: .module)
+                String(localized: "La vérification TLS ne peut pas être désactivée : choisissez le certificat CA du serveur.", bundle: .module)
             )
         }
         if let pem = params["caCertificate"] as? Data {
@@ -1110,6 +1260,8 @@ public final class SwiftEngine {
             settings.authenticationSource = settings.targetDatabase
         }
         let connectTimeout = try Self.optionalPositiveSeconds(params, key: "connectTimeout")
+        // The SSH host too waits that long at most: a host behind a VPN left off fails fast and says so.
+        ssh?.connectTimeout = connectTimeout
         let serverSelectionTimeout = try Self.optionalPositiveSeconds(params, key: "serverSelectionTimeout")
         let socketTimeout = try Self.optionalPositiveSeconds(params, key: "socketTimeout")
         if settings.queryParameters["connectTimeoutMS"] == nil {
@@ -1544,6 +1696,11 @@ public final class SwiftEngine {
         guard !documents.isEmpty else { return (nil, []) }
         let ids = documents.compactMap { $0["_id"] }
         guard let journal = try journal() else { return (nil, ids) }
+        // A later batch of a copy or an import: its documents join the operation of the first batch.
+        if let existing = Self.number(params["journalOperation"]).map({ Int64($0) }) {
+            try journal.append(operation: existing, documents: documents)
+            return (JournalEntry(journal: journal, operation: existing), ids)
+        }
         let operation = try journal.record(
             connection: connection,
             database: database,
@@ -1689,7 +1846,7 @@ public final class SwiftEngine {
                 for pair in document.pairs { withId[pair.key] = pair.value }
                 document = withId
             }
-            guard seen.insert(EJSON.text(fromValue: document["_id"]!, canonical: true)).inserted else {
+            guard seen.insert(comparableText(document["_id"]!, sortKeys: false)).inserted else {
                 let number = index + 1
                 throw SwiftEngineError.failure(String(localized: "presse-papiers : _id en double, élément \(number)", bundle: .module))
             }
@@ -1697,12 +1854,61 @@ public final class SwiftEngine {
         }
     }
 
-    private static func idArray(_ images: [Document]) -> Document {
-        var ids = Document(isArray: true)
-        for image in images {
-            if let id = image["_id"] { ids.append(id) }
+    /// An insert carries at most this many documents, or bytes: well under the 16 MB of a command.
+    static let insertBatchCount = 1000
+    static let insertBatchBytes = 8_000_000
+
+    /// `documents` cut into batches of `insertBatchCount` documents or `insertBatchBytes` bytes, a document bigger
+    /// than that alone in its own.
+    static func insertBatches(_ documents: [Document]) -> [[Document]] {
+        var batches: [[Document]] = []
+        var batch: [Document] = []
+        var bytes = 0
+        for document in documents {
+            let size = document.makeByteBuffer().readableBytes
+            if !batch.isEmpty, batch.count == insertBatchCount || bytes + size > insertBatchBytes {
+                batches.append(batch)
+                batch = []
+                bytes = 0
+            }
+            batch.append(document)
+            bytes += size
         }
-        return ids
+        if !batch.isEmpty { batches.append(batch) }
+        return batches
+    }
+
+    private static func idArray(_ images: [Document]) -> Document {
+        bsonArray(images.compactMap { $0["_id"] })
+    }
+
+    /// A BSON array with its keys written out: `Document.append` counts the elements already there at each call,
+    /// which makes an array of a thousand documents cost a million steps.
+    static func bsonArray(_ values: [Primitive]) -> Document {
+        var array = Document(isArray: true)
+        for (index, value) in values.enumerated() {
+            array.appendValue(value, forKey: String(index))
+        }
+        return array
+    }
+
+    /// `insert` sent as a raw command, the documents as they are: MongoKitten's `insertMany` encodes them one
+    /// `append` at a time. Returns the count inserted and the first write error.
+    private static func insertDocuments(
+        _ documents: [Document], _ session: Session, _ database: String, _ collection: String
+    ) async throws -> (inserted: Int, failure: String?) {
+        let reply = try await command(session, database, [
+            "insert": collection, "documents": bsonArray(documents), "ordered": true,
+        ])
+        return (Int(number(reply["n"]) ?? 0), firstWriteError(reply))
+    }
+
+    private static func firstWriteError(_ reply: Document) -> String? {
+        guard let errors = reply["writeErrors"] as? Document, let first = errors.values.first as? Document else {
+            if let concern = reply["writeConcernError"] as? Document { return concern["errmsg"] as? String ?? "writeConcernError" }
+            return nil
+        }
+        return first["errmsg"] as? String ?? String(localized: "écriture refusée", bundle: .module)
     }
 
     /// What `upsertImages` wrote: `restored` documents, `upserted` of them inserted again.
@@ -1720,22 +1926,17 @@ public final class SwiftEngine {
         _ database: String,
         _ collection: String
     ) async throws -> RestoreReply {
-        let connection = try await session.cluster.next(for: .writable)
         var reply = RestoreReply()
-        var requests: [UpdateCommand.UpdateRequest] = []
+        var requests: [Primitive] = []
         var bytes = 0
+        // A raw `update`: MongoKitten's `UpdateCommand` encodes its requests one `append` at a time.
         func send() async throws {
-            let result = try await connection.executeCodable(
-                UpdateCommand(updates: requests, inCollection: collection),
-                decodeAs: UpdateReply.self,
-                namespace: session.cluster[database].commandNamespace,
-                sessionId: connection.implicitSessionId
-            )
-            reply.restored += result.updatableCount
-            reply.upserted += result.upserted?.count ?? 0
-            if result.ok != 1 || !(result.writeErrors ?? []).isEmpty {
-                reply.failure = writeError(result.writeErrors)
-            }
+            let result = try await command(session, database, [
+                "update": collection, "updates": bsonArray(requests), "ordered": true,
+            ])
+            reply.restored += Int(number(result["n"]) ?? 0)
+            reply.upserted += (result["upserted"] as? Document)?.count ?? 0
+            reply.failure = firstWriteError(result)
             requests = []
             bytes = 0
         }
@@ -1747,9 +1948,7 @@ public final class SwiftEngine {
             }
             var query = Document()
             query["_id"] = image["_id"]
-            var request = UpdateCommand.UpdateRequest(where: query, to: image)
-            request.upsert = true
-            requests.append(request)
+            requests.append(["q": query, "u": image, "upsert": true] as Document)
             bytes += size
         }
         try await send()
@@ -1822,7 +2021,22 @@ public final class SwiftEngine {
         guard let object = value as? [String: Any] else {
             throw SwiftEngineError.failure(String(localized: "\(key) illisible", bundle: .module))
         }
+        if key == "filter", let selection = try selectionFilter(object) { return selection }
         return try EJSON.document(from: object)
+    }
+
+    /// The document of an insert or a replace: `text` in shell syntax (order and types as written: `3.0` a double,
+    /// `5` an Int32, `NumberLong("5")` an Int64), else `document`.
+    private static func documentOrText(_ params: [String: Any]) throws -> Document {
+        guard let text = params["text"] as? String else { return try requiredDocument(params, "document") }
+        do {
+            return try EJSON.document(from: try ShellSyntax.parseOrdered(text))
+        } catch ShellSyntax.Error.syntax(let message, let position) {
+            throw SwiftEngineError.failure(String(localized: "document illisible : \(message) (position \(position))", bundle: .module))
+        } catch let failure as EJSON.Failure {
+            let message = failure.description
+            throw SwiftEngineError.failure(String(localized: "document illisible : \(message)", bundle: .module))
+        }
     }
 
     private static func requiredDocument(_ params: [String: Any], _ key: String) throws -> Document {
@@ -1841,7 +2055,145 @@ public final class SwiftEngine {
         if let value = filter["_id"], containsOperator(value) {
             throw SwiftEngineError.failure(String(localized: "id invalide : opérateur $ refusé", bundle: .module))
         }
+        return idCondition(filter["_id"] ?? Null())
+    }
+
+    /// `set` with each number cast to the numeric type the field has in `current` (a NumberLong edited to 6 stays
+    /// a NumberLong) when the value fits that type exactly; else as given.
+    static func keepingNumericTypes(_ set: Document, of current: Document) -> Document {
+        var result = Document()
+        for pair in set.pairs {
+            let existing = DocumentExporter.value(at: pair.key, in: current)
+            result[pair.key] = existing.flatMap { numeric(pair.value, as: $0) } ?? pair.value
+        }
+        return result
+    }
+
+    /// `value` (an Int32, Int64 or double) as the numeric type of `model`, when it holds the same value; nil otherwise.
+    private static func numeric(_ value: Primitive, as model: Primitive) -> Primitive? {
+        let integer: Int64?
+        let double: Double?
+        switch value {
+        case let value as Int32: integer = Int64(value); double = Double(exactly: value)
+        case let value as Int: integer = Int64(value); double = Double(exactly: value)
+        case let value as Double: integer = Int64(exactly: value); double = value
+        default: return nil
+        }
+        switch model {
+        case is Int32: return integer.flatMap { Int32(exactly: $0) }
+        case is Int: return integer.map { Int($0) }
+        case is Double: return double
+        case is Decimal128:
+            let text: String
+            if let integer { text = String(integer) } else if let double, double.isFinite { text = "\(double)" } else { return nil }
+            return try? EJSON.document(from: ["v": ["$numberDecimal": text]])["v"]
+        default: return nil
+        }
+    }
+
+    /// Whether `value` is a subdocument whose fields can be matched one by one: no key the dotted path would misread.
+    private static func isMatchableDocument(_ value: Primitive) -> Bool {
+        guard let document = value as? Document, !document.isArray else { return false }
+        return document.keys.allSatisfy { !$0.isEmpty && !$0.contains(".") && !$0.hasPrefix("$") }
+    }
+
+    /// The filter of one `_id` sent by the app. An `_id` that is a subdocument came through a dictionary, which
+    /// sorted its keys, while the server compares subdocuments key order included: it is matched field by field
+    /// (`_id.<key>`), with as many keys, whatever their order. Any other `_id` is matched as it is.
+    static func idCondition(_ value: Primitive) -> Document {
+        guard let document = value as? Document, isMatchableDocument(document) else {
+            var filter = Document()
+            filter["_id"] = value
+            return filter
+        }
+        var filter = Document()
+        var checks: [Primitive] = []
+        func visit(_ document: Document, _ path: String) {
+            let field = "$" + path
+            let size: Document = [
+                "$cond": bsonArray([
+                    ["$eq": bsonArray([["$type": field] as Document, "object"])] as Document,
+                    ["$size": ["$objectToArray": field] as Document] as Document,
+                    Int32(-1),
+                ]),
+            ]
+            checks.append(["$eq": bsonArray([size, Int32(document.count)])] as Document)
+            for pair in document.pairs {
+                let path = path + "." + pair.key
+                if let child = pair.value as? Document, isMatchableDocument(child) {
+                    visit(child, path)
+                } else {
+                    filter[path] = pair.value
+                }
+            }
+        }
+        visit(document, "_id")
+        filter["$expr"] = checks.count == 1 ? checks[0] : ["$and": bsonArray(checks)] as Document
         return filter
+    }
+
+    /// The filter of several `_id`s sent by the app: `$in` for the plain ones, `idCondition` for each subdocument.
+    static func idsFilter(_ ids: [Primitive]) -> Document {
+        var scalars: [Primitive] = []
+        var branches: [Primitive] = []
+        for id in ids {
+            if isMatchableDocument(id) { branches.append(idCondition(id)) } else { scalars.append(id) }
+        }
+        let plain: Document = ["_id": ["$in": bsonArray(scalars)] as Document]
+        if branches.isEmpty { return plain }
+        if !scalars.isEmpty { branches.insert(plain, at: 0) }
+        if branches.count == 1, let only = branches[0] as? Document { return only }
+        return ["$or": bsonArray(branches)]
+    }
+
+    /// `{ _id: { $in: [...] } }` from the app (a selection), as a dictionary: rewritten with `idsFilter` when one of
+    /// the `_id`s is a subdocument, whose key order the dictionary lost. Nil for any other filter.
+    private static func selectionFilter(_ object: [String: Any]) throws -> Document? {
+        guard object.count == 1, let condition = object["_id"] as? [String: Any], condition.count == 1,
+              let list = condition["$in"] as? [Any] else { return nil }
+        let ids = try list.map { try EJSON.document(from: ["_id": $0])["_id"] ?? Null() }
+        guard ids.contains(where: isMatchableDocument) else { return nil }
+        return idsFilter(ids)
+    }
+
+    /// The text two `_id`s share when MongoDB takes them for the same: numbers by value whatever their type
+    /// (Int32, Int64, Double, Decimal128), subdocuments with their keys sorted when `sortKeys`.
+    static func comparableText(_ value: Primitive, sortKeys: Bool = true) -> String {
+        if let number = numberText(value) { return number }
+        if let document = value as? Document {
+            if document.isArray {
+                return "[" + document.values.map { comparableText($0, sortKeys: sortKeys) }.joined(separator: ",") + "]"
+            }
+            let pairs = sortKeys ? document.pairs.sorted { $0.key < $1.key } : Array(document.pairs)
+            return "{" + pairs.map { EJSON.quoted($0.key) + ":" + comparableText($0.value, sortKeys: sortKeys) }.joined(separator: ",") + "}"
+        }
+        return EJSON.text(fromValue: value, canonical: true)
+    }
+
+    private static func numberText(_ value: Primitive) -> String? {
+        switch value {
+        case let value as Int32: return "#\(value)"
+        case let value as Int: return "#\(value)"
+        case let value as Double:
+            if value.isNaN { return "#NaN" }
+            if let integer = Int(exactly: value) { return "#\(integer)" }
+            return "#" + EJSON.doubleText(value)
+        case let value as Decimal128:
+            let text = EJSON.decimalText(value)
+            guard let decimal = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), !decimal.isNaN else {
+                return "#" + text
+            }
+            var whole = Decimal()
+            var source = decimal
+            NSDecimalRound(&whole, &source, 0, .plain)
+            if whole == decimal, decimal >= Decimal(Int64.min), decimal <= Decimal(Int64.max) {
+                return "#\(NSDecimalNumber(decimal: decimal).int64Value)"
+            }
+            // A fraction: a Decimal128 and a double rarely hold the same value, they are kept apart.
+            return "#d" + decimal.description
+        default:
+            return nil
+        }
     }
 
     private static func containsOperator(_ value: Primitive) -> Bool {
@@ -1986,9 +2338,18 @@ public final class SwiftEngine {
     }
 
     /// Whether two index definitions differ only by what `collMod` changes in place: the TTL and hidden.
+    /// Numbers by value (`1`, `1.0` and `NumberLong(1)` are the same direction), keys in their order.
+    static func indexText(_ value: Primitive?) -> String {
+        value.map { comparableText($0, sortKeys: false) } ?? ""
+    }
+
     static func onlyCollModChanges(_ old: Document, _ new: Document) -> Bool {
-        func text(_ value: Primitive?) -> String { value.map { EJSON.text(fromValue: $0, canonical: true) } ?? "" }
-        for key in ["key", "name", "unique", "sparse", "partialFilterExpression", "collation"] where text(old[key]) != text(new[key]) {
+        // `unique: false` and `sparse: false` are as good as nothing.
+        func text(_ document: Document, _ key: String) -> String {
+            if ["unique", "sparse"].contains(key), document[key] as? Bool == false { return "" }
+            return indexText(document[key])
+        }
+        for key in ["key", "name", "unique", "sparse", "partialFilterExpression", "collation"] where text(old, key) != text(new, key) {
             return false
         }
         // collMod changes a TTL, it does not add or remove one.

@@ -15,6 +15,9 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
     private(set) var raw: Bool
     /// One per value the operator takes; nil while what is typed is not a value.
     private var slots: [MongoValue?] = []
+    /// A value « Changer le type » could not convert: its text, shown in red, and a value of the type asked for,
+    /// which picks the editor. The slot stays nil (the rule incomplete) until a value is typed.
+    private var pending: [Int: (text: String, like: MongoValue)] = [:]
 
     init(rule: FilterRule, fieldKind: ValueKind, raw: Bool) {
         self.rule = rule
@@ -65,8 +68,10 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
                 caseButton.setButtonType(.pushOnPushOff)
                 caseButton.bezelStyle = .accessoryBarAction
                 caseButton.font = .systemFont(ofSize: 12.5, weight: .medium)
-                caseButton.state = rule.caseInsensitive ? .on : .off
-                caseButton.toolTip = String(localized: "Ignorer la casse")
+                // « Aa » lit: the case counts, as in Find panels.
+                caseButton.state = rule.caseInsensitive ? .off : .on
+                caseButton.toolTip = String(localized: "Respecter la casse")
+                caseButton.setAccessibilityLabel(String(localized: "Respecter la casse"))
                 addArrangedSubview(caseButton)
             }
         }
@@ -81,15 +86,35 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         if raw { return rawField(value, slot: slot) }
         if rule.op == .type { return typePopup(value, slot: slot) }
         if rule.op.isText { return textField(value, slot: slot) }
-        let kind = value.map(ValueKind.init(value:)) ?? fieldKind
-        switch (kind, value) {
+        let shape = value ?? pending[slot]?.like
+        let kind = shape.map(ValueKind.init(value:)) ?? fieldKind
+        switch (kind, shape) {
         case (.number, _): return numberField(value, slot: slot)
-        case (.date, _): return datePicker(value, slot: slot)
+        // A date picker always shows a date: an unreadable one stays as text, in red.
+        case (.date, _): return pending[slot] != nil ? rawField(value, slot: slot) : datePicker(value, slot: slot)
         case (.objectId, _): return objectIdField(value, slot: slot)
         case (.bool, _): return boolControl(value, slot: slot)
         case (_, nil), (_, .string?): return textField(value, slot: slot)
         default: return rawField(value, slot: slot)
         }
+    }
+
+    /// The text a slot shows when it has no value: what « Changer le type » could not convert.
+    private func pendingText(_ slot: Int) -> String {
+        pending[slot]?.text ?? ""
+    }
+
+    /// The first control to type in, for a rule that cannot run yet.
+    func focusValue() {
+        func first<T: NSView>(_ type: T.Type, in view: NSView) -> NSView? {
+            for subview in view.subviews where !subview.isHidden {
+                if subview is T, (subview as? NSControl)?.isEnabled != false { return subview }
+                if let found = first(type, in: subview) { return found }
+            }
+            return nil
+        }
+        guard let target = first(NSTextField.self, in: self) ?? first(NSControl.self, in: self) else { return }
+        window?.makeFirstResponder(target)
     }
 
     private func smallLabel(_ text: String) -> NSTextField {
@@ -111,6 +136,16 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         field.translatesAutoresizingMaskIntoConstraints = false
         field.widthAnchor.constraint(greaterThanOrEqualToConstant: width).isActive = true
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        if text.isEmpty, !pendingText(slot).isEmpty {
+            field.stringValue = pendingText(slot)
+            field.textColor = .systemRed
+        }
+        switch role {
+        case .text: field.setAccessibilityLabel(String(localized: "Valeur"))
+        case .number: field.setAccessibilityLabel(String(localized: "Valeur numérique"))
+        case .objectId: field.setAccessibilityLabel(String(localized: "Valeur ObjectId"))
+        case .raw: field.setAccessibilityLabel(String(localized: "Valeur en syntaxe shell"))
+        }
         return field
     }
 
@@ -122,8 +157,8 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
 
     private func numberField(_ value: MongoValue?, slot: Int) -> NSView {
         let field = field(value.map(Self.numberText) ?? "", slot: slot, role: .number, width: 90, placeholder: "0")
-        field.original = value
-        let tag = smallLabel(value.map(Self.numberKindName) ?? "")
+        field.original = value ?? pending[slot]?.like
+        let tag = smallLabel((value ?? pending[slot]?.like).map(Self.numberKindName) ?? "")
         tag.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
         field.kindLabel = tag
         let stack = NSStackView(views: [field, tag])
@@ -152,7 +187,9 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         tokens.font = .systemFont(ofSize: 13)
         tokens.delegate = self
         tokens.tokenizingCharacterSet = CharacterSet(charactersIn: ",\n")
-        tokens.objectValue = rule.values.map(tokenText)
+        // Each token holds its value: editing one does not read the others again from their text.
+        tokens.objectValue = rule.values.map(TokenValue.init)
+        tokens.setAccessibilityLabel(String(localized: "Valeurs"))
         tokens.placeholderString = String(localized: "valeurs, séparées par des virgules")
         tokens.translatesAutoresizingMaskIntoConstraints = false
         tokens.widthAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
@@ -166,6 +203,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         )
         control.controlSize = .small
         control.tag = slot
+        control.setAccessibilityLabel(String(localized: "Valeur booléenne"))
         if case .bool(let flag)? = value { control.selectedSegment = flag ? 0 : 1 }
         return control
     }
@@ -176,6 +214,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         popup.font = .systemFont(ofSize: 13)
         popup.tag = slot
         popup.addItems(withTitles: Self.bsonTypes)
+        popup.setAccessibilityLabel(String(localized: "Type BSON"))
         // A type written otherwise (`2`, `"javascript"`) is shown as it is, never replaced.
         switch value {
         case .string(let name)?:
@@ -206,6 +245,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         picker.timeZone = DateZone.current.timeZone
         picker.locale = Locale.current
         picker.tag = slot
+        picker.setAccessibilityLabel(String(localized: "Date"))
         picker.onOptionReturn = { [weak self] in self?.toggleRaw() }
         picker.onReturn = { [weak self] in self?.onExecute?() }
         if case .date(let milliseconds)? = value {
@@ -223,6 +263,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         zone.addItems(withTitles: [String(localized: "UTC"), String(localized: "heure locale")])
         zone.selectItem(at: DateZone.current == .utc ? 0 : 1)
         zone.toolTip = String(localized: "Fuseau dans lequel la date est lue et écrite")
+        zone.setAccessibilityLabel(String(localized: "Fuseau horaire"))
         zone.target = self
         zone.action = #selector(zoneChanged(_:))
 
@@ -230,6 +271,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         shortcuts.controlSize = .small
         shortcuts.bezelStyle = .accessoryBarAction
         shortcuts.toolTip = String(localized: "Raccourcis de date")
+        shortcuts.setAccessibilityLabel(String(localized: "Raccourcis de date"))
         let menu = NSMenu()
         let title = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         title.image = NSImage(systemSymbolName: "calendar", accessibilityDescription: String(localized: "Raccourcis de date"))
@@ -251,6 +293,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
     private func setSlot(_ slot: Int, _ value: MongoValue?, notify: Bool = true) {
         guard slots.indices.contains(slot) else { return }
         slots[slot] = value
+        if value != nil { pending[slot] = nil }
         // A value missing: the rule is incomplete, left out of the filter until it is typed.
         rule.values = slots.contains { $0 == nil } ? [] : slots.compactMap { $0 }
         if notify { onChange?(rule) }
@@ -268,7 +311,10 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
 
     func controlTextDidChange(_ obj: Notification) {
         if let tokens = obj.object as? NSTokenField {
-            setValues(((tokens.objectValue as? [Any]) ?? []).compactMap { ($0 as? String).flatMap(parseToken) })
+            setValues(((tokens.objectValue as? [Any]) ?? []).compactMap { token -> MongoValue? in
+                if let token = token as? TokenValue { return token.value }
+                return (token as? String).flatMap(parseToken)
+            })
             return
         }
         guard let field = obj.object as? ValueTextField else { return }
@@ -310,7 +356,20 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
     }
 
     func tokenField(_ tokenField: NSTokenField, displayStringForRepresentedObject representedObject: Any) -> String? {
-        representedObject as? String
+        if let token = representedObject as? TokenValue { return tokenText(token.value) }
+        return representedObject as? String
+    }
+
+    /// A token typed (or edited): its value, read once.
+    func tokenField(_ tokenField: NSTokenField, representedObjectForEditing editingString: String) -> Any? {
+        guard let value = parseToken(editingString) else { return editingString }
+        return TokenValue(value)
+    }
+
+    /// The text a token is edited as: what reads back as the same value.
+    func tokenField(_ tokenField: NSTokenField, editingStringForRepresentedObject representedObject: Any) -> String? {
+        guard let token = representedObject as? TokenValue else { return representedObject as? String }
+        return editingText(token.value)
     }
 
     /// ⌥↩: from the typed editor to the shell text of the value, and back, without losing it.
@@ -326,7 +385,7 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
     }
 
     @objc private func caseChanged(_ sender: NSButton) {
-        rule.caseInsensitive = sender.state == .on
+        rule.caseInsensitive = sender.state == .off
         onChange?(rule)
     }
 
@@ -383,6 +442,21 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
             case .null: return String(localized: "null")
             }
         }
+
+        /// A value of the type, for the editor of a value not converted.
+        var sample: MongoValue {
+            switch self {
+            case .text: return .string("")
+            case .int: return .int(0)
+            case .long: return .int64(0)
+            case .double: return .double(0)
+            case .decimal: return .decimal("0")
+            case .date: return .date(0)
+            case .objectId: return .objectId(String(repeating: "0", count: 24))
+            case .bool: return .bool(false)
+            case .null: return .null
+            }
+        }
     }
 
     private func typeMenu() -> NSMenu {
@@ -414,7 +488,11 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
     @objc private func targetChosen(_ sender: NSMenuItem) {
         guard let target = Target(rawValue: sender.tag) else { return }
         for index in slots.indices {
-            slots[index] = Self.convert(slots[index], to: target)
+            let text = slots[index].map(Self.plainText) ?? pendingText(index)
+            let converted = Self.convert(slots[index], text: text, to: target)
+            slots[index] = converted
+            // Unreadable as the new type: no value (the rule waits, in red), never a made-up 0 or false.
+            pending[index] = converted == nil ? (text, target.sample) : nil
         }
         raw = false
         rule.values = slots.contains { $0 == nil } ? [] : slots.compactMap { $0 }
@@ -422,20 +500,29 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         build()
     }
 
-    private static func convert(_ value: MongoValue?, to target: Target) -> MongoValue? {
-        let text = value.map(plainText) ?? ""
+    /// `value` (or, without one, the `text` shown) as `target`; nil when it does not read as one.
+    private static func convert(_ value: MongoValue?, text: String, to target: Target) -> MongoValue? {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        let number = Double(text).flatMap { $0.isFinite ? $0 : nil }
         switch target {
         case .text: return .string(text)
-        case .int: return .int(Int(text) ?? Double(text).map { Int($0) } ?? 0)
-        case .long: return .int64(Int64(text) ?? Double(text).map { Int64($0) } ?? 0)
-        case .double: return .double(Double(text) ?? 0)
-        case .decimal: return .decimal(Double(text) != nil ? text : "0")
+        case .int: return Int(text).map(MongoValue.int) ?? number.flatMap { Int(exactly: $0.rounded(.towardZero)) }.map(MongoValue.int)
+        case .long: return Int64(text).map(MongoValue.int64) ?? number.flatMap { Int64(exactly: $0.rounded(.towardZero)) }.map(MongoValue.int64)
+        case .double: return number.map(MongoValue.double)
+        case .decimal: return number != nil ? .decimal(text) : nil
         case .date:
             if case .date = value { return value }
+            guard !text.isEmpty else { return nil }
             if case .date(let milliseconds) = MongoValue(any: ["$date": text]) { return .date(milliseconds) }
-            return dateValue(DateZone.current.startOfDay(Date()))
+            return nil
         case .objectId: return objectId(text)
-        case .bool: return .bool(text == "true" || text == "1")
+        case .bool:
+            if case .bool = value { return value }
+            switch text.lowercased() {
+            case "true", "1", "vrai": return .bool(true)
+            case "false", "0", "faux": return .bool(false)
+            default: return nil
+            }
         case .null: return .null
         }
     }
@@ -518,18 +605,32 @@ final class RuleValueEditor: NSStackView, NSTextFieldDelegate, NSTokenFieldDeleg
         .date(Int64((date.timeIntervalSince1970 * 1000).rounded()))
     }
 
-    /// A token of « est parmi » as a value: text for a text field, else what its shell syntax says.
+    /// A token of « est parmi » as a value: text for a text field, else what its shell syntax says. On a text
+    /// field, a quoted token is read as shell text (`""` is the empty text).
     private func parseToken(_ token: String) -> MongoValue? {
         let text = token.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return nil }
-        if fieldKind == .text, !text.hasPrefix("\"") { return .string(text) }
+        if fieldKind == .text, !text.hasPrefix("\""), !text.hasPrefix("'") { return .string(text) }
         if fieldKind == .objectId, let id = Self.objectId(text) { return id }
         return Self.shellValue(text) ?? .string(text)
     }
 
+    /// How a token shows its value: a text bare on a text field (quoted when empty, or elsewhere when it would read
+    /// as another type: `"001"` on a number field).
     private func tokenText(_ value: MongoValue) -> String {
-        if case .string(let text) = value { return text }
+        if case .string(let text) = value {
+            if text.isEmpty { return "\"\"" }
+            if fieldKind == .text || parseToken(text) == value { return text }
+            return MongoQueryText.format(value, style: .shellCompact)
+        }
         if case .objectId(let hex) = value, fieldKind == .objectId { return hex }
+        return MongoQueryText.format(value, style: .shellCompact)
+    }
+
+    /// The text of a token being edited: one `parseToken` reads back as the same value.
+    private func editingText(_ value: MongoValue) -> String {
+        let shown = tokenText(value)
+        if parseToken(shown) == value { return shown }
         return MongoQueryText.format(value, style: .shellCompact)
     }
 }
@@ -584,5 +685,14 @@ private final class ValueDatePicker: NSDatePicker {
             return
         }
         super.keyDown(with: event)
+    }
+}
+
+/// A token of a list editor: the value it stands for, kept as is while other tokens are edited.
+private final class TokenValue: NSObject {
+    let value: MongoValue
+
+    init(_ value: MongoValue) {
+        self.value = value
     }
 }

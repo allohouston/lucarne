@@ -12,6 +12,16 @@ final class AggregationEditorController: NSWindowController, NSTextViewDelegate 
     private let problem = NSTextField(labelWithString: "")
     private let runButton = NSButton(title: String(localized: "Exécuter"), target: nil, action: nil)
     private let stagePopup = NSPopUpButton(frame: .zero, pullsDown: true)
+    /// The text as last set from the main window or run: other text is an edit not run yet.
+    private var cleanText = ""
+
+    /// Edited since the text was last set or run: the main window keeps it rather than replace it.
+    var isDirty: Bool { textView.string != cleanText }
+
+    /// « database.collection », in the window's title.
+    var namespaceTitle: String = "" {
+        didSet { window?.title = String(localized: "Agrégation · \(namespaceTitle)") }
+    }
 
     static let stages: [(String, String)] = [
         ("$match", String(localized: "{ $match: { champ: \"valeur\" } }")),
@@ -48,6 +58,7 @@ final class AggregationEditorController: NSWindowController, NSTextViewDelegate 
         textView.setAccessibilityLabel(String(localized: "Pipeline d’agrégation"))
         let trimmed = pipeline.trimmingCharacters(in: .whitespacesAndNewlines)
         textView.string = trimmed.isEmpty ? "[\n  { $match: {} }\n]" : Self.layout(trimmed)
+        cleanText = textView.string
         scroll.borderType = .bezelBorder
 
         problem.font = .systemFont(ofSize: 12)
@@ -94,7 +105,23 @@ final class AggregationEditorController: NSWindowController, NSTextViewDelegate 
     }
 
     func setNamespace(_ namespace: String) {
-        window?.title = String(localized: "Agrégation · \(namespace)")
+        namespaceTitle = namespace
+    }
+
+    /// The pipeline of the main window, in place of the text (⌘Z brings the old one back), marked clean.
+    func setPipelineText(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let next = trimmed.isEmpty ? "[\n  { $match: {} }\n]" : Self.layout(trimmed)
+        if next != textView.string { replaceText(next) }
+        cleanText = textView.string
+        window?.isDocumentEdited = false
+    }
+
+    /// Through the text system, so that the change is undone by ⌘Z.
+    private func replaceText(_ text: String) {
+        let whole = NSRange(location: 0, length: (textView.string as NSString).length)
+        textView.insertText(text, replacementRange: whole)
+        validate()
     }
 
     func showResult(_ text: String, ok: Bool) {
@@ -104,6 +131,7 @@ final class AggregationEditorController: NSWindowController, NSTextViewDelegate 
 
     func textDidChange(_ notification: Notification) {
         validate()
+        window?.isDocumentEdited = isDirty
     }
 
     /// Checks the syntax as it is typed; the run button waits for a pipeline that parses.
@@ -124,6 +152,8 @@ final class AggregationEditorController: NSWindowController, NSTextViewDelegate 
     @objc private func run(_ sender: Any?) {
         guard validate() else { return }
         showResult(String(localized: "exécution…"), ok: true)
+        cleanText = textView.string
+        window?.isDocumentEdited = false
         onRun?(textView.string)
     }
 
@@ -140,8 +170,7 @@ final class AggregationEditorController: NSWindowController, NSTextViewDelegate 
         } else {
             text = "[\n  \(stage)\n]"
         }
-        textView.string = text
-        validate()
+        replaceText(text)
         window?.makeFirstResponder(textView)
     }
 

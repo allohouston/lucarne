@@ -174,6 +174,15 @@ xcodebuild archive \
 # --- App Store Connect -------------------------------------------------------------
 
 if [ "$APPSTORE" -eq 1 ]; then
+  # Xcode signs the Swift packages' resource bundles at archive time with the development certificate and the
+  # export does not sign them again: App Store Connect then refuses the build (ITMS-90284). Sign them with the
+  # distribution certificate first; the export signs the app around them.
+  DISTRIBUTION="$(security find-identity -v -p codesigning | awk -v team="($TEAM_ID)" '/Apple Distribution/ && index($0, team) { print $2; exit }')"
+  [ -n "$DISTRIBUTION" ] || die "no \"Apple Distribution\" certificate for team $TEAM_ID in the keychain (Xcode > Settings > Accounts > Manage Certificates)."
+  for bundle in "$ARCHIVE"/Products/Applications/*.app/Contents/Resources/*.bundle; do
+    [ -d "$bundle" ] || continue
+    codesign --force --sign "$DISTRIBUTION" --timestamp=none "$bundle"
+  done
   write_export_options "app-store-connect" "upload" "automatic" ""
   log "Exporting and uploading to App Store Connect"
   xcodebuild -exportArchive \

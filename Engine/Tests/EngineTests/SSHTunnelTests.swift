@@ -417,6 +417,42 @@ final class SSHTunnelTests: XCTestCase {
         timeout.cancel()
     }
 
+    private func tunnelError(host: String, port: Int, connectTimeout: TimeInterval?) async -> String? {
+        let request = SSHTunnel.Request(
+            host: host, user: "u", mongoHost: "127.0.0.1", mongoPort: 27017, passphrase: nil, config: "Host \(host)\n  Port \(port)\n",
+            privateKey: Data(Self.ed25519.utf8), jumpPrivateKey: nil, connectTimeout: connectTimeout
+        )
+        let verifier = SSHHostKeyVerifier(store: MemoryHostKeys()) { _, _, _ in true }
+        do {
+            try await SSHTunnel.open(request, verifier: verifier).close()
+            return nil
+        } catch SwiftEngineError.failure(let message) {
+            return message
+        } catch {
+            return "\(error)"
+        }
+    }
+
+    /// No server listens on the port: the message says the host refuses, with its name and port.
+    func testRefusedSSHHostSaysSo() async throws {
+        let server = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .bind(host: "127.0.0.1", port: 0)
+            .get()
+        let port = try XCTUnwrap(server.localAddress?.port)
+        try await server.close()
+        let message = await tunnelError(host: "127.0.0.1", port: port, connectTimeout: 2)
+        XCTAssertEqual(message, SSHTunnel.refused(host: "127.0.0.1", port: port))
+        XCTAssertTrue(message?.contains("(port \(port))") == true, "\(String(describing: message))")
+    }
+
+    /// A host that does not answer (a VPN that is not connected) fails after the connect timeout, not the system's.
+    func testUnreachableSSHHostFailsWithinTheTimeout() async {
+        let start = Date()
+        let message = await tunnelError(host: "10.255.255.1", port: 22, connectTimeout: 1)
+        XCTAssertEqual(message, SSHTunnel.unreachable(host: "10.255.255.1", port: 22))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 4)
+    }
+
     /// The test stops at the SSH step against that server, and nothing stays open.
     func testConnectionTestFailsAtTheSSHStep() async throws {
         let closed = MultiThreadedEventLoopGroup.singleton.next().makePromise(of: Void.self)

@@ -13,6 +13,9 @@ final class SortProjectionBar: NSStackView {
     private let addSort = NSPopUpButton(frame: .zero, pullsDown: true)
     private let sortNote = NSTextField(labelWithString: "")
     private let projectionButton = NSButton()
+    /// « Projection : tous les champs », laid out by the builder's footer, after its flexible space (not in this
+    /// stack, so the sort and the projection never overlap the count).
+    let projectionGroup = NSStackView()
     private var popover: NSPopover?
 
     init() {
@@ -44,9 +47,21 @@ final class SortProjectionBar: NSStackView {
         projectionButton.target = self
         projectionButton.action = #selector(showProjection(_:))
         projectionButton.toolTip = String(localized: "Choisir les champs affichés")
+        (projectionButton.cell as? NSButtonCell)?.lineBreakMode = .byTruncatingTail
+        projectionButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        for view in [sortTitle, chips, sortNote, addSort, NSView(), projectionTitle, projectionButton] { addArrangedSubview(view) }
-        setCustomSpacing(14, after: addSort)
+        for view in [sortTitle, chips, sortNote, addSort] { addArrangedSubview(view) }
+        // Too narrow: the chips are clipped rather than drawn over what follows.
+        setClippingResistancePriority(.defaultLow, for: .horizontal)
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        projectionGroup.orientation = .horizontal
+        projectionGroup.alignment = .centerY
+        projectionGroup.spacing = 4
+        projectionGroup.translatesAutoresizingMaskIntoConstraints = false
+        projectionGroup.addArrangedSubview(projectionTitle)
+        projectionGroup.addArrangedSubview(projectionButton)
+        projectionGroup.setClippingResistancePriority(.defaultLow, for: .horizontal)
+        projectionGroup.setContentCompressionResistancePriority(.init(600), for: .horizontal)
     }
 
     @available(*, unavailable)
@@ -390,7 +405,32 @@ private final class SortChip: NSView, NSDraggingSource {
         ])
         setAccessibilityRole(.button)
         setAccessibilityLabel(title)
+        setAccessibilityHelp(String(localized: "Inverser le sens du tri"))
     }
+
+    // Reachable with Tab, flipped with Space or Return, and by VoiceOver's press.
+    override var acceptsFirstResponder: Bool { true }
+    override var canBecomeKeyView: Bool { true }
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
+            onClick?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return true
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {

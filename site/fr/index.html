@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lucarne – client MongoDB natif pour Mac</title>
+<meta name="description" content="Lucarne est un client MongoDB natif pour Mac : parcourir, chercher et modifier vos bases, production comprise, avec un historique qui permet d’annuler chaque écriture.">
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/style.css">
+<link rel="alternate" hreflang="en" href="https://getlucarne.app/">
+<link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/">
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <a class="brand" href="/fr/"><img src="/img/icon.png" alt="">Lucarne</a>
+  <div class="links"><a href="#fonctions">Fonctions</a><a href="/beta/#francais">Bêta</a><a href="/support/#francais">Support</a><a href="/privacy/#francais">Confidentialité</a><a href="/" lang="en">English</a></div>
+</nav>
+
+<header class="hero">
+  <img class="icon" src="/img/icon.png" alt="Icône de Lucarne">
+  <h1>Vos bases MongoDB,<br>dans une vraie app Mac.</h1>
+  <p class="lead">Parcourez, cherchez et corrigez vos données, production comprise. Chaque écriture est enregistrée avant d’être envoyée : une erreur se rattrape en un clic.</p>
+  <a class="cta" href="/beta/#francais">Rejoindre la bêta sur TestFlight</a>
+  <p class="note">macOS 14 ou plus récent · Apple silicon et Intel · français et anglais</p>
+  <div class="shot"><img src="/img/01-table.jpg" alt="Lucarne affiche une collection MongoDB en table"></div>
+</header>
+
+<section id="fonctions">
+  <h2>Pensée pour le travail de tous les jours</h2>
+  <p class="sub">Tout ce qu’il faut pour lire et corriger des données réelles, sans risque pour la prod.</p>
+  <div class="grid">
+    <div class="card"><h3>Lire vite</h3><p>Table, arbre ou carte. Les sous-documents se déplient en colonnes, les tableaux s’ouvrent comme une table.</p></div>
+    <div class="card"><h3>Chercher sans écrire de code</h3><p>Constructeur visuel de requêtes, ou syntaxe shell : ObjectId(…), ISODate(…), /regex/i.</p></div>
+    <div class="card"><h3>Écrire sans peur</h3><p>Historique local de chaque écriture, restauration d’un document ou d’un lot, connexions en lecture seule.</p></div>
+    <div class="card"><h3>La prod, bien signalée <span class="prod">PROD</span></h3><p>Une connexion de production est marquée partout et demande le nom de la base avant toute écriture en masse.</p></div>
+    <div class="card"><h3>Se connecter partout</h3><p>TLS, MongoDB Atlas, tunnels SSH par clé avec vérification de la clé d’hôte, import de vos connexions existantes.</p></div>
+    <div class="card"><h3>Déplacer les données</h3><p>Export CSV, Excel, JSON, BSON ; import ; copie de collections entre bases, index compris.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="feature">
+    <div class="text"><h3>Les sous-documents en colonnes</h3><p>Un double-clic sur un objet ou un tableau l’ouvre en colonnes, avec un fil d’Ariane pour remonter.</p></div>
+    <div class="shot"><img src="/img/02-colonnes.jpg" alt="Sous-documents dépliés en colonnes" loading="lazy"></div>
+  </div>
+  <div class="feature">
+    <div class="text"><h3>Un constructeur de requêtes</h3><p>Composez le filtre règle par règle ; il reste synchronisé avec le texte. Un clic droit sur une cellule filtre sur sa valeur.</p></div>
+    <div class="shot"><img src="/img/04-constructeur.jpg" alt="Constructeur visuel de requêtes" loading="lazy"></div>
+  </div>
+  <div class="feature">
+    <div class="text"><h3>Les données géographiques sur une carte</h3><p>GeoJSON, WKT ou coordonnées : un clic sur un point affiche le document.</p></div>
+    <div class="shot"><img src="/img/03-carte.jpg" alt="Vue carte de documents géolocalisés" loading="lazy"></div>
+  </div>
+  <div class="feature">
+    <div class="text"><h3>Une console façon mongosh</h3><p>find, aggregate, use, show collections… avec les résultats dans une vraie table et une confirmation avant d’écrire en production.</p></div>
+    <div class="shot"><img src="/img/05-console.jpg" alt="Console JavaScript" loading="lazy"></div>
+  </div>
+  <div class="feature">
+    <div class="text"><h3>Chaque écriture se rattrape</h3><p>Avant chaque modification ou suppression, Lucarne garde les documents d’origine. Un document ou tout le lot se restaure depuis l’historique.</p></div>
+    <div class="shot"><img src="/img/06-historique.jpg" alt="Historique des écritures" loading="lazy"></div>
+  </div>
+</section>
+
+<section>
+  <h2>Vos données restent chez vous</h2>
+  <p class="sub">Lucarne ne collecte aucune donnée et ne parle qu’aux serveurs que vous configurez. Les mots de passe vont dans le trousseau macOS. <a href="/privacy/#francais">Politique de confidentialité</a></p>
+</section>
+</div>
+
+<footer>
+  <div class="wrap row">
+    <span>© 2026 ALLOHOUSTON · Lucarne</span>
+    <span><a href="/support/#francais">Support</a> · <a href="/privacy/#francais">Confidentialité</a> · <a href="/legal/#francais">Mentions légales</a></span>
+  </div>
+  <div class="wrap" style="margin-top:10px">MongoDB est une marque déposée de MongoDB, Inc. Lucarne n’est ni affiliée à MongoDB, Inc., ni approuvée par elle.</div>
+</footer>
+</body>
+</html>

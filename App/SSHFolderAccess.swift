@@ -35,7 +35,7 @@ enum SSHFolderAccess {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        panel.message = String(localized: "\(About.name) a besoin de lire ~/.ssh pour utiliser tes clés et ta config SSH. Choisis le dossier .ssh.")
+        panel.message = String(localized: "\(About.name) a besoin de lire ~/.ssh pour utiliser vos clés et votre config SSH. Choisissez le dossier .ssh.")
         panel.prompt = String(localized: "Autoriser")
         let guide = SubfolderGuard()
         panel.delegate = guide
@@ -78,7 +78,7 @@ enum SSHFolderAccess {
         func panel(_ sender: Any, validate url: URL) throws {
             guard isSubfolder(url) else { return }
             throw NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError + 1, userInfo: [
-                NSLocalizedDescriptionKey: String(localized: "Choisis le dossier .ssh lui-même, pas un de ses sous-dossiers."),
+                NSLocalizedDescriptionKey: String(localized: "Choisissez le dossier .ssh lui-même, pas un de ses sous-dossiers."),
             ])
         }
     }
@@ -99,7 +99,7 @@ enum SSHFolderAccess {
         let alert = NSAlert()
         let folderName = url.lastPathComponent
         alert.messageText = String(localized: "Ce dossier ne ressemble pas à ~/.ssh")
-        alert.informativeText = String(localized: "« \(folderName) » ne contient ni config ni clé. L’accès est enregistré quand même, mais ta config et tes clés ne seront lues que si elles sont dedans.")
+        alert.informativeText = String(localized: "« \(folderName) » ne contient ni config ni clé. L’accès est enregistré quand même, mais votre config et vos clés ne seront lues que si elles sont dedans.")
         if let window {
             alert.beginSheetModal(for: window) { _ in done() }
         } else {

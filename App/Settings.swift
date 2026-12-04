@@ -47,7 +47,7 @@ enum AppSettings {
 }
 
 /// Settings: default timeouts, journal cap, language.
-final class SettingsController: NSWindowController, NSTextFieldDelegate {
+final class SettingsController: NSWindowController, NSTextFieldDelegate, NSWindowDelegate {
     /// Called when the journal cap changes, to apply it without relaunching.
     var onJournalLimit: ((Int) -> Void)?
 
@@ -70,6 +70,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         window.title = String(localized: "Réglages")
         window.isReleasedWhenClosed = false
         super.init(window: window)
+        window.delegate = self
 
         let fields: [(NSTextField, String, String, String)] = [
             (connectField, AppSettings.connectTimeoutKey, "4", String(localized: "Délai de connexion (s)")),
@@ -120,7 +121,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         grid.columnSpacing = 10
         message.textColor = .systemRed
         message.font = .systemFont(ofSize: 12)
-        let defaults = Self.help(String(localized: "Les délais d’un favori, dans sa section avancée, priment sur ceux-ci. Vide : valeur par défaut."))
+        let defaults = Self.help(String(localized: "Les délais d’une connexion, dans sa section Avancé, priment sur ceux-ci. Vide : valeur par défaut."))
 
         let stack = NSStackView(views: [defaults, grid, message])
         stack.orientation = .vertical
@@ -147,8 +148,29 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// Turning it on asks first (Return keeps it off); turning it off does not.
     @objc private func destructiveChanged(_ sender: NSButton) {
-        UserDefaults.standard.set(sender.state == .on, forKey: AppSettings.allowDestructiveKey)
+        guard sender.state == .on, let window else {
+            UserDefaults.standard.set(sender.state == .on, forKey: AppSettings.allowDestructiveKey)
+            return
+        }
+        sender.state = .off
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Autoriser les opérations destructives ?")
+        alert.informativeText = String(
+            localized: "Les menus permettront de supprimer des bases, des collections et des index, et de vider des collections, sur toutes les connexions qui ne sont pas en lecture seule. Ces opérations ne s’annulent pas depuis le journal."
+        )
+        let allow = alert.addButton(withTitle: String(localized: "Autoriser"))
+        allow.hasDestructiveAction = true
+        allow.keyEquivalent = ""
+        let cancel = alert.addButton(withTitle: String(localized: "Annuler"))
+        cancel.keyEquivalent = "\r"
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            sender.state = .on
+            UserDefaults.standard.set(true, forKey: AppSettings.allowDestructiveKey)
+        }
     }
 
     private static func label(_ text: String) -> NSTextField {
@@ -168,34 +190,109 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         value == value.rounded() ? String(Int(value)) : String(value)
     }
 
+    /// What a field holds once checked: nil to restore the default, or the value to store.
+    private enum Entry {
+        case empty
+        case valid(Any)
+        case invalid(String)
+    }
+
+    private func key(for field: NSTextField) -> String {
+        field === journalField ? AppSettings.journalLimitKey
+            : field === connectField ? AppSettings.connectTimeoutKey
+            : field === selectionField ? AppSettings.serverSelectionTimeoutKey : AppSettings.socketTimeoutKey
+    }
+
+    private func check(_ field: NSTextField) -> Entry {
+        let text = field.stringValue.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        if text.isEmpty { return .empty }
+        if field === journalField {
+            let digits = text.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "\u{00A0}", with: "")
+                .replacingOccurrences(of: "\u{202F}", with: "")
+            guard let value = Int(digits), SwiftEngine.journalLimits.contains(value) else {
+                return .invalid(String(localized: "Plafond du journal : un nombre entre 0 et 1 000 000."))
+            }
+            return .valid(value)
+        }
+        guard let value = Double(text), value.isFinite, value > 0, value <= 3600 else {
+            return .invalid(String(localized: "Délai : un nombre de secondes supérieur à 0, au plus 3 600."))
+        }
+        return .valid(value)
+    }
+
+    /// Stores a valid value as soon as it is typed; an invalid one is only pointed out.
+    private func apply(_ field: NSTextField) -> Bool {
+        let key = key(for: field)
+        switch check(field) {
+        case .empty:
+            UserDefaults.standard.removeObject(forKey: key)
+        case .valid(let value):
+            UserDefaults.standard.set(value, forKey: key)
+        case .invalid(let text):
+            message.stringValue = text
+            return false
+        }
+        message.stringValue = ""
+        if field === journalField { onJournalLimit?(AppSettings.journalLimit) }
+        return true
+    }
+
+    /// The value stored for `field`, as the field shows it.
+    private func storedText(_ field: NSTextField) -> String {
+        if field === journalField {
+            return UserDefaults.standard.object(forKey: AppSettings.journalLimitKey) != nil ? String(AppSettings.journalLimit) : ""
+        }
+        return (UserDefaults.standard.object(forKey: key(for: field)) as? Double).map(Self.secondsText) ?? ""
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        guard let field = obj.object as? NSTextField else { return }
+        _ = apply(field)
+    }
+
+    /// Leaving a field with an invalid value puts back what is stored, and says so.
     func controlTextDidEndEditing(_ obj: Notification) {
         guard let field = obj.object as? NSTextField else { return }
-        let text = field.stringValue.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        message.stringValue = ""
-        if field === journalField {
-            if text.isEmpty {
-                UserDefaults.standard.removeObject(forKey: AppSettings.journalLimitKey)
-            } else if let value = Int(text.replacingOccurrences(of: " ", with: "")), SwiftEngine.journalLimits.contains(value) {
-                UserDefaults.standard.set(value, forKey: AppSettings.journalLimitKey)
-            } else {
-                message.stringValue = String(localized: "Plafond du journal : un nombre entre 0 et 1 000 000.")
-                return
-            }
-            onJournalLimit?(AppSettings.journalLimit)
-            return
-        }
-        let key = field === connectField ? AppSettings.connectTimeoutKey
-            : field === selectionField ? AppSettings.serverSelectionTimeoutKey : AppSettings.socketTimeoutKey
-        if text.isEmpty {
-            UserDefaults.standard.removeObject(forKey: key)
-        } else if let value = Double(text), value.isFinite, value > 0, value <= 3600 {
-            UserDefaults.standard.set(value, forKey: key)
-        } else {
-            message.stringValue = String(localized: "Délai : un nombre de secondes entre 0 et 3 600.")
+        if !apply(field) {
+            field.stringValue = storedText(field)
+            message.stringValue += " " + String(localized: "Valeur précédente rétablie.")
         }
     }
 
+    /// Closing with a field still being edited commits it like leaving the field.
+    func windowWillClose(_ notification: Notification) {
+        window?.makeFirstResponder(nil)
+        message.stringValue = ""
+    }
+
+    /// The language is read at launch: offers to relaunch now, or to keep it for the next launch.
     @objc private func languageChanged(_ sender: NSPopUpButton) {
+        let previous = AppSettings.language
         AppSettings.language = sender.selectedItem?.representedObject as? String
+        guard AppSettings.language != previous, let window else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Relancer Lucarne pour changer de langue ?")
+        alert.informativeText = String(localized: "La nouvelle langue s’applique au prochain lancement de l’app.")
+        alert.addButton(withTitle: String(localized: "Relancer maintenant"))
+        alert.addButton(withTitle: String(localized: "Plus tard"))
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            Self.relaunch()
+        }
+    }
+
+    /// Opens a new instance of the app, then quits this one (which still asks about unsaved changes).
+    private static func relaunch() {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
+            DispatchQueue.main.async {
+                if let error {
+                    NSAlert(error: error).runModal()
+                    return
+                }
+                NSApp.terminate(nil)
+            }
+        }
     }
 }

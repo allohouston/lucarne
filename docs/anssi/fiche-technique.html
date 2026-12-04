@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Lucarne – Fiche technique</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<h1>Lucarne – Fiche technique</h1>
+<div class="sub">Client MongoDB pour macOS · version 0.3 · identifiant <span class="mono">app.lucarne</span></div>
+
+<h2>Caractéristiques générales</h2>
+<table>
+<tr><th style="width:32%">Éditeur et fabricant</th><td>ALLOHOUSTON</td></tr>
+<tr><th>Nature</th><td>Logiciel applicatif de bureau (gestion de bases de données MongoDB)</td></tr>
+<tr><th>Plateforme</th><td>macOS 14 ou plus récent ; processeurs Apple (arm64) et Intel (x86_64)</td></tr>
+<tr><th>Distribution</th><td>Mac App Store (et TestFlight pour les versions de test)</td></tr>
+<tr><th>Langages et cadriciels</th><td>Swift, AppKit ; bibliothèques open source SwiftNIO, swift-nio-ssl (BoringSSL), swift-crypto, swift-nio-ssh, Citadel, MongoKitten</td></tr>
+<tr><th>Isolation</th><td>Bac à sable macOS (App Sandbox). Droits : connexions réseau sortantes ; écoute locale sur 127.0.0.1 uniquement (extrémité locale du tunnel SSH) ; fichiers choisis par l’utilisateur ; signets de sécurité pour se souvenir de ces fichiers</td></tr>
+<tr><th>Serveur</th><td>Aucun : Lucarne ne dépend d’aucun service de l’éditeur, ne collecte aucune donnée et ne communique qu’avec les serveurs configurés par l’utilisateur</td></tr>
+</table>
+
+<h2>Flux réseau</h2>
+<table>
+<tr><th>Flux</th><th>Destination</th><th>Protection</th></tr>
+<tr><td>MongoDB</td><td>Serveur de l’utilisateur, port 27017 par défaut</td><td>En clair ou TLS 1.2/1.3 selon la configuration du serveur ; authentification SCRAM</td></tr>
+<tr><td>Tunnel SSH</td><td>Serveur de rebond de l’utilisateur, port 22 par défaut</td><td>SSH (authentification par clé RSA ou Ed25519, vérification de la clé d’hôte)</td></tr>
+<tr><td>Résolution DNS SRV</td><td>Serveurs DNS du système</td><td>Aucune (DNS standard), pour les URI <span class="mono">mongodb+srv</span></td></tr>
+<tr><td>Fonds de carte</td><td>Service de cartes d’Apple (MapKit)</td><td>Géré par macOS</td></tr>
+</table>
+
+<h2>Fonctions cryptographiques</h2>
+<p>Uniquement des mécanismes standards, pour l’authentification, l’intégrité et la confidentialité des connexions réseau. Les paramètres sont ceux des protocoles, négociés avec le serveur ; l’utilisateur ne peut ni ajouter d’algorithme ni utiliser la cryptographie à d’autres fins (pas de chiffrement de fichiers ou de messages).</p>
+<table>
+<tr><th>Algorithme</th><th>Mode</th><th>Taille de clé</th><th>Usage dans Lucarne</th></tr>
+<tr><td>AES</td><td>GCM</td><td>128, 256</td><td>Chiffrement des échanges TLS et SSH</td></tr>
+<tr><td>AES</td><td>CTR</td><td>128, 256</td><td>Chiffrement des échanges SSH ; déchiffrement de la clé SSH de l’utilisateur protégée par phrase secrète</td></tr>
+<tr><td>AES</td><td>CBC</td><td>128, 256</td><td>Déchiffrement d’une clé SSH au format PEM chiffré</td></tr>
+<tr><td>ChaCha20-Poly1305</td><td>AEAD</td><td>256</td><td>Chiffrement des échanges TLS 1.3</td></tr>
+<tr><td>ECDHE (X25519, P-256, P-384, P-521)</td><td>NA</td><td>256 à 521</td><td>Échange de clés de session TLS et SSH</td></tr>
+<tr><td>Diffie-Hellman groupe 14</td><td>NA</td><td>2048</td><td>Échange de clés SSH (serveurs anciens)</td></tr>
+<tr><td>RSA</td><td>PKCS#1 v1.5, PSS</td><td>2048 à 4096</td><td>Authentification du serveur (TLS, SSH) et de l’utilisateur (clé SSH)</td></tr>
+<tr><td>ECDSA (P-256, P-384, P-521)</td><td>NA</td><td>256 à 521</td><td>Authentification du serveur (TLS, SSH)</td></tr>
+<tr><td>Ed25519</td><td>NA</td><td>256</td><td>Authentification de l’utilisateur et du serveur SSH</td></tr>
+<tr><td>SHA-1, SHA-256, SHA-384, SHA-512</td><td>NA</td><td>NA</td><td>Intégrité, empreintes de clés d’hôte, dérivation de clés</td></tr>
+<tr><td>HMAC (SHA-1, SHA-256, SHA-512)</td><td>NA</td><td>NA</td><td>Intégrité SSH ; authentification SCRAM</td></tr>
+<tr><td>PBKDF2 (HMAC-SHA-1, HMAC-SHA-256)</td><td>NA</td><td>NA</td><td>Authentification MongoDB SCRAM</td></tr>
+<tr><td>bcrypt-pbkdf</td><td>NA</td><td>NA</td><td>Déchiffrement d’une clé SSH OpenSSH protégée par phrase secrète</td></tr>
+</table>
+
+<h2>Données stockées sur le Mac</h2>
+<table>
+<tr><th>Donnée</th><th>Emplacement</th><th>Protection</th></tr>
+<tr><td>Mots de passe des connexions</td><td>Trousseau macOS</td><td>Chiffrement du système (non réalisé par Lucarne)</td></tr>
+<tr><td>Liste des connexions (sans mot de passe)</td><td>Conteneur de l’app, <span class="mono">favorites.json</span></td><td>Bac à sable macOS</td></tr>
+<tr><td>Historique des écritures (anciennes versions des documents modifiés)</td><td>Conteneur de l’app, base SQLite locale</td><td>Bac à sable macOS ; FileVault si activé</td></tr>
+<tr><td>Requêtes récentes, réglages</td><td>Conteneur de l’app, préférences</td><td>Bac à sable macOS</td></tr>
+</table>
+</body></html>

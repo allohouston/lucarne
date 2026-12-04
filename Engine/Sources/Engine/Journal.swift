@@ -105,6 +105,30 @@ public final class Journal {
         }
     }
 
+    /// Adds documents to an operation already recorded: a copy or an import journals all its batches as one
+    /// operation, restorable in one go, instead of one per batch.
+    public func append(operation: Int64, documents: [Document]) throws {
+        guard !documents.isEmpty else { return }
+        try lock.withLock {
+            try run("BEGIN IMMEDIATE")
+            do {
+                let start = try integer("SELECT COUNT(*) FROM documents WHERE operation = \(operation)")
+                let statement = try prepare("INSERT INTO documents (operation, position, document) VALUES (?, ?, ?)")
+                defer { sqlite3_finalize(statement) }
+                for (offset, document) in documents.enumerated() {
+                    try bind(statement, [operation, Int64(start + offset), document.makeData()])
+                    try step(statement)
+                    sqlite3_reset(statement)
+                }
+                try run("UPDATE operations SET status = 'pending' WHERE id = ?", [operation])
+                try run("COMMIT")
+            } catch {
+                try? run("ROLLBACK")
+                throw error
+            }
+        }
+    }
+
     public func settle(operation: Int64, applied: Bool) throws {
         try lock.withLock {
             try run("UPDATE operations SET status = ? WHERE id = ?", [applied ? "applied" : "failed", operation])

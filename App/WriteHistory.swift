@@ -1,4 +1,5 @@
 import AppKit
+import Engine
 
 /// The journal of the writes of one connection: what each one replaced or deleted, and the way back.
 final class WriteHistoryController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
@@ -14,13 +15,18 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
     private let jsonScroll = NSTextView.scrollableTextView()
     private var jsonView: NSTextView { jsonScroll.documentView as? NSTextView ?? NSTextView() }
     private let status = NSTextField(labelWithString: "")
-    private let restoreDocumentButton = NSButton(title: String(localized: "Restaurer le document"), target: nil, action: nil)
-    private let restoreBatchButton = NSButton(title: String(localized: "Restaurer le lot"), target: nil, action: nil)
+    private let restoreDocumentButton = NSButton(title: String(localized: "Restaurer le document…"), target: nil, action: nil)
+    private let restoreBatchButton = NSButton(title: String(localized: "Restaurer le lot…"), target: nil, action: nil)
     private var operations: [[String: Any]] = []
     private var documents: [[String: Any]] = []
     private var productionGate: BulkProductionGate?
     /// Each reload and each new selection drops the answer of the one before.
     private var operationsToken = 0
+    /// In place of the tables, once the list of operations has loaded with nothing in it.
+    private let emptyLabel = NSTextField(labelWithString: String(localized: "Aucune écriture journalisée sur cette connexion."))
+    private let emptyState = NSStackView()
+    /// The tables, hidden (their room kept) while the empty state shows.
+    private var panes: [NSView] = []
     private var documentsToken = 0
 
     init(rpc: AppEngine, favorite: Favorite, collection: (database: String, collection: String)?) {
@@ -36,6 +42,9 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         window.title = String(localized: "Historique des écritures · \(favorite.name)")
         window.minSize = NSSize(width: 720, height: 480)
         window.isReleasedWhenClosed = false
+        // Where it was last left; centred the first time rather than in the corner of the screen.
+        if !window.setFrameUsingName(Self.frameName) { window.center() }
+        window.setFrameAutosaveName(Self.frameName)
         super.init(window: window)
 
         scopePopup.addItems(withTitles: collection.map { [String(localized: "Cette collection (\($0.database).\($0.collection))")] } ?? [])
@@ -53,6 +62,27 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
             ("date", String(localized: "Date"), 200), ("kind", String(localized: "Opération"), 160), ("collection", String(localized: "Collection"), 180),
             ("filter", String(localized: "Filtre"), 220), ("count", String(localized: "Documents"), 80), ("status", String(localized: "Statut"), 100),
         ])
+        let emptyIcon = NSImageView(image: NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil) ?? NSImage())
+        emptyIcon.symbolConfiguration = .init(pointSize: 28, weight: .regular)
+        emptyIcon.contentTintColor = .tertiaryLabelColor
+        emptyIcon.setAccessibilityElement(false)
+        emptyLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        emptyLabel.textColor = .labelColor
+        emptyLabel.alignment = .center
+        let emptySubtitle = NSTextField(wrappingLabelWithString: String(
+            localized: "Les modifications, remplacements et suppressions faits dans Lucarne apparaissent ici, avec de quoi revenir en arrière."
+        ))
+        emptySubtitle.font = .systemFont(ofSize: 11, weight: .regular)
+        emptySubtitle.textColor = .secondaryLabelColor
+        emptySubtitle.alignment = .center
+        emptySubtitle.preferredMaxLayoutWidth = 380
+        emptyState.setViews([emptyIcon, emptyLabel, emptySubtitle], in: .center)
+        emptyState.orientation = .vertical
+        emptyState.alignment = .centerX
+        emptyState.spacing = 6
+        emptyState.setCustomSpacing(10, after: emptyIcon)
+        emptyState.isHidden = true
+        emptyState.translatesAutoresizingMaskIntoConstraints = false
         let documentsScroll = scroll(documentsTable, columns: [("_id", "_id", 160), ("document", String(localized: "Document"), 260)])
         jsonView.isEditable = false
         jsonView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -73,6 +103,9 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         status.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         let content = NSStackView(views: [top, operationsScroll, detail, bottom])
+        // Hidden panes keep their room: the empty state shows over it.
+        content.detachesHiddenViews = false
+        panes = [operationsScroll, detail, restoreDocumentButton, restoreBatchButton]
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 10
@@ -81,6 +114,10 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         let contentView = NSView()
         window.contentView = contentView
         contentView.addSubview(content)
+        contentView.addSubview(emptyState)
+        // The room of the tables, where the empty state is centred.
+        let emptyArea = NSLayoutGuide()
+        contentView.addLayoutGuide(emptyArea)
         let operationsHeight = operationsScroll.heightAnchor.constraint(equalToConstant: 200)
         operationsHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
@@ -94,6 +131,14 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
             operationsHeight,
             operationsScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
             detail.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
+            emptyArea.topAnchor.constraint(equalTo: operationsScroll.topAnchor),
+            emptyArea.bottomAnchor.constraint(equalTo: detail.bottomAnchor),
+            emptyArea.leadingAnchor.constraint(equalTo: operationsScroll.leadingAnchor),
+            emptyArea.trailingAnchor.constraint(equalTo: operationsScroll.trailingAnchor),
+            emptyState.centerXAnchor.constraint(equalTo: emptyArea.centerXAnchor),
+            emptyState.centerYAnchor.constraint(equalTo: emptyArea.centerYAnchor),
+            emptyState.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: 24),
+            emptyState.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -24),
         ])
         if favorite.readOnly { show(String(localized: "connexion en lecture seule : restauration impossible"), ok: true) }
         updateButtons()
@@ -104,6 +149,8 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+
+    private static let frameName = "Lucarne.WriteHistory"
 
     private func scroll(_ table: NSTableView, columns: [(String, String, CGFloat)]) -> NSScrollView {
         for (id, title, width) in columns {
@@ -128,6 +175,12 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
     private func show(_ text: String, ok: Bool) {
         status.stringValue = text
         status.textColor = ok ? .secondaryLabelColor : .systemRed
+    }
+
+    /// Nothing journaled: the empty state in place of the tables and the restore buttons.
+    private func showEmptyState(_ empty: Bool) {
+        emptyState.isHidden = !empty
+        panes.forEach { $0.isHidden = empty }
     }
 
     private func updateButtons() {
@@ -167,6 +220,10 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
                 case .success(let value):
                     self.operations = ((value as? [String: Any])?["operations"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
                     self.operationsTable.reloadData()
+                    self.emptyLabel.stringValue = self.collection != nil && self.scopePopup.indexOfSelectedItem == 0
+                        ? String(localized: "Aucune écriture journalisée sur cette collection.")
+                        : String(localized: "Aucune écriture journalisée sur cette connexion.")
+                    self.showEmptyState(self.operations.isEmpty)
                     let row = self.operations.firstIndex { intValue($0["id"]) == operation } ?? (self.operations.isEmpty ? nil : 0)
                     if let row {
                         self.operationsTable.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
@@ -178,6 +235,7 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
                 case .failure(let error):
                     self.operations = []
                     self.operationsTable.reloadData()
+                    self.showEmptyState(false)
                     self.loadDocuments()
                     self.show(error.localizedDescription, ok: false)
                 }
@@ -248,7 +306,7 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         case "kind": return (Self.kindText(operation["kind"] as? String), .labelColor)
         case "collection": return ("\(operation["database"] as? String ?? "").\(operation["collection"] as? String ?? "")", .labelColor)
         case "filter": return (cellText(operation["filter"]), .labelColor)
-        case "count": return (String(intValue(operation["documentCount"]) ?? 0), .labelColor)
+        case "count": return (grouped(intValue(operation["documentCount"]) ?? 0), .labelColor)
         default:
             let status = operation["status"] as? String
             return (Self.statusText(status), status == "applied" ? .labelColor : (status == "failed" ? .systemRed : .systemOrange))
@@ -268,6 +326,8 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         case "deleteMany": return String(localized: "Suppression en masse")
         case "restore": return String(localized: "Restauration")
         case "paste": return String(localized: "Collage (remplacement)")
+        case "copy": return String(localized: "Copie de collection (remplacement)")
+        case "import": return String(localized: "Import (remplacement)")
         default: return kind ?? ""
         }
     }
@@ -319,9 +379,6 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         if status != "applied" {
             lines.insert(String(localized: "Cette écriture n’est pas marquée comme appliquée : elle a pu avoir lieu en partie, ou pas du tout."), at: 2)
         }
-        if favorite.production {
-            lines.append(String(localized: "Production : saisissez le nom exact de la base de données pour confirmer."))
-        }
         alert.informativeText = lines.joined(separator: "\n")
         let restoreCount = countText(count, one: String(localized: "document"), many: String(localized: "documents"))
         alert.addButton(withTitle: String(localized: "Restaurer \(restoreCount)"))
@@ -330,11 +387,12 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         var field: NSTextField?
         if favorite.production {
             let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 52))
-            let label = NSTextField(labelWithString: String(localized: "Base de données (\(database)) :"))
+            let label = NSTextField(labelWithString: String(localized: "Production : tapez « \(database) » pour confirmer."))
             label.font = .systemFont(ofSize: 12, weight: .regular)
             label.frame = NSRect(x: 0, y: 28, width: 440, height: 16)
             let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 440, height: 24))
             input.placeholderString = database
+            input.setAccessibilityLabel(String(localized: "Nom de la base de données"))
             accessory.addSubview(label)
             accessory.addSubview(input)
             alert.accessoryView = accessory
@@ -351,9 +409,10 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         }
     }
 
-    private func restore(operation: Int, ids: [Any]?) {
+    private func restore(operation: Int, ids: [Any]?, overrideJournalLimit: Bool = false) {
         var params: [String: Any] = ["connection": favorite.id, "operation": operation]
         if let ids { params["ids"] = ids }
+        if overrideJournalLimit { params["overrideJournalLimit"] = true }
         show(String(localized: "restauration…"), ok: true)
         restoreBatchButton.isEnabled = false
         restoreDocumentButton.isEnabled = false
@@ -375,9 +434,35 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
                 case .failure(let error):
                     self.show(error.localizedDescription, ok: false)
                     self.updateButtons()
+                    // Past the journal's cap the engine refuses; the same warning as for a bulk write lets it go again.
+                    if case .overJournalLimit(let count, let limit)? = error as? SwiftEngineError, !overrideJournalLimit {
+                        self.confirmOverJournalLimit(count: count, limit: limit) { confirmed in
+                            if confirmed {
+                                self.restore(operation: operation, ids: ids, overrideJournalLimit: true)
+                            } else {
+                                self.onRestored?(error)
+                            }
+                        }
+                        return
+                    }
                     self.onRestored?(error)
                 }
             }
+        }
+    }
+
+    /// `done` gets whether « Restaurer quand même » was chosen.
+    private func confirmOverJournalLimit(count: Int, limit: Int, done: @escaping (Bool) -> Void) {
+        guard let window else { return done(false) }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        let exceedCount = countText(count, one: String(localized: "document dépasse"), many: String(localized: "documents dépassent"))
+        alert.messageText = String(localized: "\(exceedCount) le plafond du journal (\(limit))")
+        alert.informativeText = String(localized: "Avant l’écriture, l’image de chaque document sera quand même enregistrée dans le journal : cela peut être long et occuper de l’espace disque.")
+        alert.addButton(withTitle: String(localized: "Restaurer quand même"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        alert.beginSheetModal(for: window) { response in
+            done(response == .alertFirstButtonReturn)
         }
     }
 }

@@ -1856,6 +1856,198 @@
           }
         }
       }
+    },
+    "Hôte SSH « %@ » injoignable (port %@) : vérifiez le réseau ou le VPN." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH host “%@” is unreachable (port %@): check the network or the VPN."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hôte SSH « %@ » injoignable (port %@) : vérifiez le réseau ou le VPN."
+          }
+        }
+      }
+    },
+    "L’hôte « %@ » refuse la connexion SSH (port %@) : vérifiez le port et que le serveur SSH est démarré." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host “%@” refuses the SSH connection (port %@): check the port and that the SSH server is running."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’hôte « %@ » refuse la connexion SSH (port %@) : vérifiez le port et que le serveur SSH est démarré."
+          }
+        }
+      }
+    },
+    "TLS ne fonctionne pas avec une adresse IP : utilisez le nom d’hôte du certificat." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS does not work with an IP address: use the certificate’s host name."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS ne fonctionne pas avec une adresse IP : utilisez le nom d’hôte du certificat."
+          }
+        }
+      }
+    },
+    "La vérification TLS ne peut pas être désactivée : choisissez le certificat CA du serveur." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS verification cannot be turned off: choose the server’s CA certificate."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vérification TLS ne peut pas être désactivée : choisissez le certificat CA du serveur."
+          }
+        }
+      }
+    },
+    "clé SSH manquante : choisissez une clé dans la connexion ou déclarez un IdentityFile dans ~/.ssh/config" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "missing SSH key: choose a key in the connection or declare an IdentityFile in ~/.ssh/config"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clé SSH manquante : choisissez une clé dans la connexion ou déclarez un IdentityFile dans ~/.ssh/config"
+          }
+        }
+      }
+    },
+    "%@ ; l’index d’origine a été rétabli" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@; the original index was restored"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ; l’index d’origine a été rétabli"
+          }
+        }
+      }
+    },
+    "%@ ; l’index d’origine n’a pas pu être rétabli : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@; the original index could not be restored: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ; l’index d’origine n’a pas pu être rétabli : %@"
+          }
+        }
+      }
+    },
+    "option de regex « %@ » non prise en charge par MongoDB : utilisez i, m, s, x ou u" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "regex option “%@” is not supported by MongoDB: use i, m, s, x or u"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "option de regex « %@ » non prise en charge par MongoDB : utilisez i, m, s, x ou u"
+          }
+        }
+      }
+    },
+    "options de regex invalides « %@ » : utilisez i, m, s, x ou u" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "invalid regex options “%@”: use i, m, s, x or u"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "options de regex invalides « %@ » : utilisez i, m, s, x ou u"
+          }
+        }
+      }
+    },
+    "document introuvable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document not found"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document introuvable"
+          }
+        }
+      }
+    },
+    "document illisible : %@ (position %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable document: %@ (position %lld)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document illisible : %@ (position %lld)"
+          }
+        }
+      }
+    },
+    "document illisible : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable document: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document illisible : %@"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
