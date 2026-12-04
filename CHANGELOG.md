@@ -4,7 +4,7 @@ Les changements visibles de Lucarne, version par version. La version et le numé
 Lucarne › À propos de Lucarne, par exemple « Version 0.2.0 (202612021337) » : le build est la date et l'heure
 UTC de sa fabrication.
 
-## [Non publié]
+## [0.3.2] – 2026-12-04
 
 ### Modifié
 
