@@ -6,6 +6,18 @@ User-visible changes in Lucarne, version by version. Each version is also publis
 The version and build number appear in Lucarne › About Lucarne, for example “Version 0.2.0 (202612021337)”: the
 build is the UTC date and time it was made.
 
+## [0.3.4] – 2026-12-07
+
+### Added
+
+- **New database**: right-click a connection › “New Database…” shows an empty database under it at once. Fill it with
+  a new collection, pasted collections or an import; MongoDB saves it with its first collection.
+
+### Fixed
+
+- **Missing password**: a connection with a MongoDB user but no password (missing from the keychain, or never entered)
+  now says so and where to enter it, instead of a bare “MongoDB authentication refused”.
+
 ## [0.3.3] – 2026-12-07
 
 ### Fixed
