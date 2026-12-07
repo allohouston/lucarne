@@ -4304,8 +4304,20 @@ extension MainWindowController: AgentWindowHost {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.nextAgentQuestion() }
             return
         }
-        if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
         question()
+    }
+
+    func agentBringForward() {
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Shows an agent's question, with a notification when Lucarne is in the background.
+    private func presentAgentQuestion(_ alert: NSAlert, on window: NSWindow, done: @escaping (NSApplication.ModalResponse) -> Void) {
+        AgentNotifier.shared.questionShown(title: alert.messageText, body: alert.informativeText)
+        alert.beginSheetModal(for: window) { response in
+            AgentNotifier.shared.questionAnswered()
+            done(response)
+        }
     }
 
     private func nextAgentQuestion() {
@@ -4332,7 +4344,7 @@ extension MainWindowController: AgentWindowHost {
             let refuse = alert.addButton(withTitle: String(localized: "Refuser"))
             refuse.keyEquivalent = "\u{1b}"
             alert.buttons.first?.keyEquivalent = ""
-            alert.beginSheetModal(for: window) { response in
+            self.presentAgentQuestion(alert, on: window) { response in
                 done(response == .alertFirstButtonReturn)
                 self.nextAgentQuestion()
             }
@@ -4351,7 +4363,7 @@ extension MainWindowController: AgentWindowHost {
             let refuse = alert.addButton(withTitle: String(localized: "Refuser"))
             refuse.keyEquivalent = "\u{1b}"
             alert.buttons.first?.keyEquivalent = ""
-            alert.beginSheetModal(for: window) { response in
+            self.presentAgentQuestion(alert, on: window) { response in
                 guard response == .alertFirstButtonReturn else {
                     done(.refused)
                     self.nextAgentQuestion()

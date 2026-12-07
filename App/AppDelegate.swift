@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
+        AgentNotifier.shared.install()
         window = MainWindowController()
         window.showWindow(nil)
         NSApp.activate()

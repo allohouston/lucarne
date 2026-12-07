@@ -1,4 +1,5 @@
 import AppKit
+import UserNotifications
 import CryptoKit
 import Engine
 
@@ -254,6 +255,8 @@ protocol AgentWindowHost: AnyObject {
     /// Exposes every collection the database has now, or none of them.
     func agentExposeDatabase(id: String, database: String, expose: Bool)
     func editAgentExposure(_ id: String)
+    /// Puts the main window in front, with the question sheet.
+    func agentBringForward()
 }
 
 // MARK: - The switch
@@ -305,6 +308,7 @@ final class MCPController: NSObject, AgentHost {
                 self.core = core
                 self.server = server
                 state = .on
+                AgentNotifier.shared.requestPermission()
             } catch {
                 state = .failed(error.localizedDescription)
             }
@@ -567,4 +571,59 @@ final class MCPController: NSObject, AgentHost {
     /// The connections currently read by an agent, and the ones approved for a session (main thread).
     func isReading(_ id: String) -> Bool { (reading[id] ?? 0) > 0 }
     func isApproved(_ id: String) -> Bool { sessions.contains { $0.connections.contains(id) } }
+}
+
+// MARK: - Notifications
+
+/// A question from an agent while Lucarne is in the background: a system notification with its sound, and the Dock
+/// icon bouncing until the user answers. Never brings the window forward by itself: that would cut into what the
+/// user is typing. Clicking the notification does.
+final class AgentNotifier: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = AgentNotifier()
+
+    private let identifier = "agent.question"
+    private var attention: Int?
+    private var center: UNUserNotificationCenter { .current() }
+
+    /// Set at launch, so that a click on a notification is handled even when it relaunches the app.
+    func install() {
+        center.delegate = self
+    }
+
+    /// Asked when the server is turned on: the system shows its prompt once.
+    func requestPermission() {
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    func questionShown(title: String, body: String) {
+        guard !NSApp.isActive else { return }
+        attention = NSApp.requestUserAttention(.criticalRequest)
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+    }
+
+    func questionAnswered() {
+        if let attention { NSApp.cancelUserAttentionRequest(attention) }
+        attention = nil
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        DispatchQueue.main.async {
+            NSApp.activate()
+            MCPController.shared.window?.agentBringForward()
+            completionHandler()
+        }
+    }
+
+    /// In the foreground the sheet is already in sight.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([])
+    }
 }
