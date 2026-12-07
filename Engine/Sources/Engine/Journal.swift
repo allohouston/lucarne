@@ -16,6 +16,8 @@ public final class Journal {
         public let documentCount: Int
         /// `pending` until the write ends, then `applied` or `failed`; `unknown` before the status existed.
         public let status: String
+        /// Who wrote, when it was not the user: an agent's name, e.g. "Claude Code (MCP)".
+        public var author: String? = nil
     }
 
     private struct FileIdentity: Equatable {
@@ -24,7 +26,7 @@ public final class Journal {
     }
 
     /// 0: canonical Extended JSON in TEXT columns (commit 203d4b0). 1: raw BSON and a status.
-    private static let schemaVersion = 1
+    private static let schemaVersion = 2
 
     private let lock = NSLock()
     private let path: String
@@ -76,17 +78,18 @@ public final class Journal {
         collection: String,
         kind: String,
         filter: Document,
-        documents: [Document]
+        documents: [Document],
+        author: String? = nil
     ) throws -> Int64 {
         try lock.withLock {
             try run("BEGIN IMMEDIATE")
             do {
                 try run(
                     """
-                    INSERT INTO operations (connection, database, collection, kind, date, filter, status)
-                    VALUES (?, ?, ?, ?, ?, ?, 'pending')
+                    INSERT INTO operations (connection, database, collection, kind, date, filter, status, author)
+                    VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
                     """,
-                    [connection, database, collection, kind, Date().timeIntervalSince1970, filter.makeData()]
+                    [connection, database, collection, kind, Date().timeIntervalSince1970, filter.makeData(), author]
                 )
                 let id = sqlite3_last_insert_rowid(db)
                 let statement = try prepare("INSERT INTO documents (operation, position, document) VALUES (?, ?, ?)")
@@ -145,7 +148,7 @@ public final class Journal {
         try lock.withLock {
             let statement = try prepare("""
                 SELECT id, connection, database, collection, kind, date, filter,
-                    (SELECT COUNT(*) FROM documents WHERE documents.operation = operations.id), status
+                    (SELECT COUNT(*) FROM documents WHERE documents.operation = operations.id), status, author
                 FROM operations
                 WHERE connection = ?1 AND (?2 IS NULL OR database = ?2) AND (?3 IS NULL OR collection = ?3)
                     AND (?4 IS NULL OR id = ?4)
@@ -164,7 +167,8 @@ public final class Journal {
                     date: Date(timeIntervalSince1970: sqlite3_column_double(statement, 5)),
                     filter: try document(statement, 6),
                     documentCount: Int(sqlite3_column_int64(statement, 7)),
-                    status: text(statement, 8)
+                    status: text(statement, 8),
+                    author: sqlite3_column_type(statement, 9) == SQLITE_NULL ? nil : text(statement, 9)
                 ))
             }
             return operations
@@ -224,7 +228,8 @@ public final class Journal {
         do {
             if try integer("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'operations'") > 0 {
                 // TEXT columns also store BLOBs: old rows stay canonical text, new rows are raw BSON.
-                try run("ALTER TABLE operations ADD COLUMN status TEXT NOT NULL DEFAULT 'unknown'")
+                if version < 1 { try run("ALTER TABLE operations ADD COLUMN status TEXT NOT NULL DEFAULT 'unknown'") }
+                if version < 2 { try run("ALTER TABLE operations ADD COLUMN author TEXT") }
             } else {
                 try run("""
                     CREATE TABLE operations (
@@ -235,7 +240,8 @@ public final class Journal {
                         kind TEXT NOT NULL,
                         date REAL NOT NULL,
                         filter BLOB NOT NULL,
-                        status TEXT NOT NULL DEFAULT 'unknown'
+                        status TEXT NOT NULL DEFAULT 'unknown',
+                        author TEXT
                     )
                     """)
                 try run("""

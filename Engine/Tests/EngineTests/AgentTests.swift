@@ -199,6 +199,142 @@ final class MCPHTTPServerTests: XCTestCase {
 
 /// The whole path on a real mongod: what is checked is read, nothing else is visible, nothing can be written.
 final class AgentEndToEndTests: XCTestCase {
+    func testWritesOnTemporaryMongod() async throws {
+        let mongod = try await TemporaryMongod.start()
+        var failure: Error?
+        do {
+            try await writes(mongod)
+        } catch {
+            failure = error
+        }
+        mongod.stop()
+        if let failure { throw failure }
+    }
+
+    private func writes(_ mongod: TemporaryMongod) async throws {
+        let uri = "mongodb://127.0.0.1:\(mongod.port)"
+        let direct = try await MongoCluster(connectingTo: ConnectionSettings(uri))
+        defer { Task { await direct.disconnect() } }
+        let orders = direct["shop"]["orders"]
+        for index in 0 ..< 50 {
+            _ = try await orders.insert(["_id": index, "status": "open"])
+        }
+        let journalURL = FileManager.default.temporaryDirectory.appendingPathComponent("agent-journal-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: journalURL) }
+        let engine = SwiftEngine(journalURL: journalURL)
+        func request(_ method: String, _ params: [String: Any]) async throws -> Any {
+            try await withCheckedThrowingContinuation { continuation in
+                engine.request(method: method, params: params) { continuation.resume(with: $0) }
+            }
+        }
+        _ = try await request("connections.connect", ["connection": "c1", "uri": uri])
+        let host = FakeHost()
+        host.open = true
+        let core = MCPServerCore(engine: engine, host: host, version: "1.0")
+        func session() async throws -> String {
+            let reply = await core.handle(body: MCPServerCoreTests.request(1, "initialize"), client: "test", sessionId: nil)
+            return try XCTUnwrap(reply.sessionId)
+        }
+        let target: [String: Any] = ["connection": "c1", "database": "shop", "collection": "orders"]
+        func names(_ session: String) async -> String {
+            let reply = await core.handle(body: MCPServerCoreTests.request(2, "tools/list"), client: "test", sessionId: session)
+            return String(decoding: reply.body ?? Data(), as: UTF8.self)
+        }
+
+        // A production connection: no write tool listed, and a write is refused with the reason, nothing asked.
+        let first = try await session()
+        let listedTools = await names(first)
+        XCTAssertFalse(listedTools.contains("insert_documents"))
+        let refused = try await MCPServerCoreTests.call(core, first, "update_documents", target.merging([
+            "filter": ["_id": 1], "update": ["$set": ["status": "x"]],
+        ]) { $1 })
+        XCTAssertTrue(refused.isError)
+        XCTAssertTrue(refused.text.contains("PRODUCTION"), refused.text)
+        XCTAssertEqual(host.writeApprovals, 0)
+
+        // Set to read and write: listed; a session approved to read asks once to add writing.
+        host.writeAccess = .allowed
+        let second = try await session()
+        let writeTools = await names(second)
+        XCTAssertTrue(writeTools.contains("delete_documents"))
+        let read = try await MCPServerCoreTests.call(core, second, "count", target)
+        XCTAssertFalse(read.isError, read.text)
+        let updated = try await MCPServerCoreTests.call(core, second, "update_documents", target.merging([
+            "filter": ["_id": ["$lt": 5]], "update": "{$set: {status: 'paid'}}",
+        ]) { $1 })
+        XCTAssertFalse(updated.isError, updated.text)
+        XCTAssertTrue(updated.text.contains("\"modified\":5"), updated.text)
+        XCTAssertEqual(host.writeApprovals, 1)
+        XCTAssertEqual(host.confirmations.count, 0, "5 documents, under the limit")
+        let paid = try await orders.count(["status": "paid"])
+        XCTAssertEqual(paid, 5)
+        _ = try await MCPServerCoreTests.call(core, second, "update_documents", target.merging([
+            "filter": ["_id": 5], "update": ["$set": ["status": "paid"]],
+        ]) { $1 })
+        XCTAssertEqual(host.writeApprovals, 1, "asked once per session")
+
+        // A replacement document is refused.
+        let replacement = try await MCPServerCoreTests.call(core, second, "update_documents", target.merging([
+            "filter": ["_id": 6], "update": ["status": "gone"],
+        ]) { $1 })
+        XCTAssertTrue(replacement.isError)
+
+        // Above the limit, the user confirms; refused, nothing changes.
+        host.limits = AgentLimits(writeConfirmAbove: 10)
+        host.confirms = false
+        let big = try await MCPServerCoreTests.call(core, second, "update_documents", target.merging([
+            "filter": ["status": "open"], "update": ["$set": ["status": "closed"]],
+        ]) { $1 })
+        XCTAssertTrue(big.isError)
+        XCTAssertEqual(host.confirmations.last?.count, 44)
+        let closed = try await orders.count(["status": "closed"])
+        XCTAssertEqual(closed, 0)
+
+        // A delete always asks, even for one document.
+        host.confirms = true
+        let deleted = try await MCPServerCoreTests.call(core, second, "delete_documents", target.merging(["filter": ["_id": 49]]) { $1 })
+        XCTAssertFalse(deleted.isError, deleted.text)
+        XCTAssertEqual(host.confirmations.last?.kind, .delete)
+        XCTAssertEqual(host.confirmations.last?.count, 1)
+        let empty = try await MCPServerCoreTests.call(core, second, "delete_documents", target.merging(["filter": [String: Any]()]) { $1 })
+        XCTAssertTrue(empty.isError, "an empty filter is refused")
+
+        // Inserted, journaled with the agent's name, and undone from the journal.
+        let inserted = try await MCPServerCoreTests.call(core, second, "insert_documents", target.merging([
+            "documents": [["_id": 100, "status": "new"], ["_id": 101, "status": "new"]],
+        ]) { $1 })
+        XCTAssertFalse(inserted.isError, inserted.text)
+        let operations = (try await request("journal.operations", ["connection": "c1"]) as? [String: Any])?["operations"] as? [[String: Any]] ?? []
+        XCTAssertEqual(operations.first?["kind"] as? String, "insert")
+        XCTAssertTrue(operations.allSatisfy { $0["author"] as? String == "test (MCP)" }, "\(operations)")
+        XCTAssertEqual(Set(operations.compactMap { $0["kind"] as? String }), ["insert", "updateMany", "deleteMany"])
+        let insertId = try XCTUnwrap(operations.first?["id"])
+        _ = try await request("journal.restore", ["connection": "c1", "operation": insertId])
+        let afterUndo = try await orders.count(["status": "new"])
+        XCTAssertEqual(afterUndo, 0)
+
+        // Approved to read only when asked: a write is refused without asking again.
+        host.grantsWrite = false
+        let third = try await session()
+        let readOnly = try await MCPServerCoreTests.call(core, third, "insert_documents", target.merging(["documents": [["_id": 200]]]) { $1 })
+        XCTAssertTrue(readOnly.isError)
+        XCTAssertTrue(readOnly.text.contains("lecture seule"), readOnly.text)
+        XCTAssertEqual(host.writeApprovals, 1)
+
+        // Approved to write at once: no second question.
+        host.grantsWrite = true
+        let fourth = try await session()
+        let direct200 = try await MCPServerCoreTests.call(core, fourth, "insert_documents", target.merging(["documents": [["_id": 200]]]) { $1 })
+        XCTAssertFalse(direct200.isError, direct200.text)
+        XCTAssertEqual(host.writeApprovals, 1)
+
+        // The user takes writing back from the menu.
+        core.revokeWrite(session: fourth, connection: "c1")
+        let revoked = try await MCPServerCoreTests.call(core, fourth, "delete_documents", target.merging(["filter": ["_id": 200]]) { $1 })
+        XCTAssertFalse(revoked.isError, "asks again, and the host approves: \(revoked.text)")
+        XCTAssertEqual(host.writeApprovals, 2)
+    }
+
     func testReadsOnlyExposedCollectionsOnTemporaryMongod() async throws {
         let mongod = try await TemporaryMongod.start()
         var failure: Error?
@@ -299,7 +435,15 @@ final class FakeHost: AgentHost {
     private let lock = NSLock()
     var open = false
     var answer = true
+    /// Whether the first approval allows writing, when the connection does.
+    var grantsWrite = false
+    var writeAccess: AgentWriteAccess = .refused("connexion de PRODUCTION")
+    var approvesWrite = true
+    var confirms = true
+    var limits = AgentLimits()
     private(set) var approvals = 0
+    private(set) var writeApprovals = 0
+    private(set) var confirmations: [AgentWriteRequest] = []
     private(set) var finished: [AgentActivity] = []
 
     func agentConnections() async -> [AgentConnectionInfo] {
@@ -310,15 +454,33 @@ final class FakeHost: AgentHost {
         connection == "c1" ? AgentScope(collections: ["shop": ["orders", "customers"]]) : nil
     }
 
-    func agentApprove(client: String, connection: AgentConnectionInfo) async -> Bool {
+    func agentApprove(client: String, connection: AgentConnectionInfo, writable: Bool) async -> AgentGrant {
         lock.withLock {
             approvals += 1
-            return answer
+            guard answer else { return .refused }
+            return writable && grantsWrite ? .readWrite : .read
+        }
+    }
+
+    func agentWriteAccess(for connection: String) async -> AgentWriteAccess { lock.withLock { writeAccess } }
+    func agentOffersWrites() async -> Bool { lock.withLock { writeAccess == .allowed } }
+
+    func agentApproveWrite(client: String, connection: AgentConnectionInfo) async -> Bool {
+        lock.withLock {
+            writeApprovals += 1
+            return approvesWrite
+        }
+    }
+
+    func agentConfirmWrite(client: String, connection: AgentConnectionInfo, request: AgentWriteRequest) async -> Bool {
+        lock.withLock {
+            confirmations.append(request)
+            return confirms
         }
     }
 
     func agentOpen(client: String, connection: AgentConnectionInfo) async -> AgentOpenResult { .refused }
     func agentDidStart(client: String, connection: String, namespace: String?) {}
     func agentDidFinish(_ activity: AgentActivity) { lock.withLock { finished.append(activity) } }
-    func agentLimits() -> AgentLimits { AgentLimits() }
+    func agentLimits() -> AgentLimits { lock.withLock { limits } }
 }

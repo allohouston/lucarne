@@ -15,10 +15,12 @@ public struct AgentLimits: Equatable {
     public var maxDistinct: Int
     /// Documents sampled to infer a schema.
     public var schemaSample: Int
+    /// An agent's insert or update touching more documents than this asks the user first. Deletes always ask.
+    public var writeConfirmAbove: Int
 
     public init(
         defaultLimit: Int = 20, maxLimit: Int = 100, maxBytes: Int = 256_000, maxTimeMS: Int = 10_000,
-        maxDistinct: Int = 200, schemaSample: Int = 500
+        maxDistinct: Int = 200, schemaSample: Int = 500, writeConfirmAbove: Int = 100
     ) {
         self.maxLimit = max(1, min(maxLimit, 1_000))
         self.defaultLimit = max(1, min(defaultLimit, self.maxLimit))
@@ -26,6 +28,7 @@ public struct AgentLimits: Equatable {
         self.maxTimeMS = max(100, min(maxTimeMS, 120_000))
         self.maxDistinct = max(1, min(maxDistinct, 10_000))
         self.schemaSample = max(10, min(schemaSample, 5_000))
+        self.writeConfirmAbove = max(0, min(writeConfirmAbove, 100_000))
     }
 }
 

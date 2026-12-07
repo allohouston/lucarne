@@ -139,9 +139,10 @@ final class JournalTests: XCTestCase {
         ])
 
         let journal = try Journal(url: journalURL)
-        XCTAssertEqual(try sqliteValue(journalURL, "PRAGMA user_version"), "1")
+        XCTAssertEqual(try sqliteValue(journalURL, "PRAGMA user_version"), "2")
         let old = try XCTUnwrap(journal.operations(connection: "c").first)
         XCTAssertEqual(old.status, "unknown")
+        XCTAssertNil(old.author, "written by the user before authors existed")
         XCTAssertEqual(old.filter.makeData(), (["_id": Int32(1)] as Document).makeData())
         var expected = Document()
         expected["_id"] = Int32(1)

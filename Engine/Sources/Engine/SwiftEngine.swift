@@ -708,6 +708,17 @@ public final class SwiftEngine {
                 }
                 let images = try Self.restoredImages(try journal.documents(operation: operationId), params["ids"])
                 let filter: Document = ["_id": ["$in": Self.idArray(images)] as Document]
+                if operation.kind == "insert" {
+                    // Undoing an insert removes the documents it added, their current state journaled first.
+                    let (session, (entry, ids)) = try await self.beforeWrite(id) { session in
+                        try await self.journalMany("restore", session, id, operation.database, operation.collection, filter, params)
+                    }
+                    guard !ids.isEmpty else { return ["restored": 0, "upserted": 0, "deleted": 0] }
+                    let reply = try await Self.write(entry, applied: { $0.ok == 1 }) {
+                        try await session.cluster[operation.database][operation.collection].deleteAll(where: ["_id": ["$in": Document(array: ids)] as Document])
+                    }
+                    return ["restored": 0, "upserted": 0, "deleted": reply.deletes]
+                }
                 // The images go back as they were, the current state of the same `_id`s is journaled first.
                 let (session, (entry, _)) = try await self.beforeWrite(id) { session in
                     try await self.journalMany("restore", session, id, operation.database, operation.collection, filter, params)
@@ -1709,7 +1720,8 @@ public final class SwiftEngine {
             collection: collection,
             kind: kind,
             filter: filter,
-            documents: documents
+            documents: documents,
+            author: params["author"] as? String
         )
         return (JournalEntry(journal: journal, operation: operation), ids)
     }
@@ -1968,6 +1980,7 @@ public final class SwiftEngine {
         document["filter"] = operation.filter
         document["documentCount"] = operation.documentCount
         document["status"] = operation.status
+        if let author = operation.author { document["author"] = author }
         return EJSON.object(from: document)
     }
 
@@ -2504,6 +2517,75 @@ extension SwiftEngine {
     }
 
     /// Kills on the server every command agents are running: the MCP server is stopping.
+    /// An agent's write, through the same journaled paths as the user's: `documents.updateMany`,
+    /// `documents.deleteMany`, or `insert` (journaled as an operation whose restore deletes what it added).
+    /// `author` goes to the journal.
+    func agentWrite(_ id: String, _ method: String, _ params: [String: Any], author: String) async throws -> [String: Any] {
+        var params = params
+        params["connection"] = id
+        params["author"] = author
+        if method == "insert" {
+            return try await agentInsert(params)
+        }
+        guard ["documents.updateMany", "documents.deleteMany"].contains(method) else {
+            throw SwiftEngineError.failure("unsupported agent write \(method)")
+        }
+        let sent = params
+        return try await withCheckedThrowingContinuation { continuation in
+            request(method: method, params: sent) { result in
+                continuation.resume(with: result.map { $0 as? [String: Any] ?? [:] })
+            }
+        }
+    }
+
+    private func agentInsert(_ params: [String: Any]) async throws -> [String: Any] {
+        let id = try Self.required(params, "connection")
+        let database = try Self.required(params, "database")
+        let collection = try Self.collectionName(params, "collection")
+        guard let values = params["documents"] as? [Any], !values.isEmpty else {
+            throw SwiftEngineError.failure("documents manquants")
+        }
+        let documents: [Document] = try values.map { value in
+            var document: Document
+            if let ordered = value as? OrderedObject {
+                document = try EJSON.document(from: ordered)
+            } else if let object = value as? [String: Any] {
+                document = try EJSON.document(from: object)
+            } else {
+                throw SwiftEngineError.failure("document illisible")
+            }
+            if document["_id"] == nil {
+                var withId: Document = ["_id": ObjectId()]
+                for pair in document.pairs { withId[pair.key] = pair.value }
+                document = withId
+            }
+            return document
+        }
+        let (session, entry) = try await beforeWrite(id) { _ -> JournalEntry? in
+            guard let journal = try self.journal() else { return nil }
+            let operation = try journal.record(
+                connection: id, database: database, collection: collection, kind: "insert",
+                filter: ["_id": ["$in": Self.idArray(documents)] as Document], documents: documents,
+                author: params["author"] as? String
+            )
+            return JournalEntry(journal: journal, operation: operation)
+        }
+        var inserted = 0
+        var failure: String?
+        _ = try await Self.write(entry, applied: { (_: Int) in failure == nil }) {
+            for batch in Self.insertBatches(documents) {
+                let reply = try await Self.insertDocuments(batch, session, database, collection)
+                inserted += reply.inserted
+                if let reply = reply.failure { failure = reply; break }
+            }
+            return inserted
+        }
+        if let failure {
+            throw SwiftEngineError.failure("insertion interrompue après \(inserted) documents : \(failure)")
+        }
+        return ["inserted": inserted]
+    }
+
     public func cancelAgentQueries() async {
         let running = lock.withLock { Array(agentQueries.values) }
         for query in running {
