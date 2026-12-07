@@ -256,6 +256,7 @@ final class SSHTunnel {
         )
         let seconds = request.connectTimeout.flatMap { $0 > 0 ? $0 : nil } ?? defaultConnectTimeout
         settings.connectTimeout = .milliseconds(Int64((seconds * 1000).rounded()))
+        settings.algorithms.transportProtectionSchemes = .add([SSHAEADMACNames.self])
         return settings
     }
 

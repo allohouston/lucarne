@@ -530,6 +530,85 @@ final class SSHTunnelTests: XCTestCase {
         }
     }
 
+    /// A hardened OpenSSH server that offers only encrypt-then-MAC MACs (and no NIST curve): with AES-GCM the MAC is
+    /// not used, but the negotiation still needs a MAC name in common, and Lucarne offered only "hmac-sha2-256"
+    /// (NIOSSHError.keyExchangeNegotiationFailure). Runs a local sshd as the current user, and a temporary mongod.
+    func testTunnelThroughServerWithEncryptThenMACOnly() async throws {
+        try await tunnelThroughLocalSSHD(algorithms: """
+        KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256@libssh.org,curve25519-sha256,diffie-hellman-group18-sha512,diffie-hellman-group16-sha512
+        HostKeyAlgorithms rsa-sha2-512,rsa-sha2-256,ssh-ed25519
+        Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr
+        MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@openssh.com
+        """)
+    }
+
+    /// The same through an OpenSSH server with its default algorithms.
+    func testTunnelThroughServerWithDefaultAlgorithms() async throws {
+        try await tunnelThroughLocalSSHD(algorithms: "")
+    }
+
+    private func tunnelThroughLocalSSHD(algorithms: String) async throws {
+        let sshd = "/usr/sbin/sshd"
+        guard FileManager.default.isExecutableFile(atPath: sshd) else { throw XCTSkip("sshd not installed") }
+        let mongod = try await TemporaryMongod.start()
+        defer { mongod.stop() }
+        let directory = URL(fileURLWithPath: "/tmp/lucarne-sshd-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func run(_ path: String, _ arguments: [String]) throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: path)
+            process.arguments = arguments
+            try process.run()
+            process.waitUntilExit()
+        }
+        for name in ["host_key", "user_key"] {
+            try run("/usr/bin/ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", directory.appendingPathComponent(name).path])
+        }
+        try FileManager.default.copyItem(at: directory.appendingPathComponent("user_key.pub"), to: directory.appendingPathComponent("authorized_keys"))
+        let probe = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton).bind(host: "127.0.0.1", port: 0).get()
+        let port = try XCTUnwrap(probe.localAddress?.port)
+        try await probe.close()
+        let config = """
+        Port \(port)
+        ListenAddress 127.0.0.1
+        HostKey \(directory.path)/host_key
+        AuthorizedKeysFile \(directory.path)/authorized_keys
+        PidFile \(directory.path)/sshd.pid
+        PasswordAuthentication no
+        KbdInteractiveAuthentication no
+        UsePAM no
+        StrictModes no
+        AllowTcpForwarding yes
+        \(algorithms)
+
+        """
+        try config.write(to: directory.appendingPathComponent("sshd_config"), atomically: true, encoding: .utf8)
+        let server = Process()
+        server.executableURL = URL(fileURLWithPath: sshd)
+        server.arguments = ["-D", "-f", directory.appendingPathComponent("sshd_config").path, "-E", directory.appendingPathComponent("sshd.log").path]
+        try server.run()
+        defer { server.terminate(); server.waitUntilExit() }
+        let deadline = Date().addingTimeInterval(10)
+        while (try? await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton).connect(host: "127.0.0.1", port: port).get().close()) == nil {
+            guard server.isRunning, Date() < deadline else { return XCTFail("sshd did not start") }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+
+        let engine = SwiftEngine(journalURL: nil)
+        engine.hostKeyVerifier = SSHHostKeyVerifier(store: MemoryHostKeys()) { _, _, _ in true }
+        let ssh: [String: Any] = [
+            "host": "hardened", "user": NSUserName(), "mongoHost": "127.0.0.1", "mongoPort": mongod.port,
+            "privateKey": try Data(contentsOf: directory.appendingPathComponent("user_key")),
+            "config": "Host hardened\n  HostName 127.0.0.1\n  Port \(port)\n",
+        ]
+        let params: [String: Any] = ["connection": "a", "uri": "mongodb://127.0.0.1:\(mongod.port)", "ssh": ssh]
+        _ = try await call(engine, "connections.connect", params)
+        let databases = try await call(engine, "databases.list", ["connection": "a"]) as? [String]
+        XCTAssertTrue(databases?.contains("admin") ?? false, "\(String(describing: databases))")
+        _ = try await call(engine, "connections.disconnect", ["connection": "a"])
+    }
+
     /// Host key on first use through Citadel: asked once without waiting for its 10 s handshake limit, then
     /// trusted, and refused when the store holds another key. With SSH_TEST_JUMP (a ProxyJump value such as
     /// `user@bastion`), the target is reached through that jump host.
