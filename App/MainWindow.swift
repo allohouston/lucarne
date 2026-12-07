@@ -4371,6 +4371,48 @@ extension MainWindowController: AgentWindowHost {
     }
 
     /// Lists every database and collection of the connection, then shows the boxes. The connection must be open.
+    var agentCurrentDatabase: (id: String, database: String)? {
+        guard let activeId, let selection, agentIsOpen(activeId) else { return nil }
+        return (activeId, selection.database)
+    }
+
+    func agentExposeDatabase(id: String, database: String, expose: Bool) {
+        guard let window, let favorite = store.favorites.first(where: { $0.id == id }) else { return }
+        var exposure = AgentExposureStore.shared.exposure(id) ?? AgentExposure()
+        guard expose else {
+            exposure.collections[database] = nil
+            AgentExposureStore.shared.set(id, exposure)
+            showStatus(String(localized: "« \(database) » n’est plus exposée aux agents"), ok: true)
+            return
+        }
+        loadCollections(connection: id, database: database) { [weak self] names in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let collections = (names ?? []).filter { !$0.hasPrefix("system.") }.sorted()
+                guard !collections.isEmpty else {
+                    self.showStatus(String(localized: "« \(database) » n’a aucune collection à exposer"), ok: false)
+                    return
+                }
+                let apply = {
+                    var exposure = AgentExposureStore.shared.exposure(id) ?? AgentExposure()
+                    exposure.collections[database] = collections
+                    exposure.known[database] = collections
+                    AgentExposureStore.shared.set(id, exposure)
+                    self.showStatus(String(localized: "\(collections.count) collections de « \(database) » exposées aux agents"), ok: true)
+                }
+                guard favorite.production else { return apply() }
+                let alert = NSAlert()
+                alert.messageText = String(localized: "Laisser les agents lire toute la base « \(database) » ?")
+                alert.informativeText = String(localized: "« \(favorite.name) » est une connexion de PRODUCTION. Les agents liront ses \(collections.count) collections, en lecture seule. Évitez les données personnelles si votre modèle n’est pas couvert pour ces données.")
+                alert.addButton(withTitle: String(localized: "Exposer la base"))
+                alert.addButton(withTitle: String(localized: "Annuler"))
+                alert.beginSheetModal(for: window) { response in
+                    if response == .alertFirstButtonReturn { apply() }
+                }
+            }
+        }
+    }
+
     func editAgentExposure(_ id: String) {
         guard let window, let favorite = store.favorites.first(where: { $0.id == id }) else { return }
         window.makeKeyAndOrderFront(nil)

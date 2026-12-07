@@ -249,6 +249,11 @@ protocol AgentWindowHost: AnyObject {
     /// Asks to open `favorite` for `client`, then opens it (passphrase included) and reports the outcome.
     func agentAskOpen(client: String, favorite: Favorite, done: @escaping (AgentOpenResult) -> Void)
     func agentStateChanged()
+    /// The connection and database of the open tab, if any.
+    var agentCurrentDatabase: (id: String, database: String)? { get }
+    /// Exposes every collection the database has now, or none of them.
+    func agentExposeDatabase(id: String, database: String, expose: Bool)
+    func editAgentExposure(_ id: String)
 }
 
 // MARK: - The switch
@@ -418,6 +423,25 @@ final class MCPController: NSObject, AgentHost {
                 menu.addItem(item)
             }
         }
+        if let window, let (id, database) = window.agentCurrentDatabase,
+           let favorite = window.agentFavorites.first(where: { $0.id == id }) {
+            menu.addItem(.separator())
+            let exposed = AgentExposureStore.shared.exposure(id)?.collections[database]?.count ?? 0
+            let known = AgentExposureStore.shared.exposure(id)?.known[database]?.count ?? 0
+            let whole = exposed > 0 && exposed >= known
+            let title = whole
+                ? String(localized: "Ne plus exposer la base « \(database) »")
+                : String(localized: "Laisser les agents lire toute la base « \(database) »")
+            let item = NSMenuItem(title: title, action: #selector(exposeDatabaseFromMenu(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = [id, database, whole ? "0" : "1"]
+            item.toolTip = String(localized: "Toutes les collections que la base a aujourd’hui, en lecture seule. Une collection créée plus tard restera cachée.")
+            menu.addItem(item)
+            let choose = NSMenuItem(title: String(localized: "Choisir les collections de « \(favorite.name) »…"), action: #selector(chooseFromMenu(_:)), keyEquivalent: "")
+            choose.target = self
+            choose.representedObject = id
+            menu.addItem(choose)
+        }
         menu.addItem(.separator())
         let activity = NSMenuItem(title: String(localized: "Activité MCP…"), action: #selector(AppDelegate.showAgentActivity(_:)), keyEquivalent: "")
         menu.addItem(activity)
@@ -427,6 +451,16 @@ final class MCPController: NSObject, AgentHost {
             menu.addItem(settings)
         }
         return menu
+    }
+
+    @objc private func exposeDatabaseFromMenu(_ sender: NSMenuItem) {
+        guard let values = sender.representedObject as? [String], values.count == 3 else { return }
+        window?.agentExposeDatabase(id: values[0], database: values[1], expose: values[2] == "1")
+    }
+
+    @objc private func chooseFromMenu(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        window?.editAgentExposure(id)
     }
 
     @objc private func toggleFromMenu(_ sender: Any?) {

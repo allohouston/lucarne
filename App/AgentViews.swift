@@ -616,6 +616,7 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
     private let filter = NSSearchField()
     private var shown: [Item] = []
     private let summary = NSTextField(labelWithString: "")
+    private var panel: NSPanel?
     private static var current: AgentExposureSheet?
 
     /// `listing`: every database with its collections, as the server lists them now.
@@ -655,7 +656,7 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
         outline.delegate = self
         outline.rowHeight = 20
         outline.setAccessibilityLabel(String(localized: "Bases et collections"))
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 460, height: 320))
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 480, height: 320))
         scroll.documentView = outline
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
@@ -666,31 +667,55 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
         let none = NSButton(title: String(localized: "Tout décocher"), target: self, action: #selector(uncheckAll(_:)))
         summary.font = .systemFont(ofSize: 11)
         summary.textColor = .secondaryLabelColor
-        let buttons = NSStackView(views: [all, none, summary])
-        let stack = NSStackView(views: [filter, scroll, buttons])
+        let cancel = NSButton(title: String(localized: "Annuler"), target: self, action: #selector(cancel(_:)))
+        cancel.keyEquivalent = "\u{1b}"
+        let save = NSButton(title: String(localized: "Enregistrer"), target: self, action: #selector(save(_:)))
+        save.keyEquivalent = "\r"
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let buttons = NSStackView(views: [all, none, summary, spacer, cancel, save])
+
+        let title = NSTextField(wrappingLabelWithString: String(localized: "Collections de « \(favorite.name) » exposées aux agents"))
+        title.font = .systemFont(ofSize: 13, weight: .semibold)
+        let info = NSTextField(wrappingLabelWithString: favorite.production
+            ? String(localized: "Connexion de PRODUCTION. Les agents ne liront que les collections cochées, en lecture seule. Évitez les collections qui contiennent des données personnelles si votre modèle n’est pas couvert pour ces données.")
+            : String(localized: "Les agents ne liront que les collections cochées, en lecture seule."))
+        info.font = .systemFont(ofSize: 11)
+        info.textColor = favorite.production ? .systemRed : .secondaryLabelColor
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
+        let stack = NSStackView(views: [title, info, filter, scroll, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 8
-        filter.widthAnchor.constraint(equalToConstant: 460).isActive = true
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        scroll.widthAnchor.constraint(equalToConstant: 460).isActive = true
-        scroll.heightAnchor.constraint(equalToConstant: 320).isActive = true
-        stack.frame = NSRect(x: 0, y: 0, width: 460, height: 380)
+        stack.spacing = 10
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        for view in [title, info, filter, scroll, buttons] {
+            view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
+        }
+        scroll.setContentHuggingPriority(.init(1), for: .vertical)
 
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Collections de « \(favorite.name) » exposées aux agents")
-        alert.informativeText = favorite.production
-            ? String(localized: "Connexion de PRODUCTION. Les agents ne liront que les collections cochées, en lecture seule. Évitez les collections qui contiennent des données personnelles si votre modèle n’est pas couvert pour ces données.")
-            : String(localized: "Les agents ne liront que les collections cochées, en lecture seule.")
-        alert.accessoryView = stack
-        alert.addButton(withTitle: String(localized: "Enregistrer"))
-        alert.addButton(withTitle: String(localized: "Annuler"))
+        // A plain sheet rather than an NSAlert: an alert recomputes its key view loop around its accessory view,
+        // which does not suit a list whose rows change.
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 520, height: 560), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        panel.minSize = NSSize(width: 460, height: 400)
+        let content = NSView()
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: content.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+        ])
+        panel.contentView = content
+        panel.initialFirstResponder = filter
+        self.panel = panel
         outline.reloadData()
         outline.expandItem(nil, expandChildren: true)
         updateSummary()
-        alert.beginSheetModal(for: window) { [weak self] response in
+        window.beginSheet(panel) { [weak self] response in
             defer { Self.current = nil }
-            guard let self, response == .alertFirstButtonReturn else { return }
+            guard let self, response == .OK else { return }
             var exposure = AgentExposure()
             for root in self.roots {
                 exposure.known[root.database] = root.children.compactMap(\.collection)
@@ -699,6 +724,16 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
             }
             AgentExposureStore.shared.set(self.favorite.id, exposure)
         }
+    }
+
+    @objc private func save(_ sender: Any?) {
+        guard let panel else { return }
+        panel.sheetParent?.endSheet(panel, returnCode: .OK)
+    }
+
+    @objc private func cancel(_ sender: Any?) {
+        guard let panel else { return }
+        panel.sheetParent?.endSheet(panel, returnCode: .cancel)
     }
 
     @objc private func filtered(_ sender: NSSearchField) {
@@ -714,8 +749,10 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
                 return copy
             }
         }
-        outline.reloadData()
-        outline.expandItem(nil, expandChildren: true)
+        DispatchQueue.main.async { [self] in
+            outline.reloadData()
+            outline.expandItem(nil, expandChildren: true)
+        }
     }
 
     /// « Tout cocher » checks what the filter shows.
@@ -724,7 +761,17 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
 
     private func setAll(_ checked: Bool) {
         for root in shown { for child in root.children { child.checked = checked } }
-        outline.reloadData()
+        refreshBoxes()
+    }
+
+    /// Updates the boxes in place. Reloading the outline from a box's action frees the rows under the click, and
+    /// the alert's key view loop still points at them: the app crashed in -[NSView setNextKeyView:].
+    private func refreshBoxes() {
+        for row in 0 ..< outline.numberOfRows {
+            guard let item = outline.item(atRow: row) as? Item,
+                  let cell = outline.view(atColumn: 0, row: row, makeIfNecessary: false) as? BoxCell else { continue }
+            cell.show(item, owner: self)
+        }
         updateSummary()
     }
 
@@ -748,23 +795,53 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let item = item as? Item else { return nil }
-        let box: NSButton
-        if let collection = item.collection {
-            box = NSButton(checkboxWithTitle: item.isNew ? String(localized: "\(collection) — nouvelle") : collection,
-                           target: self, action: #selector(toggled(_:)))
-            box.state = item.checked ? .on : .off
-        } else {
-            let checked = item.children.filter(\.checked).count
-            box = NSButton(checkboxWithTitle: item.database, target: self, action: #selector(toggled(_:)))
-            box.allowsMixedState = true
-            box.state = checked == 0 ? .off : checked == item.children.count ? .on : .mixed
-            box.font = .systemFont(ofSize: 13, weight: .semibold)
-        }
-        box.identifier = NSUserInterfaceItemIdentifier(item.database + "\u{1e}" + (item.collection ?? ""))
-        return box
+        let cell = outlineView.makeView(withIdentifier: BoxCell.identifier, owner: self) as? BoxCell ?? BoxCell()
+        cell.show(item, owner: self)
+        return cell
     }
 
-    @objc private func toggled(_ sender: NSButton) {
+    /// A reused cell holding one box, so that a reload recycles the boxes instead of freeing them.
+    private final class BoxCell: NSTableCellView {
+        static let identifier = NSUserInterfaceItemIdentifier("agents.exposure.box")
+        let box = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+
+        init() {
+            super.init(frame: .zero)
+            identifier = Self.identifier
+            box.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(box)
+            NSLayoutConstraint.activate([
+                box.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+                box.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+                box.centerYAnchor.constraint(equalTo: centerYAnchor),
+            ])
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        func show(_ item: Item, owner: AgentExposureSheet) {
+            box.target = owner
+            box.action = #selector(AgentExposureSheet.toggled(_:))
+            if let collection = item.collection {
+                box.title = item.isNew ? String(localized: "\(collection) — nouvelle") : collection
+                box.allowsMixedState = false
+                box.state = item.checked ? .on : .off
+                box.font = .systemFont(ofSize: 13)
+            } else {
+                let checked = item.children.filter(\.checked).count
+                box.title = item.database
+                box.allowsMixedState = true
+                box.state = checked == 0 ? .off : checked == item.children.count ? .on : .mixed
+                box.font = .systemFont(ofSize: 13, weight: .semibold)
+            }
+            box.identifier = NSUserInterfaceItemIdentifier(item.database + "\u{1e}" + (item.collection ?? ""))
+        }
+    }
+
+    @objc fileprivate func toggled(_ sender: NSButton) {
         let parts = (sender.identifier?.rawValue ?? "").components(separatedBy: "\u{1e}")
         guard parts.count == 2, let root = roots.first(where: { $0.database == parts[0] }) else { return }
         if parts[1].isEmpty {
@@ -774,8 +851,7 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
         } else if let child = root.children.first(where: { $0.collection == parts[1] }) {
             child.checked = sender.state == .on
         }
-        outline.reloadData()
-        updateSummary()
+        refreshBoxes()
     }
 }
 

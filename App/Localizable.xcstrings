@@ -19338,6 +19338,126 @@
           }
         }
       }
+    },
+    "%lld collections de « %@ » exposées aux agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld collections of “%@” exposed to agents"
+          }
+        }
+      }
+    },
+    "Choisir les collections de « %@ »…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the Collections of “%@”…"
+          }
+        }
+      }
+    },
+    "Enregistrer la ligne modifiée (⌘S)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save the edited row (⌘S)"
+          }
+        }
+      }
+    },
+    "Exposer la base" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expose Database"
+          }
+        }
+      }
+    },
+    "Laisser les agents lire toute la base « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let Agents Read the Whole “%@” Database"
+          }
+        }
+      }
+    },
+    "Laisser les agents lire toute la base « %@ » ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let agents read the whole “%@” database?"
+          }
+        }
+      }
+    },
+    "Ne plus exposer la base « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Exposing the “%@” Database"
+          }
+        }
+      }
+    },
+    "Supprimer le document" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Document"
+          }
+        }
+      }
+    },
+    "Toutes les collections que la base a aujourd’hui, en lecture seule. Une collection créée plus tard restera cachée." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every collection the database has today, read-only. A collection created later stays hidden."
+          }
+        }
+      }
+    },
+    "« %@ » est une connexion de PRODUCTION. Les agents liront ses %lld collections, en lecture seule. Évitez les données personnelles si votre modèle n’est pas couvert pour ces données." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” is a PRODUCTION connection. Agents will read its %2$lld collections, read-only. Avoid personal data if your model is not covered for it."
+          }
+        }
+      }
+    },
+    "« %@ » n’a aucune collection à exposer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” has no collection to expose"
+          }
+        }
+      }
+    },
+    "« %@ » n’est plus exposée aux agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is no longer exposed to agents"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
