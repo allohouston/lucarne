@@ -127,12 +127,16 @@ extension SwiftEngine {
         // MongoKitten authenticates while it connects: this step is the connection itself, with or without credentials.
         let hasCredentials = (params["user"] as? String)?.isEmpty == false
         let session = await attempt(.auth, okMessage: hasCredentials ? nil : String(localized: "sans identifiants", bundle: .module)) { () -> Session in
-            if let tunnel {
-                return try await Self.tunneledSession(
-                    tunnel, prepared.settings, readOnly: false, serverSelectionTimeout: prepared.serverSelectionTimeout
-                )
+            do {
+                if let tunnel {
+                    return try await Self.tunneledSession(
+                        tunnel, prepared.settings, readOnly: false, serverSelectionTimeout: prepared.serverSelectionTimeout
+                    )
+                }
+                return try await Self.plainSession(prepared)
+            } catch {
+                throw prepared.explained(error)
             }
-            return try await Self.plainSession(prepared)
         }
         guard let session else { return steps }
 

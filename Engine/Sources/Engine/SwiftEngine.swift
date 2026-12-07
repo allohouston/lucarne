@@ -1210,6 +1210,17 @@ public final class SwiftEngine {
         var readOnly: Bool
         var connectTimeout: TimeInterval?
         var serverSelectionTimeout: TimeInterval?
+        /// A user with no password: MongoDB refuses it with a bare « authentication failed ».
+        var passwordMissing = false
+
+        /// The refusal of a login sent without its password says so, instead of reading like a wrong password.
+        func explained(_ error: Error) -> Error {
+            guard passwordMissing, ErrorMessages.isMongoAuthenticationFailure(error) else { return error }
+            return SwiftEngineError.failure(String(
+                localized: "Aucun mot de passe MongoDB n’a été envoyé : il est introuvable dans le trousseau ou n’a jamais été saisi. Saisissez-le dans la fiche de la connexion.",
+                bundle: .module
+            ))
+        }
     }
 
     static func prepare(_ params: [String: Any]) async throws -> Prepared {
@@ -1246,8 +1257,9 @@ public final class SwiftEngine {
             }
             settings.sslCaCertificate = certificates[0]
         }
+        let password = params["password"] as? String ?? ""
         if let user = params["user"] as? String, !user.isEmpty {
-            settings.authentication = .auto(username: user, password: params["password"] as? String ?? "")
+            settings.authentication = .auto(username: user, password: password)
         }
         // MongoKitten does not read the TXT record of a mongodb+srv host, where Atlas puts authSource.
         if settings.isSRV, settings.authenticationSource == nil, let host = settings.hosts.first?.hostname {
@@ -1275,7 +1287,8 @@ public final class SwiftEngine {
             ssh: ssh,
             readOnly: params["readOnly"] as? Bool == true,
             connectTimeout: connectTimeout,
-            serverSelectionTimeout: serverSelectionTimeout
+            serverSelectionTimeout: serverSelectionTimeout,
+            passwordMissing: (params["user"] as? String)?.isEmpty == false && password.isEmpty
         )
     }
 
@@ -1289,6 +1302,14 @@ public final class SwiftEngine {
     }
 
     private func open(_ prepared: Prepared) async throws -> Session {
+        do {
+            return try await openSession(prepared)
+        } catch {
+            throw prepared.explained(error)
+        }
+    }
+
+    private func openSession(_ prepared: Prepared) async throws -> Session {
         let session: Session
         if let ssh = prepared.ssh {
             guard let verifier = hostKeyVerifier else {
