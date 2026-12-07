@@ -18759,12 +18759,12 @@
         }
       }
     },
-    "Un nom pour le reconnaître dans le journal et les demandes d’accès, par exemple « Claude Code de Victor »." : {
+    "Un nom pour le reconnaître dans le journal et les demandes d’accès, par exemple « Claude Code d’Alice »." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A name to recognize it in the log and the access requests, for example “Victor’s Claude Code”."
+            "value" : "A name to recognize it in the log and the access requests, for example “Alice’s Claude Code”."
           }
         }
       }
@@ -19155,6 +19155,186 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "writing the workbook…"
+          }
+        }
+      }
+    },
+    "1. Serveur" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1. Server"
+          }
+        }
+      }
+    },
+    "2. Clients autorisés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2. Authorized clients"
+          }
+        }
+      }
+    },
+    "3. Collections exposées" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3. Exposed collections"
+          }
+        }
+      }
+    },
+    "Allumé sur http://127.0.0.1:%@/mcp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On at http://127.0.0.1:%@/mcp"
+          }
+        }
+      }
+    },
+    "Aucun client. « Nouveau client… » crée un jeton et donne la configuration à coller dans Claude Code, Cursor ou Claude Desktop." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No client yet. “New Client…” creates a token and gives the configuration to paste into Claude Code, Cursor or Claude Desktop."
+          }
+        }
+      }
+    },
+    "Chaque client a son propre jeton, montré une seule fois. Révoquer un client coupe ses sessions." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each client has its own token, shown only once. Revoking a client ends its sessions."
+          }
+        }
+      }
+    },
+    "Choisir les collections de %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the collections of %@"
+          }
+        }
+      }
+    },
+    "Claude Code (dans un terminal)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code (in a terminal)"
+          }
+        }
+      }
+    },
+    "Copié ✓" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied ✓"
+          }
+        }
+      }
+    },
+    "Documents renvoyés au maximum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maximum documents returned"
+          }
+        }
+      }
+    },
+    "Documents renvoyés par défaut" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Documents returned by default"
+          }
+        }
+      }
+    },
+    "Durée maximale d’une requête (s)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maximum query duration (s)"
+          }
+        }
+      }
+    },
+    "Icône dans la barre des menus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icon in the menu bar"
+          }
+        }
+      }
+    },
+    "Les agents (Claude Code, Cursor, Claude Desktop…) lisent les collections que vous cochez, à travers les connexions et tunnels ouverts dans Lucarne. Ils ne peuvent rien écrire, et les URI et mots de passe ne sortent pas de Lucarne." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agents (Claude Code, Cursor, Claude Desktop…) read the collections you check, through the connections and tunnels open in Lucarne. They cannot write anything, and URIs and passwords never leave Lucarne."
+          }
+        }
+      }
+    },
+    "Port sur 127.0.0.1" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port on 127.0.0.1"
+          }
+        }
+      }
+    },
+    "Rien n’est visible par défaut, et une collection créée plus tard reste cachée tant que vous ne l’avez pas cochée. Ce que vous exposez, et à quel modèle, relève de votre responsabilité." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing is visible by default, and a collection created later stays hidden until you check it. What you expose, and to which model, is your responsibility."
+          }
+        }
+      }
+    },
+    "Révoquer %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke %@"
+          }
+        }
+      }
+    },
+    "Éteint : aucun agent ne peut se connecter." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off: no agent can connect."
           }
         }
       }

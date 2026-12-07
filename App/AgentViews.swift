@@ -21,9 +21,17 @@ final class MCPToolbarControl: NSSegmentedControl {
         update()
     }
 
-    /// Segment 1 only opens its menu; a click anywhere else is the switch (a momentary control may report no segment).
+    /// A momentary segmented control in a toolbar neither reports which segment was clicked nor opens a segment's
+    /// menu on a plain click, so the arrow is found by position and its menu popped up here.
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard point.x >= bounds.maxX - width(forSegment: 1) - 6 else { return super.mouseDown(with: event) }
+        let menu = MCPController.shared.makeMenu(includeSettings: true)
+        menu.popUp(positioning: nil, at: NSPoint(x: bounds.minX, y: isFlipped ? bounds.maxY + 4 : bounds.minY - 4), in: self)
+    }
+
     @objc private func clicked(_ sender: NSSegmentedControl) {
-        if sender.selectedSegment != 1 { MCPController.shared.toggle() }
+        MCPController.shared.toggle()
     }
 
     func update() {
@@ -32,7 +40,8 @@ final class MCPToolbarControl: NSSegmentedControl {
         setLabel(controller.isOn && sessions > 0 ? "MCP · \(sessions)" : "MCP", forSegment: 0)
         setImage(Self.dot(color(), filled: controller.state != .off, dimmed: dim && controller.isReading), forSegment: 0)
         setImageScaling(.scaleNone, forSegment: 0)
-        setMenu(controller.makeMenu(includeSettings: true), forSegment: 1)
+        // Only draws the arrow: mouseDown opens a fresh menu.
+        setMenu(NSMenu(), forSegment: 1)
         toolTip = controller.summary
         setAccessibilityLabel(controller.summary)
         setToolTip(controller.isOn ? String(localized: "Éteindre le serveur MCP (⌥⌘M)") : String(localized: "Allumer le serveur MCP (⌥⌘M)"), forSegment: 0)
@@ -77,38 +86,87 @@ final class MCPToolbarControl: NSSegmentedControl {
 
 // MARK: - Settings › Agents (MCP)
 
+/// Laid out in the order of the setup: turn the server on, give a client its token, choose what it may read. The
+/// limits and the port, rarely changed, come last.
 final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     /// Asks the main window to choose the collections of a connection.
     var onEditExposure: (String) -> Void = { _ in }
 
+    private static let width: CGFloat = 560
+
     private let toggle = NSSwitch()
     private let state = NSTextField(labelWithString: "")
     private let portField = NSTextField()
-    private let launchBox = NSButton(checkboxWithTitle: String(localized: "Allumer au lancement de Lucarne"), target: nil, action: nil)
-    private let menuBarBox = NSButton(checkboxWithTitle: String(localized: "Afficher dans la barre des menus"), target: nil, action: nil)
+    private let launchSwitch = NSSwitch()
+    private let menuBarSwitch = NSSwitch()
     private let defaultLimitField = NSTextField()
     private let maxLimitField = NSTextField()
     private let timeoutField = NSTextField()
     private let message = NSTextField(labelWithString: "")
     private let clientsTable = NSTableView()
     private let connectionsTable = NSTableView()
-    private let revokeButton = NSButton(title: String(localized: "Révoquer"), target: nil, action: nil)
-    private let chooseButton = NSButton(title: String(localized: "Choisir les collections…"), target: nil, action: nil)
+    private let noClients = AgentSettingsView.help(String(localized: "Aucun client. « Nouveau client… » crée un jeton et donne la configuration à coller dans Claude Code, Cursor ou Claude Desktop."))
     private var clients: [AgentClient] = []
     private var favorites: [Favorite] = []
 
     init() {
         super.init(frame: .zero)
+
+        // 1. Server
         toggle.target = self
         toggle.action = #selector(toggled(_:))
         toggle.setAccessibilityLabel(String(localized: "Serveur MCP activé"))
-        state.font = .systemFont(ofSize: 12)
-        state.textColor = .secondaryLabelColor
-        let switchRow = NSStackView(views: [Self.bold(String(localized: "Serveur MCP")), toggle, state])
-        switchRow.spacing = 10
+        state.font = .systemFont(ofSize: 11)
+        state.lineBreakMode = .byTruncatingMiddle
+        state.isSelectable = true
+        for (control, on, action, label) in [
+            (launchSwitch, AgentSettings.startAtLaunch, #selector(launchChanged(_:)), String(localized: "Allumer au lancement de Lucarne")),
+            (menuBarSwitch, AgentSettings.showsInMenuBar, #selector(menuBarChanged(_:)), String(localized: "Icône dans la barre des menus")),
+        ] {
+            control.controlSize = .small
+            control.state = on ? .on : .off
+            control.target = self
+            control.action = action
+            control.setAccessibilityLabel(label)
+        }
+        let server = Self.group([
+            Self.row(String(localized: "Serveur MCP"), detail: state, control: toggle),
+            Self.row(String(localized: "Allumer au lancement de Lucarne"), control: launchSwitch),
+            Self.row(String(localized: "Icône dans la barre des menus"), control: menuBarSwitch),
+        ])
 
-        let intro = Self.help(String(localized: "Donne aux agents (Claude Code, Cursor, Claude Desktop…) un accès en lecture seule aux collections que vous cochez, à travers les connexions et tunnels SSH ouverts dans Lucarne. Aucune écriture n’est possible ; les URI et mots de passe ne sortent jamais de Lucarne. Ce que vous exposez, et à quel modèle, relève de votre responsabilité."))
+        // 2. Clients
+        Self.setUp(clientsTable, columns: [
+            ("name", String(localized: "Client"), 210), ("created", String(localized: "Créé le"), 110),
+            ("used", String(localized: "Dernier accès"), 130), ("action", "", 80),
+        ])
+        clientsTable.dataSource = self
+        clientsTable.delegate = self
+        clientsTable.setAccessibilityLabel(String(localized: "Clients autorisés"))
+        let newClient = NSButton(title: String(localized: "Nouveau client…"), target: self, action: #selector(newClient(_:)))
+        newClient.controlSize = .small
+        let clientsList = Self.scroll(clientsTable, height: 84)
+        noClients.alignment = .center
+        noClients.preferredMaxLayoutWidth = Self.width - 80
+        noClients.translatesAutoresizingMaskIntoConstraints = false
+        clientsList.addSubview(noClients)
+        NSLayoutConstraint.activate([
+            noClients.centerXAnchor.constraint(equalTo: clientsList.centerXAnchor),
+            noClients.centerYAnchor.constraint(equalTo: clientsList.centerYAnchor, constant: 8),
+            noClients.widthAnchor.constraint(equalToConstant: Self.width - 80),
+        ])
 
+        // 3. Collections
+        Self.setUp(connectionsTable, columns: [
+            ("name", String(localized: "Connexion"), 260), ("exposed", String(localized: "Exposé aux agents"), 180), ("action", "", 90),
+        ])
+        connectionsTable.dataSource = self
+        connectionsTable.delegate = self
+        connectionsTable.doubleAction = #selector(chooseRow(_:))
+        connectionsTable.target = self
+        connectionsTable.setAccessibilityLabel(String(localized: "Connexions exposées aux agents"))
+
+        // Advanced
         portField.placeholderString = String(AgentSettings.defaultPort)
         portField.stringValue = UserDefaults.standard.object(forKey: AgentSettings.portKey) != nil ? String(AgentSettings.port) : ""
         portField.setAccessibilityLabel(String(localized: "Port"))
@@ -124,65 +182,36 @@ final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegat
         timeoutField.setAccessibilityLabel(String(localized: "Durée maximale d’une requête, en secondes"))
         for field in [portField, defaultLimitField, maxLimitField, timeoutField] {
             field.delegate = self
-            field.widthAnchor.constraint(equalToConstant: 80).isActive = true
+            field.alignment = .right
+            field.controlSize = .small
+            field.font = .systemFont(ofSize: 11)
+            field.widthAnchor.constraint(equalToConstant: 70).isActive = true
         }
-        launchBox.state = AgentSettings.startAtLaunch ? .on : .off
-        launchBox.target = self
-        launchBox.action = #selector(launchChanged(_:))
-        menuBarBox.state = AgentSettings.showsInMenuBar ? .on : .off
-        menuBarBox.target = self
-        menuBarBox.action = #selector(menuBarChanged(_:))
-
-        let grid = NSGridView(views: [
-            [Self.label(String(localized: "Port (127.0.0.1)")), portField],
-            [NSGridCell.emptyContentView, launchBox],
-            [NSGridCell.emptyContentView, menuBarBox],
-            [Self.label(String(localized: "Documents par défaut")), defaultLimitField],
-            [Self.label(String(localized: "Documents au maximum")), maxLimitField],
-            [Self.label(String(localized: "Durée maximale (s)")), timeoutField],
+        let advanced = Self.group([
+            Self.row(String(localized: "Port sur 127.0.0.1"), control: portField),
+            Self.row(String(localized: "Documents renvoyés par défaut"), control: defaultLimitField),
+            Self.row(String(localized: "Documents renvoyés au maximum"), control: maxLimitField),
+            Self.row(String(localized: "Durée maximale d’une requête (s)"), control: timeoutField),
         ])
-        grid.column(at: 0).xPlacement = .trailing
-        grid.rowSpacing = 6
-        grid.columnSpacing = 10
         message.textColor = .systemRed
         message.font = .systemFont(ofSize: 11)
 
-        // Clients
-        Self.setUp(clientsTable, columns: [
-            ("name", String(localized: "Client"), 200), ("created", String(localized: "Créé le"), 120), ("used", String(localized: "Dernier accès"), 120),
-        ])
-        clientsTable.dataSource = self
-        clientsTable.delegate = self
-        clientsTable.setAccessibilityLabel(String(localized: "Clients autorisés"))
-        let newClient = NSButton(title: String(localized: "Nouveau client…"), target: self, action: #selector(newClient(_:)))
-        revokeButton.target = self
-        revokeButton.action = #selector(revoke(_:))
-        let clientButtons = NSStackView(views: [newClient, revokeButton])
-
-        // Connections
-        Self.setUp(connectionsTable, columns: [
-            ("name", String(localized: "Connexion"), 240), ("exposed", String(localized: "Exposé aux agents"), 200),
-        ])
-        connectionsTable.dataSource = self
-        connectionsTable.delegate = self
-        connectionsTable.doubleAction = #selector(choose(_:))
-        connectionsTable.target = self
-        connectionsTable.setAccessibilityLabel(String(localized: "Connexions exposées aux agents"))
-        chooseButton.target = self
-        chooseButton.action = #selector(choose(_:))
-
         let stack = NSStackView(views: [
-            switchRow, intro, grid, message,
-            Self.bold(String(localized: "Clients autorisés")),
-            Self.help(String(localized: "Chaque client reçoit son propre jeton, montré une seule fois. Révoquer un client coupe ses sessions.")),
-            Self.scroll(clientsTable, height: 90), clientButtons,
-            Self.bold(String(localized: "Collections exposées")),
-            Self.help(String(localized: "Rien n’est visible par défaut. Une collection créée plus tard reste cachée tant que vous ne l’avez pas cochée.")),
-            Self.scroll(connectionsTable, height: 120), chooseButton,
+            Self.help(String(localized: "Les agents (Claude Code, Cursor, Claude Desktop…) lisent les collections que vous cochez, à travers les connexions et tunnels ouverts dans Lucarne. Ils ne peuvent rien écrire, et les URI et mots de passe ne sortent pas de Lucarne.")),
+            Self.header(String(localized: "1. Serveur")), server,
+            Self.header(String(localized: "2. Clients autorisés"), button: newClient),
+            Self.group([clientsList]),
+            Self.help(String(localized: "Chaque client a son propre jeton, montré une seule fois. Révoquer un client coupe ses sessions.")),
+            Self.header(String(localized: "3. Collections exposées")),
+            Self.group([Self.scroll(connectionsTable, height: 130)]),
+            Self.help(String(localized: "Rien n’est visible par défaut, et une collection créée plus tard reste cachée tant que vous ne l’avez pas cochée. Ce que vous exposez, et à quel modèle, relève de votre responsabilité.")),
+            Self.header(String(localized: "Avancé")), advanced, message,
         ])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 8
+        stack.spacing = 6
+        for index in [1, 3, 6, 9] { stack.setCustomSpacing(4, after: stack.arrangedSubviews[index]) }
+        for index in [0, 2, 5, 8] { stack.setCustomSpacing(16, after: stack.arrangedSubviews[index]) }
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
@@ -190,10 +219,9 @@ final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegat
             stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -16),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
-            intro.widthAnchor.constraint(equalToConstant: 520),
         ])
-        for view in stack.arrangedSubviews where view is NSScrollView {
-            view.widthAnchor.constraint(equalToConstant: 520).isActive = true
+        for view in stack.arrangedSubviews {
+            view.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
         }
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .agentsChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .agentExposureChanged, object: nil)
@@ -213,28 +241,32 @@ final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let controller = MCPController.shared
         toggle.state = controller.isOn ? .on : .off
         switch controller.state {
-        case .off: state.stringValue = String(localized: "Éteint")
-        case .on: state.stringValue = String(localized: "Activé sur http://127.0.0.1:\(String(controller.port))/mcp")
-        case .failed(let text): state.stringValue = String(localized: "Erreur : \(text)")
+        case .off:
+            state.stringValue = String(localized: "Éteint : aucun agent ne peut se connecter.")
+            state.textColor = .secondaryLabelColor
+        case .on:
+            state.stringValue = String(localized: "Allumé sur http://127.0.0.1:\(String(controller.port))/mcp")
+            state.textColor = .systemGreen
+        case .failed(let text):
+            state.stringValue = String(localized: "Erreur : \(text)")
+            state.textColor = .systemRed
         }
-        state.textColor = { if case .failed = controller.state { return .systemRed } else { return .secondaryLabelColor } }()
         clients = AgentClients.shared.all
         favorites = MCPController.shared.window?.agentFavorites ?? []
+        noClients.isHidden = !clients.isEmpty
         clientsTable.reloadData()
         connectionsTable.reloadData()
-        revokeButton.isEnabled = clientsTable.selectedRow >= 0
-        chooseButton.isEnabled = connectionsTable.selectedRow >= 0
     }
 
     @objc private func toggled(_ sender: NSSwitch) {
         MCPController.shared.setEnabled(sender.state == .on)
     }
 
-    @objc private func launchChanged(_ sender: NSButton) {
+    @objc private func launchChanged(_ sender: NSSwitch) {
         AgentSettings.startAtLaunch = sender.state == .on
     }
 
-    @objc private func menuBarChanged(_ sender: NSButton) {
+    @objc private func menuBarChanged(_ sender: NSSwitch) {
         AgentSettings.showsInMenuBar = sender.state == .on
         MCPController.shared.updateStatusItem()
     }
@@ -269,7 +301,7 @@ final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegat
         guard let window else { return }
         let alert = NSAlert()
         alert.messageText = String(localized: "Nouveau client MCP")
-        alert.informativeText = String(localized: "Un nom pour le reconnaître dans le journal et les demandes d’accès, par exemple « Claude Code de Victor ».")
+        alert.informativeText = String(localized: "Un nom pour le reconnaître dans le journal et les demandes d’accès, par exemple « Claude Code d’Alice ».")
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
         field.placeholderString = "Claude Code"
         alert.accessoryView = field
@@ -285,9 +317,9 @@ final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegat
         }
     }
 
-    @objc private func revoke(_ sender: Any?) {
-        guard clients.indices.contains(clientsTable.selectedRow), let window else { return }
-        let client = clients[clientsTable.selectedRow]
+    @objc private func revoke(_ sender: NSButton) {
+        guard clients.indices.contains(sender.tag), let window else { return }
+        let client = clients[sender.tag]
         let alert = NSAlert()
         alert.messageText = String(localized: "Révoquer « \(client.name) » ?")
         alert.informativeText = String(localized: "Ses sessions sont coupées et son jeton ne marche plus. Il faudra en créer un nouveau.")
@@ -303,9 +335,14 @@ final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegat
         }
     }
 
-    @objc private func choose(_ sender: Any?) {
-        guard favorites.indices.contains(connectionsTable.selectedRow) else { return }
-        onEditExposure(favorites[connectionsTable.selectedRow].id)
+    @objc private func choose(_ sender: NSButton) {
+        guard favorites.indices.contains(sender.tag) else { return }
+        onEditExposure(favorites[sender.tag].id)
+    }
+
+    @objc private func chooseRow(_ sender: Any?) {
+        guard favorites.indices.contains(connectionsTable.clickedRow) else { return }
+        onEditExposure(favorites[connectionsTable.clickedRow].id)
     }
 
     // MARK: Tables
@@ -316,14 +353,30 @@ final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let column = tableColumn?.identifier.rawValue ?? ""
+        if column == "action" {
+            let isClients = tableView === clientsTable
+            let button = NSButton(
+                title: isClients ? String(localized: "Révoquer") : String(localized: "Choisir…"),
+                target: self, action: isClients ? #selector(revoke(_:)) : #selector(choose(_:))
+            )
+            button.controlSize = .small
+            button.font = .systemFont(ofSize: 11)
+            button.tag = row
+            let name = isClients ? clients[row].name : favorites[row].name
+            button.setAccessibilityLabel(isClients ? String(localized: "Révoquer \(name)") : String(localized: "Choisir les collections de \(name)"))
+            return button
+        }
         let cell = reusedCell(in: tableView, identifier: "agents." + column)
-        let text: String
+        var text: String
+        var color = NSColor.labelColor
         if tableView === clientsTable {
             let client = clients[row]
             switch column {
             case "name": text = client.name
             case "created": text = client.created.formatted(date: .abbreviated, time: .omitted)
-            default: text = client.lastUsed?.formatted(date: .abbreviated, time: .shortened) ?? String(localized: "jamais")
+            default:
+                text = client.lastUsed?.formatted(date: .abbreviated, time: .shortened) ?? String(localized: "jamais")
+                if client.lastUsed == nil { color = .secondaryLabelColor }
             }
         } else {
             let favorite = favorites[row]
@@ -332,35 +385,107 @@ final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegat
             } else {
                 let count = AgentExposureStore.shared.exposure(favorite.id)?.count ?? 0
                 text = count == 0 ? String(localized: "rien") : countText(count, one: String(localized: "collection"), many: String(localized: "collections"))
+                if count == 0 { color = .secondaryLabelColor }
             }
         }
         cell.textField?.stringValue = text
+        cell.textField?.textColor = color
         return cell
     }
 
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        revokeButton.isEnabled = clientsTable.selectedRow >= 0
-        chooseButton.isEnabled = connectionsTable.selectedRow >= 0
+    // MARK: Helpers
+
+    /// A rounded box of rows separated by hairlines, as in System Settings.
+    private static func group(_ rows: [NSView]) -> NSView {
+        let box = NSBox()
+        box.boxType = .custom
+        box.cornerRadius = 8
+        box.borderColor = .separatorColor
+        box.fillColor = .controlBackgroundColor
+        box.contentViewMargins = .zero
+        box.titlePosition = .noTitle
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.spacing = 0
+        for (index, row) in rows.enumerated() {
+            if index > 0 {
+                let line = NSBox()
+                line.boxType = .separator
+                stack.addArrangedSubview(line)
+                line.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24).isActive = true
+            }
+            stack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        box.contentView?.addSubview(stack)
+        if let content = box.contentView {
+            NSLayoutConstraint.activate([
+                stack.topAnchor.constraint(equalTo: content.topAnchor, constant: rows.first is NSScrollView ? 1 : 0),
+                stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: rows.first is NSScrollView ? -1 : 0),
+                stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: rows.first is NSScrollView ? 1 : 0),
+                stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: rows.first is NSScrollView ? -1 : 0),
+            ])
+        }
+        return box
     }
 
-    // MARK: Helpers
+    /// A title, an optional line under it, and a control on the right.
+    private static func row(_ title: String, detail: NSTextField? = nil, control: NSView) -> NSView {
+        let label = NSTextField(labelWithString: title)
+        label.font = .systemFont(ofSize: 13)
+        let texts = NSStackView(views: [label] + (detail.map { [$0] } ?? []))
+        texts.orientation = .vertical
+        texts.alignment = .leading
+        texts.spacing = 2
+        texts.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        texts.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        detail?.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let row = NSStackView(views: [texts, control])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.distribution = .fill
+        row.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+        control.setContentHuggingPriority(.required, for: .horizontal)
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+        return row
+    }
+
+    private static func header(_ title: String, button: NSButton? = nil) -> NSView {
+        let label = NSTextField(labelWithString: title)
+        label.font = .systemFont(ofSize: 13, weight: .semibold)
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let row = NSStackView(views: [label, spacer] + (button.map { [$0] } ?? []))
+        row.orientation = .horizontal
+        row.alignment = .lastBaseline
+        return row
+    }
 
     private static func setUp(_ table: NSTableView, columns: [(String, String, CGFloat)]) {
         for (id, title, width) in columns {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
             column.title = title
             column.width = width
+            if id == "action" { column.resizingMask = [] }
             table.addTableColumn(column)
         }
-        table.usesAlternatingRowBackgroundColors = true
-        table.rowHeight = 20
+        table.style = .inset
+        table.usesAlternatingRowBackgroundColors = false
+        table.backgroundColor = .clear
+        table.rowHeight = 24
+        table.intercellSpacing = NSSize(width: 8, height: 2)
+        table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+        table.selectionHighlightStyle = .none
     }
 
     private static func scroll(_ table: NSTableView, height: CGFloat) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
+        scroll.autohidesScrollers = true
+        scroll.borderType = .noBorder
+        scroll.drawsBackground = false
         scroll.heightAnchor.constraint(equalToConstant: height).isActive = true
         return scroll
     }
@@ -381,7 +506,7 @@ final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let label = NSTextField(wrappingLabelWithString: text)
         label.font = .systemFont(ofSize: 11)
         label.textColor = .secondaryLabelColor
-        label.preferredMaxLayoutWidth = 520
+        label.preferredMaxLayoutWidth = width
         return label
     }
 }
@@ -393,7 +518,7 @@ enum AgentTokenSheet {
         let url = "http://127.0.0.1:\(port)/mcp"
         let relay = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/lucarne-mcp").path
         return [
-            ("Claude Code", "claude mcp add --transport http lucarne \(url) --header \"Authorization: Bearer \(token)\""),
+            (String(localized: "Claude Code (dans un terminal)"), "claude mcp add --transport http lucarne \(url) --header \"Authorization: Bearer \(token)\""),
             (String(localized: "Cursor (~/.cursor/mcp.json)"),
              "{\n  \"mcpServers\": {\n    \"lucarne\": {\n      \"url\": \"\(url)\",\n      \"headers\": { \"Authorization\": \"Bearer \(token)\" }\n    }\n  }\n}"),
             (String(localized: "Claude Desktop et clients stdio (claude_desktop_config.json)"),
@@ -402,6 +527,7 @@ enum AgentTokenSheet {
     }
 
     static func show(token: String, on window: NSWindow) {
+        let width: CGFloat = 520
         let alert = NSAlert()
         alert.messageText = String(localized: "Jeton créé")
         alert.informativeText = String(localized: "Copiez la configuration de votre client maintenant : le jeton ne sera plus affiché. Le serveur MCP doit être allumé pour que le client se connecte.")
@@ -409,29 +535,39 @@ enum AgentTokenSheet {
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 6
-        for (title, text) in snippets(token: token, port: AgentSettings.port) {
+        for (index, (title, text)) in snippets(token: token, port: AgentSettings.port).enumerated() {
             let label = NSTextField(labelWithString: title)
             label.font = .systemFont(ofSize: 12, weight: .semibold)
-            let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 520, height: 20))
+            let field = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 20))
             field.string = text
             field.isEditable = false
             field.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
             field.backgroundColor = .textBackgroundColor
-            field.textContainerInset = NSSize(width: 4, height: 4)
-            let lines = CGFloat(text.split(separator: "\n").count)
-            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: min(140, 16 * lines + 12)))
+            field.textContainerInset = NSSize(width: 4, height: 6)
+            field.textContainer?.widthTracksTextView = true
+            // The height of the wrapped text, so that a long command line is not cut.
+            var height: CGFloat = 60
+            if let layout = field.layoutManager, let container = field.textContainer {
+                layout.ensureLayout(for: container)
+                height = ceil(layout.usedRect(for: container).height) + 2 * field.textContainerInset.height + 2
+            }
+            field.frame.size.height = height
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: width, height: height))
             scroll.documentView = field
-            scroll.hasVerticalScroller = lines > 8
             scroll.borderType = .bezelBorder
             scroll.translatesAutoresizingMaskIntoConstraints = false
-            scroll.widthAnchor.constraint(equalToConstant: 520).isActive = true
-            scroll.heightAnchor.constraint(equalToConstant: min(140, 16 * lines + 12)).isActive = true
+            scroll.widthAnchor.constraint(equalToConstant: width).isActive = true
+            scroll.heightAnchor.constraint(equalToConstant: height + 2).isActive = true
             let copy = CopyButton(text: text)
-            let header = NSStackView(views: [label, copy])
+            let spacer = NSView()
+            spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+            let header = NSStackView(views: [label, spacer, copy])
+            header.widthAnchor.constraint(equalToConstant: width).isActive = true
+            if index > 0 { stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!) }
             stack.addArrangedSubview(header)
             stack.addArrangedSubview(scroll)
         }
-        stack.frame = NSRect(x: 0, y: 0, width: 520, height: stack.fittingSize.height)
+        stack.frame = NSRect(x: 0, y: 0, width: width, height: stack.fittingSize.height)
         alert.accessoryView = stack
         alert.addButton(withTitle: String(localized: "Terminé"))
         alert.beginSheetModal(for: window)
@@ -452,7 +588,7 @@ enum AgentTokenSheet {
         @objc private func copyText(_ sender: Any?) {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
-            title = String(localized: "Copié")
+            title = String(localized: "Copié ✓")
         }
     }
 }
