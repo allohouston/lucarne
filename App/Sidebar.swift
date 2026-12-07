@@ -53,7 +53,7 @@ enum SideAction: Equatable {
     case collectionStats, openWithPageSize, openAggregation, duplicateCollection, emptyCollection
     case refreshCollection, refreshAll, disconnectOthers, disconnectAll
     case importCollection, importDatabase, openConsole
-    case exposeToAgents
+    case exposeToAgents, exposeDatabase(Bool), exposeCollection(Bool)
     case setColor(String?)
 }
 
@@ -646,6 +646,11 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             menu.addItem(names)
             return
         }
+        fill(menu, for: node)
+    }
+
+    /// The context menu of one node.
+    func fill(_ menu: NSMenu, for node: SideNode) {
         let writable = !isReadOnly(node.connectionId)
         let connectionName = roots.first { $0.id == node.connectionId }?.name ?? ""
         func add(_ title: String, _ action: SideAction, enabled: Bool = true, toolTip: String? = nil) {
@@ -702,6 +707,13 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             copy(String(localized: "Copier le nom"), node.name)
             pasteItem(node, writable: writable)
             menu.addItem(.separator())
+            let exposure = AgentExposureStore.shared.exposure(node.connectionId)
+            let exposed = exposure?.collections[node.name]?.count ?? 0
+            let whole = exposed > 0 && exposed >= (exposure?.known[node.name]?.count ?? 0)
+            add(whole ? String(localized: "Ne plus exposer la base aux agents (MCP)") : String(localized: "Exposer toute la base aux agents (MCP)"),
+                .exposeDatabase(!whole))
+            add(String(localized: "Choisir les collections exposées…"), .exposeToAgents)
+            menu.addItem(.separator())
             addDestructive(String(localized: "Supprimer la base…"), .dropDatabase)
             menu.addItem(.separator())
             add(String(localized: "Déconnecter « \(connectionName) »"), .disconnect)
@@ -718,6 +730,9 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             add(String(localized: "Exporter…"), .exportCollection)
             add(String(localized: "Importer…"), .importCollection, enabled: writable)
             add(String(localized: "Rafraîchir"), .refreshCollection)
+            let exposed = node.database.map { AgentExposureStore.shared.exposure(node.connectionId)?.collections[$0]?.contains(node.name) ?? false } ?? false
+            add(String(localized: "Exposée aux agents (MCP)"), .exposeCollection(!exposed))
+            menu.items.last?.state = exposed ? .on : .off
             menu.addItem(.separator())
             let copyItem = NSMenuItem(title: String(localized: "Copier la collection"), action: #selector(copyClickedCollection(_:)), keyEquivalent: "c")
             copyItem.target = self

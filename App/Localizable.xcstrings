@@ -19458,6 +19458,76 @@
           }
         }
       }
+    },
+    "Allumer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn On"
+          }
+        }
+      }
+    },
+    "Choisir les collections exposées…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Exposed Collections…"
+          }
+        }
+      }
+    },
+    "Exposer toute la base aux agents (MCP)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expose the Whole Database to Agents (MCP)"
+          }
+        }
+      }
+    },
+    "Le serveur MCP est éteint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The MCP server is off"
+          }
+        }
+      }
+    },
+    "Les agents ne pourront lire ce que vous avez exposé qu’une fois le serveur allumé (⌥⌘M, ou le bouton MCP de la barre d’outils)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agents can read what you exposed only once the server is on (⌥⌘M, or the MCP button in the toolbar)."
+          }
+        }
+      }
+    },
+    "Ne plus exposer la base aux agents (MCP)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Exposing the Database to Agents (MCP)"
+          }
+        }
+      }
+    },
+    "« %@ » exposée aux agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” exposed to agents"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

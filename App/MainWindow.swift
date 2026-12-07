@@ -2892,6 +2892,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             connectionSheet?.present(on: window, select: id)
         case .exposeToAgents:
             editAgentExposure(id)
+        case .exposeDatabase(let expose):
+            agentExposeDatabase(id: id, database: database, expose: expose)
+        case .exposeCollection(let expose):
+            agentExposeCollection(id: id, database: database, collection: node.name, expose: expose)
         case .reconnect:
             reconnect(id)
         case .disconnect:
@@ -4399,6 +4403,7 @@ extension MainWindowController: AgentWindowHost {
                     exposure.known[database] = collections
                     AgentExposureStore.shared.set(id, exposure)
                     self.showStatus(String(localized: "\(collections.count) collections de « \(database) » exposées aux agents"), ok: true)
+                    self.remindAgentServerOff(true)
                 }
                 guard favorite.production else { return apply() }
                 let alert = NSAlert()
@@ -4410,6 +4415,33 @@ extension MainWindowController: AgentWindowHost {
                     if response == .alertFirstButtonReturn { apply() }
                 }
             }
+        }
+    }
+
+    func agentExposeCollection(id: String, database: String, collection: String, expose: Bool) {
+        var exposure = AgentExposureStore.shared.exposure(id) ?? AgentExposure()
+        var names = exposure.collections[database] ?? []
+        names.removeAll { $0 == collection }
+        if expose { names.append(collection) }
+        exposure.collections[database] = names.isEmpty ? nil : names.sorted()
+        if expose, !(exposure.known[database] ?? []).contains(collection) {
+            exposure.known[database, default: []].append(collection)
+        }
+        AgentExposureStore.shared.set(id, exposure)
+        showStatus(expose ? String(localized: "« \(collection) » exposée aux agents") : String(localized: "« \(collection) » n’est plus exposée aux agents"), ok: true)
+        remindAgentServerOff(expose)
+    }
+
+    /// Exposing does nothing for agents while the server is off: says so, with the shortcut.
+    private func remindAgentServerOff(_ exposed: Bool) {
+        guard exposed, !MCPController.shared.isOn, let window else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Le serveur MCP est éteint")
+        alert.informativeText = String(localized: "Les agents ne pourront lire ce que vous avez exposé qu’une fois le serveur allumé (⌥⌘M, ou le bouton MCP de la barre d’outils).")
+        alert.addButton(withTitle: String(localized: "Allumer"))
+        alert.addButton(withTitle: String(localized: "Plus tard"))
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { MCPController.shared.setEnabled(true) }
         }
     }
 

@@ -518,7 +518,7 @@ enum AgentTokenSheet {
         let url = "http://127.0.0.1:\(port)/mcp"
         let relay = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/lucarne-mcp").path
         return [
-            (String(localized: "Claude Code (dans un terminal)"), "claude mcp add --transport http lucarne \(url) --header \"Authorization: Bearer \(token)\""),
+            (String(localized: "Claude Code (dans un terminal)"), "claude mcp add --scope user --transport http lucarne \(url) --header \"Authorization: Bearer \(token)\""),
             (String(localized: "Cursor (~/.cursor/mcp.json)"),
              "{\n  \"mcpServers\": {\n    \"lucarne\": {\n      \"url\": \"\(url)\",\n      \"headers\": { \"Authorization\": \"Bearer \(token)\" }\n    }\n  }\n}"),
             (String(localized: "Claude Desktop et clients stdio (claude_desktop_config.json)"),
