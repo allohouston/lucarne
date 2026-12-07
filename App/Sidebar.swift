@@ -46,7 +46,7 @@ final class SideNode: NSObject {
 
 /// What the context menu of the sidebar asks the window to do.
 enum SideAction: Equatable {
-    case refreshDatabases, editConnection, reconnect, disconnect
+    case refreshDatabases, editConnection, reconnect, disconnect, createDatabase
     case createCollection, dropDatabase
     case open, openInTab, showIndexes, renameCollection, dropCollection
     case exportCollection, exportDatabase, analyzeSchema
@@ -566,6 +566,13 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         }
     }
 
+    /// Opens the connection's row and selects the database named `database`.
+    func reveal(connection: String, database: String) {
+        if let root = roots.first(where: { $0.id == connection }) { outline.expandItem(root) }
+        select("d:\(connection)\u{1e}\(database)")
+        if outline.selectedRow >= 0 { outline.scrollRowToVisible(outline.selectedRow) }
+    }
+
     func reloadDatabase(connection: String, database: String) {
         guard let node = roots.first(where: { $0.id == connection })?.children?.first(where: { $0.name == database }) else { return }
         statsAsked.remove(node.key)
@@ -641,6 +648,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         case .connection:
             add(String(localized: "Rafraîchir les bases"), .refreshDatabases)
             add(String(localized: "Tout rafraîchir"), .refreshAll)
+            add(String(localized: "Nouvelle base…"), .createDatabase, enabled: writable)
             add(String(localized: "Modifier la connexion…"), .editConnection)
             let colors = NSMenu()
             for preset in favoriteColorPresets {
