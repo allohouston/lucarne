@@ -6,6 +6,13 @@ User-visible changes in Lucarne, version by version. Each version is also publis
 The version and build number appear in Lucarne › About Lucarne, for example “Version 0.2.0 (202612021337)”: the
 build is the UTC date and time it was made.
 
+## [0.3.3] – 2026-12-07
+
+### Fixed
+
+- **SSH**: tunnels to hardened OpenSSH servers, which allow only encrypt-then-MAC algorithms
+  (`hmac-sha2-512-etm@openssh.com`…), failed with “NIOSSHError.keyExchangeNegotiationFailure”. They now connect.
+
 ## [0.3.2] – 2026-12-04
 
 ### Changed
