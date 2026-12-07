@@ -14,7 +14,7 @@
 <div class="wrap">
 <nav>
   <a class="brand" href="/"><img src="/img/icon.png" alt="">Lucarne</a>
-  <div class="links"><a href="#features">Features</a><a href="/beta/">Beta</a><a href="/support/">Support</a><a href="/privacy/">Privacy</a><a href="/fr/" lang="fr">Français</a></div>
+  <div class="links"><a href="#features">Features</a><a href="#agents">AI agents</a><a href="/beta/">Beta</a><a href="/support/">Support</a><a href="/privacy/">Privacy</a><a href="/fr/" lang="fr">Français</a></div>
 </nav>
 
 <header class="hero">
@@ -62,9 +62,20 @@
   </div>
 </section>
 
+<section id="agents">
+  <h2>Let your AI agents look at your data</h2>
+  <p class="sub">Lucarne runs a local MCP server for Claude Code, Cursor, Claude Desktop or a self-hosted model. Agents reach your databases through the connections and SSH tunnels open in Lucarne, and never see a URI or a password. In beta.</p>
+  <div class="grid">
+    <div class="card"><h3>Off by default, on your Mac only</h3><p>Turn it on from the toolbar. It only listens on your Mac, each agent gets its own token, and every call is logged.</p></div>
+    <div class="card"><h3>You choose what they see</h3><p>Nothing is visible until you check collections, a whole database or one by one. You approve each agent session in Lucarne.</p></div>
+    <div class="card"><h3>Read-only by default</h3><p>find, count, aggregate, schema, explain… Pipelines that write or run JavaScript are refused, results are capped.</p></div>
+    <div class="card"><h3>Writes outside production</h3><p>Let agents write to a dev or staging connection: every write is journaled and undoable, every delete is asked for, production stays read-only.</p></div>
+  </div>
+</section>
+
 <section>
   <h2>Your data stays with you</h2>
-  <p class="sub">Lucarne collects no data and only talks to the servers you configure. Passwords go to the macOS Keychain. <a href="/privacy/">Privacy policy</a></p>
+  <p class="sub">Lucarne collects no data and only talks to the servers you configure. Passwords go to the macOS Keychain. The MCP server for agents is off until you turn it on. <a href="/privacy/">Privacy policy</a></p>
 </section>
 </div>
 
