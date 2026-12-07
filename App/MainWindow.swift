@@ -560,7 +560,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
         sidebar.agentLook = { id in
             let controller = MCPController.shared
-            return (AgentExposureStore.shared.isExposed(id), controller.isOn && controller.isApproved(id), controller.isReading(id))
+            return (AgentExposureStore.shared.isExposed(id), controller.isOn && controller.isApproved(id), controller.isReading(id),
+                    controller.isOn && controller.isWriting(id))
         }
         NotificationCenter.default.addObserver(forName: .agentExposureChanged, object: nil, queue: .main) { [weak self] _ in
             self?.sidebar.refreshAgentLook()
@@ -4329,18 +4330,85 @@ extension MainWindowController: AgentWindowHost {
         askWhenFree(agentQuestions.removeFirst())
     }
 
-    func agentAskApproval(client: String, favorite: Favorite, collections: Int, done: @escaping (Bool) -> Void) {
+    func agentAskApproval(client: String, favorite: Favorite, collections: Int, writable: Bool, done: @escaping (AgentGrant) -> Void) {
+        askWhenFree { [weak self] in
+            guard let self, let window = self.window else { return done(.refused) }
+            let alert = NSAlert()
+            alert.alertStyle = favorite.production ? .warning : .informational
+            let checked = countText(collections, one: String(localized: "collection cochée"), many: String(localized: "collections cochées"))
+            var lines: [String]
+            if writable {
+                alert.messageText = String(localized: "« \(client) » veut accéder à « \(favorite.name) »")
+                lines = [
+                    String(localized: "\(checked). Cette connexion permet aux agents d’écrire : chaque écriture est journalisée et peut être annulée depuis l’historique des écritures, et chaque suppression vous sera demandée."),
+                    String(localized: "L’accord vaut jusqu’à la fin de la session de l’agent ou la déconnexion."),
+                ]
+                alert.addButton(withTitle: String(localized: "Autoriser lecture et écriture"))
+                alert.addButton(withTitle: String(localized: "Lecture seule"))
+            } else {
+                alert.messageText = String(localized: "« \(client) » veut lire « \(favorite.name) »")
+                lines = [
+                    String(localized: "En lecture seule, \(checked). L’accord vaut jusqu’à la fin de la session de l’agent ou la déconnexion."),
+                ]
+                alert.addButton(withTitle: String(localized: "Autoriser"))
+            }
+            if favorite.production { lines.insert(String(localized: "Connexion de PRODUCTION."), at: 0) }
+            alert.informativeText = lines.joined(separator: "\n\n")
+            let refuse = alert.addButton(withTitle: String(localized: "Refuser"))
+            refuse.keyEquivalent = "\u{1b}"
+            alert.buttons.first?.keyEquivalent = ""
+            self.presentAgentQuestion(alert, on: window) { response in
+                switch response {
+                case .alertFirstButtonReturn: done(writable ? .readWrite : .read)
+                case .alertSecondButtonReturn where writable: done(.read)
+                default: done(.refused)
+                }
+                self.nextAgentQuestion()
+            }
+        }
+    }
+
+    func agentAskWrite(client: String, favorite: Favorite, done: @escaping (Bool) -> Void) {
         askWhenFree { [weak self] in
             guard let self, let window = self.window else { return done(false) }
             let alert = NSAlert()
-            alert.alertStyle = favorite.production ? .warning : .informational
-            alert.messageText = String(localized: "« \(client) » veut lire « \(favorite.name) »")
-            var lines = [
-                String(localized: "En lecture seule, \(countText(collections, one: String(localized: "collection cochée"), many: String(localized: "collections cochées"))). L’accord vaut jusqu’à la fin de la session de l’agent ou la déconnexion."),
-            ]
-            if favorite.production { lines.insert(String(localized: "Connexion de PRODUCTION."), at: 0) }
-            alert.informativeText = lines.joined(separator: "\n\n")
-            alert.addButton(withTitle: String(localized: "Autoriser"))
+            alert.messageText = String(localized: "« \(client) » veut maintenant écrire dans « \(favorite.name) »")
+            alert.informativeText = String(localized: "Jusqu’à la fin de sa session : insertions et mises à jour des collections cochées, journalisées et annulables depuis l’historique des écritures. Chaque suppression vous sera demandée. La lecture reste autorisée si vous refusez.")
+            alert.addButton(withTitle: String(localized: "Autoriser l’écriture"))
+            let refuse = alert.addButton(withTitle: String(localized: "Refuser"))
+            refuse.keyEquivalent = "\u{1b}"
+            alert.buttons.first?.keyEquivalent = ""
+            self.presentAgentQuestion(alert, on: window) { response in
+                done(response == .alertFirstButtonReturn)
+                self.nextAgentQuestion()
+            }
+        }
+    }
+
+    func agentConfirmWrite(client: String, favorite: Favorite, request: AgentWriteRequest, done: @escaping (Bool) -> Void) {
+        askWhenFree { [weak self] in
+            guard let self, let window = self.window else { return done(false) }
+            let alert = NSAlert()
+            let namespace = "\(request.database).\(request.collection)"
+            let documents = countText(request.count, one: String(localized: "document"), many: String(localized: "documents"))
+            let action: String
+            switch request.kind {
+            case .delete:
+                alert.alertStyle = .critical
+                alert.messageText = String(localized: "« \(client) » veut supprimer \(documents) de \(namespace)")
+                action = String(localized: "Supprimer")
+            case .update:
+                alert.alertStyle = .warning
+                alert.messageText = String(localized: "« \(client) » veut modifier \(documents) de \(namespace)")
+                action = String(localized: "Modifier")
+            case .insert:
+                alert.alertStyle = .warning
+                alert.messageText = String(localized: "« \(client) » veut insérer \(documents) dans \(namespace)")
+                action = String(localized: "Insérer")
+            }
+            alert.informativeText = String(localized: "Sur « \(favorite.name) ».") + "\n\n" + request.detail + "\n\n"
+                + String(localized: "Journalisé : vous pourrez l’annuler depuis l’historique des écritures.")
+            alert.addButton(withTitle: action)
             let refuse = alert.addButton(withTitle: String(localized: "Refuser"))
             refuse.keyEquivalent = "\u{1b}"
             alert.buttons.first?.keyEquivalent = ""

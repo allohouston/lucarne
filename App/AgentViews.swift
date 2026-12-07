@@ -63,7 +63,7 @@ final class MCPToolbarControl: NSSegmentedControl {
         switch controller.state {
         case .off: return .secondaryLabelColor
         case .failed: return .systemRed
-        case .on: return controller.pending > 0 ? .systemOrange : .systemGreen
+        case .on: return controller.pending > 0 ? .systemOrange : controller.anyWriting ? .systemPurple : .systemGreen
         }
     }
 
@@ -102,6 +102,7 @@ final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let defaultLimitField = NSTextField()
     private let maxLimitField = NSTextField()
     private let timeoutField = NSTextField()
+    private let writeConfirmField = NSTextField()
     private let message = NSTextField(labelWithString: "")
     private let clientsTable = NSTableView()
     private let connectionsTable = NSTableView()
@@ -177,10 +178,13 @@ final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegat
         if UserDefaults.standard.object(forKey: AgentSettings.defaultLimitKey) != nil { defaultLimitField.stringValue = String(limits.defaultLimit) }
         if UserDefaults.standard.object(forKey: AgentSettings.maxLimitKey) != nil { maxLimitField.stringValue = String(limits.maxLimit) }
         if UserDefaults.standard.object(forKey: AgentSettings.timeoutKey) != nil { timeoutField.stringValue = String(limits.maxTimeMS / 1000) }
+        writeConfirmField.placeholderString = String(AgentLimits().writeConfirmAbove)
+        if UserDefaults.standard.object(forKey: AgentSettings.writeConfirmKey) != nil { writeConfirmField.stringValue = String(limits.writeConfirmAbove) }
+        writeConfirmField.setAccessibilityLabel(String(localized: "Confirmer une écriture d’agent au-delà de ce nombre de documents"))
         defaultLimitField.setAccessibilityLabel(String(localized: "Documents par défaut"))
         maxLimitField.setAccessibilityLabel(String(localized: "Documents au maximum"))
         timeoutField.setAccessibilityLabel(String(localized: "Durée maximale d’une requête, en secondes"))
-        for field in [portField, defaultLimitField, maxLimitField, timeoutField] {
+        for field in [portField, defaultLimitField, maxLimitField, timeoutField, writeConfirmField] {
             field.delegate = self
             field.alignment = .right
             field.controlSize = .small
@@ -192,6 +196,7 @@ final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegat
             Self.row(String(localized: "Documents renvoyés par défaut"), control: defaultLimitField),
             Self.row(String(localized: "Documents renvoyés au maximum"), control: maxLimitField),
             Self.row(String(localized: "Durée maximale d’une requête (s)"), control: timeoutField),
+            Self.row(String(localized: "Confirmer une écriture au-delà de (documents)"), control: writeConfirmField),
         ])
         message.textColor = .systemRed
         message.font = .systemFont(ofSize: 11)
@@ -280,6 +285,7 @@ final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegat
         case portField: (key, range) = (AgentSettings.portKey, AgentSettings.ports)
         case defaultLimitField: (key, range) = (AgentSettings.defaultLimitKey, 1 ... 1_000)
         case maxLimitField: (key, range) = (AgentSettings.maxLimitKey, 1 ... 1_000)
+        case writeConfirmField: (key, range) = (AgentSettings.writeConfirmKey, 0 ... 100_000)
         default: (key, range) = (AgentSettings.timeoutKey, 1 ... 120)
         }
         if text.isEmpty {
@@ -385,7 +391,12 @@ final class AgentSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegat
             } else {
                 let count = AgentExposureStore.shared.exposure(favorite.id)?.count ?? 0
                 text = count == 0 ? String(localized: "rien") : countText(count, one: String(localized: "collection"), many: String(localized: "collections"))
-                if count == 0 { color = .secondaryLabelColor }
+                if count == 0 {
+                    color = .secondaryLabelColor
+                } else if MCPController.shared.writeAccess(favorite.id) == .allowed {
+                    text += " · " + String(localized: "lecture et écriture")
+                    color = .systemPurple
+                }
             }
         }
         cell.textField?.stringValue = text
@@ -617,6 +628,10 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
     private var shown: [Item] = []
     private let summary = NSTextField(labelWithString: "")
     private var panel: NSPanel?
+    private var write = false
+    private let access = NSSegmentedControl(
+        labels: [String(localized: "Lecture seule"), String(localized: "Lecture et écriture")], trackingMode: .selectOne, target: nil, action: nil
+    )
     private static var current: AgentExposureSheet?
 
     /// `listing`: every database with its collections, as the server lists them now.
@@ -630,6 +645,7 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
         self.favorite = favorite
         super.init()
         let exposure = AgentExposureStore.shared.exposure(favorite.id) ?? AgentExposure()
+        write = exposure.write == true && !favorite.production && !favorite.readOnly
         let firstTime = exposure.known.isEmpty
         for database in listing.keys.sorted() {
             let root = Item(database: database, collection: nil)
@@ -684,13 +700,30 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
         info.textColor = favorite.production ? .systemRed : .secondaryLabelColor
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
-        let stack = NSStackView(views: [title, info, filter, scroll, buttons])
+
+        // Reading only, or reading and writing: never on a PRODUCTION or read-only connection.
+        access.selectedSegment = write ? 1 : 0
+        access.target = self
+        access.action = #selector(accessChanged(_:))
+        access.setAccessibilityLabel(String(localized: "Accès des agents"))
+        let blocked: String? = favorite.production
+            ? String(localized: "Écriture impossible : connexion marquée PRODUCTION.")
+            : favorite.readOnly ? String(localized: "Écriture impossible : connexion en lecture seule.") : nil
+        access.setEnabled(blocked == nil, forSegment: 1)
+        let accessHelp = NSTextField(wrappingLabelWithString: blocked
+            ?? String(localized: "En écriture, l’agent demande votre accord une fois par session ; ses écritures sont journalisées et annulables, et chaque suppression vous est demandée."))
+        accessHelp.font = .systemFont(ofSize: 11)
+        accessHelp.textColor = .secondaryLabelColor
+        let accessRow = NSStackView(views: [access, accessHelp])
+        accessRow.alignment = .centerY
+        accessRow.spacing = 10
+        let stack = NSStackView(views: [title, info, accessRow, filter, scroll, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
         stack.translatesAutoresizingMaskIntoConstraints = false
-        for view in [title, info, filter, scroll, buttons] {
+        for view in [title, info, accessRow, filter, scroll, buttons] {
             view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
         }
         scroll.setContentHuggingPriority(.init(1), for: .vertical)
@@ -717,6 +750,7 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
             defer { Self.current = nil }
             guard let self, response == .OK else { return }
             var exposure = AgentExposure()
+            exposure.write = self.write ? true : nil
             for root in self.roots {
                 exposure.known[root.database] = root.children.compactMap(\.collection)
                 let checked = root.children.filter(\.checked).compactMap(\.collection)
@@ -724,6 +758,10 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
             }
             AgentExposureStore.shared.set(self.favorite.id, exposure)
         }
+    }
+
+    @objc private func accessChanged(_ sender: NSSegmentedControl) {
+        write = sender.selectedSegment == 1
     }
 
     @objc private func save(_ sender: Any?) {

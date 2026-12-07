@@ -59,7 +59,7 @@ enum SideAction: Equatable {
 
 final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate, NSMenuItemValidation {
     /// How a connection stands for agents: exposed (some collections checked), approved for a session, being read.
-    var agentLook: (String) -> (exposed: Bool, approved: Bool, reading: Bool) = { _ in (false, false, false) }
+    var agentLook: (String) -> (exposed: Bool, approved: Bool, reading: Bool, writing: Bool) = { _ in (false, false, false, false) }
     var onSelectConnection: (String) -> Void = { _ in }
     var onOpenConnection: () -> Void = {}
     var onNeedDatabases: (String) -> Void = { _ in }
@@ -356,9 +356,16 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             cell.showsProduction = node.production && !nameMentionsProduction(node.name)
             let look = agentLook(node.id)
             cell.agentIcon.isHidden = !look.exposed
-            cell.agentIcon.image = symbol(look.reading ? "antenna.radiowaves.left.and.right.circle.fill" : "antenna.radiowaves.left.and.right", pointSize: 11)
-            cell.agentIcon.contentTintColor = look.reading ? .controlAccentColor : look.approved ? .systemGreen : .tertiaryLabelColor
-            cell.agentIcon.toolTip = look.reading
+            cell.agentIcon.image = symbol(
+                look.writing ? "pencil.circle.fill"
+                    : look.reading ? "antenna.radiowaves.left.and.right.circle.fill" : "antenna.radiowaves.left.and.right",
+                pointSize: 11
+            )
+            cell.agentIcon.contentTintColor = look.writing ? .systemPurple
+                : look.reading ? .controlAccentColor : look.approved ? .systemGreen : .tertiaryLabelColor
+            cell.agentIcon.toolTip = look.writing
+                ? String(localized: "Un agent peut écrire dans cette connexion pour cette session")
+                : look.reading
                 ? String(localized: "Un agent lit cette connexion")
                 : look.approved ? String(localized: "Lisible par un agent pour cette session") : String(localized: "Exposée aux agents (MCP)")
             cell.label.attributedStringValue = look.reading

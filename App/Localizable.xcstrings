@@ -19528,6 +19528,306 @@
           }
         }
       }
+    },
+    "%@ · par %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · by %2$@"
+          }
+        }
+      }
+    },
+    "%@. Cette connexion permet aux agents d’écrire : chaque écriture est journalisée et peut être annulée depuis l’historique des écritures, et chaque suppression vous sera demandée." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. This connection lets agents write: each write is journaled and can be undone from the write history, and each delete will be asked for."
+          }
+        }
+      }
+    },
+    "Accès des agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent access"
+          }
+        }
+      }
+    },
+    "Annuler une insertion supprime les documents qu’elle a ajoutés." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undoing an insert deletes the documents it added."
+          }
+        }
+      }
+    },
+    "Autoriser lecture et écriture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Reading and Writing"
+          }
+        }
+      }
+    },
+    "Autoriser l’écriture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Writing"
+          }
+        }
+      }
+    },
+    "Autoriser l’écriture sur « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Writing to “%@”"
+          }
+        }
+      }
+    },
+    "Confirmer une écriture au-delà de (documents)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm a write above (documents)"
+          }
+        }
+      }
+    },
+    "Confirmer une écriture d’agent au-delà de ce nombre de documents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm an agent’s write above this number of documents"
+          }
+        }
+      }
+    },
+    "En écriture, l’agent demande votre accord une fois par session ; ses écritures sont journalisées et annulables, et chaque suppression vous est demandée." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To write, the agent asks for your approval once per session; its writes are journaled and undoable, and each delete is asked for."
+          }
+        }
+      }
+    },
+    "Insertion" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insert"
+          }
+        }
+      }
+    },
+    "Journalisé : vous pourrez l’annuler depuis l’historique des écritures." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Journaled: you can undo it from the write history."
+          }
+        }
+      }
+    },
+    "Jusqu’à la fin de sa session : insertions et mises à jour des collections cochées, journalisées et annulables depuis l’historique des écritures. Chaque suppression vous sera demandée. La lecture reste autorisée si vous refusez." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Until its session ends: inserts and updates in the checked collections, journaled and undoable from the write history. Each delete will be asked for. Reading stays allowed if you refuse."
+          }
+        }
+      }
+    },
+    "Lecture et écriture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read and Write"
+          }
+        }
+      }
+    },
+    "L’accord vaut jusqu’à la fin de la session de l’agent ou la déconnexion." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The approval lasts until the agent’s session ends or the connection closes."
+          }
+        }
+      }
+    },
+    "Modifier" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modify"
+          }
+        }
+      }
+    },
+    "Repasser « %@ » en lecture seule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make “%@” Read-Only Again"
+          }
+        }
+      }
+    },
+    "Supprimer %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %@"
+          }
+        }
+      }
+    },
+    "Sur « %@ »." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On “%@”."
+          }
+        }
+      }
+    },
+    "Un agent peut écrire dans cette connexion pour cette session" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An agent may write to this connection for this session"
+          }
+        }
+      }
+    },
+    "document inséré supprimé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "inserted document deleted"
+          }
+        }
+      }
+    },
+    "documents insérés supprimés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "inserted documents deleted"
+          }
+        }
+      }
+    },
+    "lecture et écriture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "read and write"
+          }
+        }
+      }
+    },
+    "« %@ » veut accéder à « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” wants to access “%2$@”"
+          }
+        }
+      }
+    },
+    "« %@ » veut insérer %@ dans %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” wants to insert %2$@ into %3$@"
+          }
+        }
+      }
+    },
+    "« %@ » veut maintenant écrire dans « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” now wants to write to “%2$@”"
+          }
+        }
+      }
+    },
+    "« %@ » veut modifier %@ de %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” wants to modify %2$@ in %3$@"
+          }
+        }
+      }
+    },
+    "« %@ » veut supprimer %@ de %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” wants to delete %2$@ from %3$@"
+          }
+        }
+      }
+    },
+    "Écriture impossible : connexion en lecture seule." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writing impossible: read-only connection."
+          }
+        }
+      }
+    },
+    "Écriture impossible : connexion marquée PRODUCTION." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writing impossible: connection marked PRODUCTION."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

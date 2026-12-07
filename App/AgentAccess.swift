@@ -43,13 +43,16 @@ enum AgentSettings {
         set { UserDefaults.standard.set(newValue, forKey: menuBarKey) }
     }
 
+    static let writeConfirmKey = "agents.writeConfirmAbove"
+
     static var limits: AgentLimits {
         let defaults = UserDefaults.standard
         let base = AgentLimits()
         return AgentLimits(
             defaultLimit: defaults.object(forKey: defaultLimitKey) as? Int ?? base.defaultLimit,
             maxLimit: defaults.object(forKey: maxLimitKey) as? Int ?? base.maxLimit,
-            maxTimeMS: (defaults.object(forKey: timeoutKey) as? Int).map { $0 * 1000 } ?? base.maxTimeMS
+            maxTimeMS: (defaults.object(forKey: timeoutKey) as? Int).map { $0 * 1000 } ?? base.maxTimeMS,
+            writeConfirmAbove: defaults.object(forKey: writeConfirmKey) as? Int ?? base.writeConfirmAbove
         )
     }
 }
@@ -61,6 +64,8 @@ enum AgentSettings {
 struct AgentExposure: Codable, Equatable {
     var collections: [String: [String]] = [:]
     var known: [String: [String]] = [:]
+    /// Set to read and write by the user. Ignored on a PRODUCTION or read-only connection.
+    var write: Bool?
 
     var count: Int { collections.values.reduce(0) { $0 + $1.count } }
 }
@@ -245,8 +250,12 @@ protocol AgentWindowHost: AnyObject {
     var agentFavorites: [Favorite] { get }
     func agentFolderName(_ favorite: Favorite) -> String?
     func agentIsOpen(_ id: String) -> Bool
-    /// Asks once: may `client` read `favorite` for this session?
-    func agentAskApproval(client: String, favorite: Favorite, collections: Int, done: @escaping (Bool) -> Void)
+    /// Asks once: may `client` read `favorite` for this session, and write to it when `writable`?
+    func agentAskApproval(client: String, favorite: Favorite, collections: Int, writable: Bool, done: @escaping (AgentGrant) -> Void)
+    /// A session that reads asks to write from now on.
+    func agentAskWrite(client: String, favorite: Favorite, done: @escaping (Bool) -> Void)
+    /// A delete, or a write above the limit.
+    func agentConfirmWrite(client: String, favorite: Favorite, request: AgentWriteRequest, done: @escaping (Bool) -> Void)
     /// Asks to open `favorite` for `client`, then opens it (passphrase included) and reports the outcome.
     func agentAskOpen(client: String, favorite: Favorite, done: @escaping (AgentOpenResult) -> Void)
     func agentStateChanged()
@@ -413,12 +422,26 @@ final class MCPController: NSObject, AgentHost {
             menu.addItem(header)
             let names = Dictionary(uniqueKeysWithValues: (window?.agentFavorites ?? []).map { ($0.id, $0.name) })
             for session in sessions {
-                let reads = session.connections.compactMap { names[$0] }.sorted()
+                let reads = session.connections.compactMap { id in names[id].map { session.writable.contains(id) ? "\($0) ✎" : $0 } }.sorted()
                 let title = reads.isEmpty
                     ? session.client
                     : String(localized: "\(session.client) — \(reads.joined(separator: ", "))")
                 let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
                 let submenu = NSMenu()
+                for connection in session.connections.sorted(by: { (names[$0] ?? "") < (names[$1] ?? "") }) {
+                    guard let name = names[connection] else { continue }
+                    let writing = session.writable.contains(connection)
+                    guard writing || writeAccess(connection) == .allowed else { continue }
+                    let item = NSMenuItem(
+                        title: writing ? String(localized: "Repasser « \(name) » en lecture seule") : String(localized: "Autoriser l’écriture sur « \(name) »"),
+                        action: #selector(toggleWriteFromMenu(_:)), keyEquivalent: ""
+                    )
+                    item.target = self
+                    item.representedObject = [session.id, connection, writing ? "0" : "1"]
+                    item.image = NSImage(systemSymbolName: writing ? "pencil.slash" : "pencil", accessibilityDescription: nil)
+                    submenu.addItem(item)
+                }
+                if !submenu.items.isEmpty { submenu.addItem(.separator()) }
                 let end = NSMenuItem(title: String(localized: "Couper cette session"), action: #selector(endSessionFromMenu(_:)), keyEquivalent: "")
                 end.target = self
                 end.representedObject = session.id
@@ -471,6 +494,11 @@ final class MCPController: NSObject, AgentHost {
         toggle()
     }
 
+    @objc private func toggleWriteFromMenu(_ sender: NSMenuItem) {
+        guard let values = sender.representedObject as? [String], values.count == 3 else { return }
+        if values[2] == "1" { grantWrite(session: values[0], connection: values[1]) } else { revokeWrite(session: values[0], connection: values[1]) }
+    }
+
     @objc private func endSessionFromMenu(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
         endSession(id)
@@ -499,23 +527,86 @@ final class MCPController: NSObject, AgentHost {
         await MainActor.run { AgentExposureStore.shared.scope(connection) }
     }
 
-    func agentApprove(client: String, connection: AgentConnectionInfo) async -> Bool {
+    /// Asks the user through the window, counted as pending meanwhile; `fallback` when the connection is gone, and
+    /// after two minutes without an answer.
+    private func ask<Answer>(
+        _ connection: AgentConnectionInfo, fallback: Answer,
+        _ question: @escaping (AgentWindowHost, Favorite, @escaping (Answer) -> Void) -> Void
+    ) async -> Answer {
         await withCheckedContinuation { continuation in
             DispatchQueue.main.async {
                 guard let window = self.window, let favorite = window.agentFavorites.first(where: { $0.id == connection.id }) else {
-                    continuation.resume(returning: false)
+                    continuation.resume(returning: fallback)
                     return
+                }
+                var answered = false
+                let answer: (Answer) -> Void = { value in
+                    guard !answered else { return }
+                    answered = true
+                    self.pending -= 1
+                    self.changed()
+                    continuation.resume(returning: self.isOn ? value : fallback)
                 }
                 self.pending += 1
                 self.changed()
-                let count = AgentExposureStore.shared.exposure(connection.id)?.count ?? 0
-                window.agentAskApproval(client: client, favorite: favorite, collections: count) { approved in
-                    self.pending -= 1
-                    self.changed()
-                    continuation.resume(returning: approved && self.isOn)
-                }
+                question(window, favorite, answer)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 120) { answer(fallback) }
             }
         }
+    }
+
+    func agentApprove(client: String, connection: AgentConnectionInfo, writable: Bool) async -> AgentGrant {
+        await ask(connection, fallback: .refused) { window, favorite, done in
+            let count = AgentExposureStore.shared.exposure(connection.id)?.count ?? 0
+            window.agentAskApproval(client: client, favorite: favorite, collections: count, writable: writable, done: done)
+        }
+    }
+
+    func agentWriteAccess(for connection: String) async -> AgentWriteAccess {
+        await MainActor.run { writeAccess(connection) }
+    }
+
+    func agentOffersWrites() async -> Bool {
+        await MainActor.run {
+            (window?.agentFavorites ?? []).contains { AgentExposureStore.shared.isExposed($0.id) && writeAccess($0.id) == .allowed }
+        }
+    }
+
+    func agentApproveWrite(client: String, connection: AgentConnectionInfo) async -> Bool {
+        await ask(connection, fallback: false) { window, favorite, done in
+            window.agentAskWrite(client: client, favorite: favorite, done: done)
+        }
+    }
+
+    func agentConfirmWrite(client: String, connection: AgentConnectionInfo, request: AgentWriteRequest) async -> Bool {
+        await ask(connection, fallback: false) { window, favorite, done in
+            window.agentConfirmWrite(client: client, favorite: favorite, request: request, done: done)
+        }
+    }
+
+    /// Whether agents may write to a connection: set to read and write, and neither PRODUCTION nor read-only. The
+    /// reason goes to the agent, in French like its other messages.
+    func writeAccess(_ id: String) -> AgentWriteAccess {
+        guard let favorite = window?.agentFavorites.first(where: { $0.id == id }) else { return .refused("connexion introuvable") }
+        if favorite.production { return .refused("connexion marquée PRODUCTION dans Lucarne") }
+        if favorite.readOnly { return .refused("connexion en lecture seule") }
+        guard AgentExposureStore.shared.exposure(id)?.write == true else {
+            return .refused("l’écriture n’est pas activée pour cette connexion dans Lucarne")
+        }
+        return .allowed
+    }
+
+    /// A session may write to this connection.
+    func isWriting(_ id: String) -> Bool { sessions.contains { $0.writable.contains(id) } }
+    var anyWriting: Bool { sessions.contains { !$0.writable.isEmpty } }
+
+    func grantWrite(session: String, connection: String) {
+        guard writeAccess(connection) == .allowed else { return }
+        core?.grantWrite(session: session, connection: connection)
+    }
+
+    func revokeWrite(session: String, connection: String) {
+        core?.revokeWrite(session: session, connection: connection)
     }
 
     func agentOpen(client: String, connection: AgentConnectionInfo) async -> AgentOpenResult {

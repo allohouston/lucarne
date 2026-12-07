@@ -303,7 +303,10 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
     private func operationCell(_ column: String, _ operation: [String: Any]) -> (String, NSColor) {
         switch column {
         case "date": return (dateText(operation["date"]) ?? "", .labelColor)
-        case "kind": return (Self.kindText(operation["kind"] as? String), .labelColor)
+        case "kind":
+            let kind = Self.kindText(operation["kind"] as? String)
+            guard let author = operation["author"] as? String else { return (kind, .labelColor) }
+            return (String(localized: "\(kind) · par \(author)"), .systemPurple)
         case "collection": return ("\(operation["database"] as? String ?? "").\(operation["collection"] as? String ?? "")", .labelColor)
         case "filter": return (cellText(operation["filter"]), .labelColor)
         case "count": return (grouped(intValue(operation["documentCount"]) ?? 0), .labelColor)
@@ -325,6 +328,7 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         case "updateMany": return String(localized: "Mise à jour en masse")
         case "deleteMany": return String(localized: "Suppression en masse")
         case "restore": return String(localized: "Restauration")
+        case "insert": return String(localized: "Insertion")
         case "paste": return String(localized: "Collage (remplacement)")
         case "copy": return String(localized: "Copie de collection (remplacement)")
         case "import": return String(localized: "Import (remplacement)")
@@ -373,7 +377,9 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
             "\(database).\(operation["collection"] as? String ?? "")",
             String(localized: "\(kindLabel) du \(dateLabel) · \(statusLabel)"),
             "\(countText(count, one: String(localized: "document concerné"), many: String(localized: "documents concernés"))).",
-            String(localized: "Chaque document est remplacé par sa version enregistrée dans le journal, ou recréé s’il n’existe plus."),
+            operation["kind"] as? String == "insert"
+                ? String(localized: "Annuler une insertion supprime les documents qu’elle a ajoutés.")
+                : String(localized: "Chaque document est remplacé par sa version enregistrée dans le journal, ou recréé s’il n’existe plus."),
             String(localized: "L’état actuel est d’abord enregistré dans le journal."),
         ]
         if status != "applied" {
@@ -381,7 +387,8 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
         }
         alert.informativeText = lines.joined(separator: "\n")
         let restoreCount = countText(count, one: String(localized: "document"), many: String(localized: "documents"))
-        alert.addButton(withTitle: String(localized: "Restaurer \(restoreCount)"))
+        alert.addButton(withTitle: operation["kind"] as? String == "insert"
+            ? String(localized: "Supprimer \(restoreCount)") : String(localized: "Restaurer \(restoreCount)"))
         alert.addButton(withTitle: String(localized: "Annuler"))
 
         var field: NSTextField?
@@ -424,6 +431,12 @@ final class WriteHistoryController: NSWindowController, NSTableViewDataSource, N
                     let object = value as? [String: Any]
                     let restored = intValue(object?["restored"]) ?? 0
                     let upserted = intValue(object?["upserted"]) ?? 0
+                    if let deleted = intValue(object?["deleted"]) {
+                        self.show(countText(deleted, one: String(localized: "document inséré supprimé"), many: String(localized: "documents insérés supprimés")), ok: true)
+                        self.reload(select: operation)
+                        self.onRestored?(nil)
+                        return
+                    }
                     self.show(
                         "\(countText(restored, one: String(localized: "document restauré"), many: String(localized: "documents restaurés"))) "
                             + "(\(countText(upserted, one: String(localized: "recréé"), many: String(localized: "recréés"))))",
