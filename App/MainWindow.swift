@@ -79,6 +79,9 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     /// What a bulk write did, shown by the status in place of the count of the reload that follows it.
     private var statusAfterReload: String?
     private var databasesByConnection: [String: [String]] = [:]
+    /// Databases created in Lucarne and still empty: MongoDB only keeps a database once it holds a collection, so
+    /// they are listed here until the server lists them, for the session.
+    private var pendingDatabases: [String: Set<String>] = [:]
     private var suppressChrome = false
     private let filterField = queryField(String(localized: "Filtre"))
     private let queryBuilder = FilterBuilderView()
@@ -1064,6 +1067,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             sessions[index] = favorite
         } else {
             sessions.append(favorite)
+            pendingDatabases[favorite.id] = nil
         }
         activeId = favorite.id
         findToken += 1
@@ -1840,7 +1844,10 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 guard let self, self.sessions.contains(where: { $0.id == id }) else { return }
                 switch result {
                 case .success(let value):
-                    let names = stringList(value)
+                    let listed = stringList(value)
+                    let pending = (self.pendingDatabases[id] ?? []).subtracting(listed)
+                    self.pendingDatabases[id] = pending.isEmpty ? nil : pending
+                    let names = listed + pending.sorted()
                     self.databasesByConnection[id] = names
                     self.reloadSidebar()
                     if self.activeId == id {
@@ -2903,6 +2910,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             moveToTab(of: id, browsing: false)
             focus(id)
             closeSession(nil)
+        case .createDatabase:
+            askName(
+                String(localized: "Nouvelle base sur « \(node.name) »"), initial: "", action: String(localized: "Créer")
+            ) { [weak self] name in
+                self?.createDatabase(name, connection: id)
+            }
         case .createCollection:
             askName(
                 String(localized: "Nouvelle collection dans « \(database) »"), initial: "", action: String(localized: "Créer")
@@ -2925,6 +2938,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 self?.adminWrite("databases.drop", ["connection": id, "database": database],
                                  done: String(localized: "base « \(database) » supprimée")) {
                     guard let self else { return }
+                    self.pendingDatabases[id]?.remove(database)
                     if self.activeId == id, self.selection?.database == database { self.clearResults() }
                     self.databasesByConnection[id] = nil
                     self.listDatabases(id)
@@ -3404,6 +3418,45 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             NotificationCenter.default.removeObserver(observer)
             if response == .alertFirstButtonReturn, field.stringValue == database { done() }
         }
+    }
+
+    /// Shows an empty database under the connection, at once: MongoDB creates it with its first collection
+    /// (« Nouvelle collection… », a paste, an import). Until then it lives only in Lucarne, for the session.
+    private func createDatabase(_ name: String, connection id: String) {
+        if let problem = Self.databaseNameProblem(name) {
+            showStatus(problem, ok: false)
+            return
+        }
+        let listed = databasesByConnection[id] ?? []
+        if let existing = listed.first(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+            showStatus(String(localized: "la base « \(existing) » existe déjà"), ok: false)
+            sidebar.reveal(connection: id, database: existing)
+            return
+        }
+        pendingDatabases[id, default: []].insert(name)
+        guard databasesByConnection[id] != nil else {
+            // Still being listed: the list adds it when it comes.
+            listDatabases(id)
+            return
+        }
+        databasesByConnection[id] = listed + [name]
+        reloadSidebar()
+        sidebar.reveal(connection: id, database: name)
+        showStatus(
+            String(localized: "base « \(name) » prête : MongoDB l’enregistre avec sa première collection"), ok: true
+        )
+    }
+
+    /// What MongoDB refuses in a database name, said before it refuses it.
+    static func databaseNameProblem(_ name: String) -> String? {
+        let forbidden = CharacterSet(charactersIn: "/\\. \"$*<>:|?")
+        if name.unicodeScalars.contains(where: forbidden.contains) {
+            return String(localized: "nom de base invalide : ni espace ni / \\ . \" $ * < > : | ?")
+        }
+        if name.utf8.count > 63 {
+            return String(localized: "nom de base trop long (63 octets au plus)")
+        }
+        return nil
     }
 
     private func askName(_ title: String, initial: String, action: String, done: @escaping (String) -> Void) {

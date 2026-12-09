@@ -7,6 +7,11 @@ import NIOPosix
 
 /// Turns MongoKitten, NIO, and Citadel errors into short French phrases for the app.
 public enum ErrorMessages {
+    /// MongoDB refused the login (not SSH): the error reads « Authentification MongoDB refusée. ».
+    static func isMongoAuthenticationFailure(_ error: Error) -> Bool {
+        shortMessage(for: error) == String(localized: "Authentification MongoDB refusée.", bundle: .module)
+    }
+
     public static func shortMessage(for error: Error) -> String {
         if let error = error as? SwiftEngineError {
             return error.errorDescription ?? String(describing: error)

@@ -587,6 +587,102 @@
         }
       }
     },
+    "Nouvelle base…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Database…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvelle base…"
+          }
+        }
+      }
+    },
+    "Nouvelle base sur « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New database on “%@”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvelle base sur « %@ »"
+          }
+        }
+      }
+    },
+    "la base « %@ » existe déjà" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "database “%@” already exists"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "la base « %@ » existe déjà"
+          }
+        }
+      }
+    },
+    "base « %@ » prête : MongoDB l’enregistre avec sa première collection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "database “%@” ready: MongoDB saves it with its first collection"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "base « %@ » prête : MongoDB l’enregistre avec sa première collection"
+          }
+        }
+      }
+    },
+    "nom de base invalide : ni espace ni / \\ . \" $ * < > : | ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "invalid database name: no space nor / \\ . \" $ * < > : | ?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nom de base invalide : ni espace ni / \\ . \" $ * < > : | ?"
+          }
+        }
+      }
+    },
+    "nom de base trop long (63 octets au plus)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "database name too long (63 bytes at most)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nom de base trop long (63 octets au plus)"
+          }
+        }
+      }
+    },
     "Ouvrir" : {
       "localizations" : {
         "en" : {

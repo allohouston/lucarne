@@ -234,7 +234,7 @@ final class TemporaryMongod {
         self.process = process
     }
 
-    static func start() async throws -> TemporaryMongod {
+    static func start(arguments extra: [String] = []) async throws -> TemporaryMongod {
         let candidates = ["/opt/homebrew/bin/mongod", "/usr/local/bin/mongod", "/usr/bin/mongod"]
         guard let binary = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else {
             throw XCTSkip("mongod not installed")
@@ -250,7 +250,7 @@ final class TemporaryMongod {
             "--dbpath", directory.path, "--port", String(port), "--bind_ip", "127.0.0.1", "--nounixsocket",
             "--logpath", directory.appendingPathComponent("mongod.log").path,
             "--setParameter", "diagnosticDataCollectionEnabled=false",
-        ]
+        ] + extra
         let mongod = TemporaryMongod(port: port, directory: directory, process: process)
         do {
             try process.run()
