@@ -67,7 +67,9 @@ final class AgentGateTests: XCTestCase {
 
     /// Every command the gate builds is a read the engine accepts; a write is refused by the engine itself.
     func testEngineAcceptsOnlyGateCommands() async throws {
-        XCTAssertEqual(AgentGate.commandNames, ["find", "count", "distinct", "aggregate", "listIndexes", "explain"])
+        XCTAssertEqual(AgentGate.commandNames, [
+            "find", "count", "distinct", "aggregate", "listIndexes", "explain", "listDatabases", "listCollections",
+        ])
         let engine = SwiftEngine(journalURL: nil)
         for command: Document in [["insert": "c", "documents": [["a": 1] as Document] as Document], ["drop": "c"], ["update": "c"]] {
             do {
@@ -101,9 +103,9 @@ final class MCPServerCoreTests: XCTestCase {
         let tools = try XCTUnwrap((Self.object(listed.body)["result"] as? [String: Any])?["tools"] as? [[String: Any]])
         XCTAssertEqual(Set(tools.compactMap { $0["name"] as? String }), [
             "list_connections", "open_connection", "list_databases", "list_collections", "find", "count", "distinct",
-            "aggregate", "schema", "list_indexes", "explain", "request_exposure",
+            "aggregate", "schema", "list_indexes", "explain", "request_access",
         ])
-        for tool in tools where tool["name"] as? String != "request_exposure" {
+        for tool in tools where tool["name"] as? String != "request_access" {
             XCTAssertEqual((tool["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool, true)
         }
 
@@ -126,21 +128,21 @@ final class MCPServerCoreTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(host.finished.count, 3, "every call is logged")
     }
 
-    func testExposureRequestNeedsAnOpenConnectionAndNames() async throws {
+    func testAccessRequestNeedsAnOpenConnectionAndNames() async throws {
         let host = FakeHost()
         let core = MCPServerCore(engine: SwiftEngine(journalURL: nil), host: host, version: "1.0")
         let opened = await core.handle(body: Self.request(1, "initialize"), client: "test", sessionId: nil)
         let session = try XCTUnwrap(opened.sessionId)
-        let closed = try await Self.call(core, session, "request_exposure", ["connection": "c1", "database": "shop", "collections": ["secrets"]])
+        let closed = try await Self.call(core, session, "request_access", ["connection": "c1", "database": "shop", "collections": ["secrets"]])
         XCTAssertTrue(closed.isError)
         XCTAssertTrue(closed.text.contains("open_connection"), closed.text)
-        let empty = try await Self.call(core, session, "request_exposure", ["connection": "c1", "database": "shop", "collections": [String]()])
+        let empty = try await Self.call(core, session, "request_access", ["connection": "c1", "database": "shop", "collections": [String]()])
         XCTAssertTrue(empty.isError)
-        let hidden = try await Self.call(core, session, "request_exposure", ["connection": "other", "database": "shop", "collections": ["x"]])
+        let hidden = try await Self.call(core, session, "request_access", ["connection": "other", "database": "shop", "collections": ["x"]])
         XCTAssertTrue(hidden.isError, "only connections the agent can already see")
-        XCTAssertTrue(host.exposureRequests.isEmpty)
+        XCTAssertTrue(host.accessRequests.isEmpty)
         let listed = await core.handle(body: Self.request(2, "tools/list"), client: "test", sessionId: session)
-        XCTAssertTrue(String(data: listed.body ?? Data(), encoding: .utf8)?.contains("\"request_exposure\"") == true)
+        XCTAssertTrue(String(data: listed.body ?? Data(), encoding: .utf8)?.contains("\"request_access\"") == true)
     }
 
     func testDatabaseContentIsTaggedAsUntrusted() throws {
@@ -158,7 +160,9 @@ final class MCPServerCoreTests: XCTestCase {
         XCTAssertEqual(block.components(separatedBy: "</\(tag)>").count, 2, "only the real closing tag closes the block")
         XCTAssertNotEqual(first[1]["text"] as? String, second[1]["text"] as? String, "a fresh tag on every reply")
         XCTAssertEqual(MCPServerCoreTests.unwrapped(block), hostile)
-        XCTAssertEqual(MCPServerCore.returnsDatabaseContent, ["find", "aggregate", "distinct", "schema", "list_indexes"])
+        XCTAssertEqual(MCPServerCore.returnsDatabaseContent, [
+            "find", "aggregate", "distinct", "schema", "list_indexes", "list_databases", "list_collections",
+        ])
     }
 
     // MARK: - Helpers
@@ -357,26 +361,17 @@ final class AgentEndToEndTests: XCTestCase {
         let afterUndo = try await orders.count(["status": "new"])
         XCTAssertEqual(afterUndo, 0)
 
-        // Approved to read only when asked: a write is refused without asking again.
-        host.grantsWrite = false
+        // A new session asks again before its first write.
         let third = try await session()
-        let readOnly = try await MCPServerCoreTests.call(core, third, "insert_documents", target.merging(["documents": [["_id": 200]]]) { $1 })
-        XCTAssertTrue(readOnly.isError)
-        XCTAssertTrue(readOnly.text.contains("lecture seule"), readOnly.text)
-        XCTAssertEqual(host.writeApprovals, 1)
-
-        // Approved to write at once: no second question.
-        host.grantsWrite = true
-        let fourth = try await session()
-        let direct200 = try await MCPServerCoreTests.call(core, fourth, "insert_documents", target.merging(["documents": [["_id": 200]]]) { $1 })
+        let direct200 = try await MCPServerCoreTests.call(core, third, "insert_documents", target.merging(["documents": [["_id": 200]]]) { $1 })
         XCTAssertFalse(direct200.isError, direct200.text)
-        XCTAssertEqual(host.writeApprovals, 1)
+        XCTAssertEqual(host.writeApprovals, 2)
 
         // The user takes writing back from the menu.
-        core.revokeWrite(session: fourth, connection: "c1")
-        let revoked = try await MCPServerCoreTests.call(core, fourth, "delete_documents", target.merging(["filter": ["_id": 200]]) { $1 })
+        core.revokeWrite(session: third, connection: "c1")
+        let revoked = try await MCPServerCoreTests.call(core, third, "delete_documents", target.merging(["filter": ["_id": 200]]) { $1 })
         XCTAssertFalse(revoked.isError, "asks again, and the host approves: \(revoked.text)")
-        XCTAssertEqual(host.writeApprovals, 2)
+        XCTAssertEqual(host.writeApprovals, 3)
     }
 
     func testReadsOnlyExposedCollectionsOnTemporaryMongod() async throws {
@@ -421,7 +416,7 @@ final class AgentEndToEndTests: XCTestCase {
         XCTAssertEqual(foundObject["returned"] as? Int, 50)
         XCTAssertEqual(foundObject["more"] as? Bool, false)
         XCTAssertEqual(((foundObject["documents"] as? [[String: Any]])?.first)?["total"] as? Double, 147)
-        XCTAssertEqual(host.approvals, 1, "asked once for the session")
+        XCTAssertTrue(host.remembered.contains("c1"), "the client keeps the connection it used")
 
         // Documents come back tagged as untrusted data; a count, which holds no database content, does not.
         func contents(_ tool: String, _ arguments: [String: Any]) async throws -> [String] {
@@ -462,7 +457,7 @@ final class AgentEndToEndTests: XCTestCase {
         XCTAssertTrue(lookup.isError)
         let secrets = try await MCPServerCoreTests.call(core, session, "find", ["connection": "c1", "database": "shop", "collection": "secrets"])
         XCTAssertTrue(secrets.isError)
-        XCTAssertTrue(secrets.text.contains("request_exposure"), secrets.text)
+        XCTAssertTrue(secrets.text.contains("request_access"), secrets.text)
 
         let collections = try await direct["shop"].listCollections().map(\.name)
         XCTAssertFalse(collections.contains("stolen"))
@@ -478,44 +473,65 @@ final class AgentEndToEndTests: XCTestCase {
         let indexes = try await MCPServerCoreTests.call(core, session, "list_indexes", target)
         XCTAssertTrue(indexes.text.contains("_id_"), indexes.text)
         let listed = try await MCPServerCoreTests.call(core, session, "list_collections", ["connection": "c1", "database": "shop"])
-        XCTAssertTrue(listed.text.contains("\"estimatedCount\":150"), listed.text)
-        XCTAssertFalse(listed.text.contains("secrets"))
+        XCTAssertTrue(listed.text.contains(#"{"access":"always","estimatedCount":150,"name":"orders"}"#), listed.text)
+        XCTAssertTrue(listed.text.contains(#"{"access":"none","name":"secrets"}"#), "names only: \(listed.text)")
+        let databases = try await MCPServerCoreTests.call(core, session, "list_databases", ["connection": "c1"])
+        XCTAssertTrue(databases.text.contains(#"{"name":"shop","readableCollections":2}"#), databases.text)
+        XCTAssertFalse(databases.text.contains("admin"))
 
-        // Asking for more collections: refused, then saved with one checked, one missing and one left unchecked.
+        // Asking for more collections: customers is already allowed, so the user is asked for the other three.
         let request: [String: Any] = [
             "connection": "c1", "database": "shop", "collections": ["secrets", "ghost", "customers", "secrets", "audit"],
             "reason": "Vérifier les cartes enregistrées",
         ]
-        let refusedExposure = try await MCPServerCoreTests.call(core, session, "request_exposure", request)
-        XCTAssertTrue(refusedExposure.isError)
-        host.exposureAnswer = .saved(missing: ["ghost"])
-        host.exposes = ["secrets"]
+        let refusedAccess = try await MCPServerCoreTests.call(core, session, "request_access", request)
+        XCTAssertTrue(refusedAccess.isError)
+        XCTAssertEqual(host.accessRequests.last?.collections, ["secrets", "ghost", "audit"], "duplicates and allowed ones dropped")
+        XCTAssertEqual(host.accessRequests.last?.reason, "Vérifier les cartes enregistrées")
+        let nagging = try await MCPServerCoreTests.call(core, session, "request_access", request)
+        XCTAssertTrue(nagging.isError)
+        XCTAssertTrue(nagging.text.contains("déjà refusé"), nagging.text)
+        XCTAssertEqual(host.accessRequests.count, 1, "a refusal is not asked again in the session")
+
+        // Another session: secrets allowed for the session, ghost missing, audit left unchecked.
+        host.accessAnswer = .granted(collections: ["secrets"], always: false, missing: ["ghost"])
         let freshReply = await core.handle(body: MCPServerCoreTests.request(1, "initialize"), client: "test", sessionId: nil)
         let fresh = try XCTUnwrap(freshReply.sessionId)
-        let approvalsBefore = host.approvals
-        let answered = try await MCPServerCoreTests.call(core, fresh, "request_exposure", request)
+        let answered = try await MCPServerCoreTests.call(core, fresh, "request_access", request)
         XCTAssertFalse(answered.isError, answered.text)
         let answer = MCPServerCoreTests.object(Data(answered.text.utf8))
-        XCTAssertEqual(answer["exposed"] as? [String], ["secrets", "customers"])
-        XCTAssertEqual(answer["notExposed"] as? [String], ["audit"])
+        XCTAssertEqual(answer["allowed"] as? [String], ["secrets", "customers"])
+        XCTAssertEqual(answer["denied"] as? [String], ["audit"])
         XCTAssertEqual(answer["missing"] as? [String], ["ghost"])
-        XCTAssertEqual(host.exposureRequests.last?.collections, ["secrets", "ghost", "customers", "audit"], "duplicates dropped")
-        XCTAssertEqual(host.exposureRequests.last?.reason, "Vérifier les cartes enregistrées")
+        XCTAssertEqual(answer["duration"] as? String, "session")
         let nowReadable = try await MCPServerCoreTests.call(core, fresh, "find", ["connection": "c1", "database": "shop", "collection": "secrets"])
         XCTAssertFalse(nowReadable.isError, nowReadable.text)
         XCTAssertTrue(nowReadable.text.contains("4242"))
-        XCTAssertEqual(host.approvals, approvalsBefore, "saving the window approved the session")
-        let again = try await MCPServerCoreTests.call(core, fresh, "request_exposure", ["connection": "c1", "database": "shop", "collections": ["secrets"]])
-        XCTAssertTrue(again.text.contains("already_exposed"), again.text)
-        XCTAssertEqual(host.exposureRequests.count, 2, "nothing asked for what is already exposed")
+        let otherSession = try await MCPServerCoreTests.call(core, session, "find", ["connection": "c1", "database": "shop", "collection": "secrets"])
+        XCTAssertTrue(otherSession.isError, "allowed for one session only")
+        let again = try await MCPServerCoreTests.call(core, fresh, "request_access", ["connection": "c1", "database": "shop", "collections": ["secrets"]])
+        XCTAssertTrue(again.text.contains("already_allowed"), again.text)
+        XCTAssertEqual(host.accessRequests.count, 2, "nothing asked for what is already allowed")
+        let sessionList = try await MCPServerCoreTests.call(core, fresh, "list_collections", ["connection": "c1", "database": "shop"])
+        XCTAssertTrue(sessionList.text.contains(#"{"access":"session","estimatedCount":1,"name":"secrets"}"#), sessionList.text)
 
-        // Refused by the user: an error the agent can read, and the next session asks again.
-        host.answer = false
-        let reopened = await core.handle(body: MCPServerCoreTests.request(1, "initialize"), client: "test", sessionId: nil)
-        let session2 = try XCTUnwrap(reopened.sessionId)
-        let refused = try await MCPServerCoreTests.call(core, session2, "find", target)
-        XCTAssertTrue(refused.isError)
-        XCTAssertTrue(refused.text.contains("refusé"))
+        // Allowed for good: every later session reads it without asking.
+        host.accessAnswer = .granted(collections: ["secrets"], always: true, missing: [])
+        let thirdReply = await core.handle(body: MCPServerCoreTests.request(1, "initialize"), client: "test", sessionId: nil)
+        let third = try XCTUnwrap(thirdReply.sessionId)
+        let always = try await MCPServerCoreTests.call(core, third, "request_access", ["connection": "c1", "database": "shop", "collections": ["secrets"]])
+        XCTAssertTrue(always.text.contains("\"duration\":\"always\""), always.text)
+        let laterReply = await core.handle(body: MCPServerCoreTests.request(1, "initialize"), client: "test", sessionId: nil)
+        let later = try XCTUnwrap(laterReply.sessionId)
+        let laterRead = try await MCPServerCoreTests.call(core, later, "count", ["connection": "c1", "database": "shop", "collection": "secrets"])
+        XCTAssertFalse(laterRead.isError, laterRead.text)
+        XCTAssertEqual(host.accessRequests.count, 3)
+
+        // Closed: the agent is told to ask for it to be opened.
+        host.open = false
+        let closed = try await MCPServerCoreTests.call(core, later, "find", target)
+        XCTAssertTrue(closed.isError)
+        XCTAssertTrue(closed.text.contains("open_connection"), closed.text)
     }
 }
 
@@ -523,24 +539,20 @@ final class AgentEndToEndTests: XCTestCase {
 final class FakeHost: AgentHost {
     private let lock = NSLock()
     var open = false
-    var answer = true
-    /// Whether the first approval allows writing, when the connection does.
-    var grantsWrite = false
     var writeAccess: AgentWriteAccess = .refused("connexion de PRODUCTION")
     var approvesWrite = true
     var confirms = true
     var limits = AgentLimits()
-    private(set) var approvals = 0
     private(set) var writeApprovals = 0
     private(set) var confirmations: [AgentWriteRequest] = []
     private(set) var finished: [AgentActivity] = []
+    private(set) var remembered: Set<String> = []
     var scope: [String: Set<String>] = ["shop": ["orders", "customers"]]
-    /// The user's answer to an exposure request, and the collections they leave checked when they save.
-    var exposureAnswer: AgentExposureAnswer = .refused
-    var exposes: Set<String> = []
-    private(set) var exposureRequests: [AgentExposureRequest] = []
+    /// The user's answer to an access request; allowed for good, the collections join the scope.
+    var accessAnswer: AgentAccessAnswer = .refused
+    private(set) var accessRequests: [AgentAccessRequest] = []
 
-    func agentConnections() async -> [AgentConnectionInfo] {
+    func agentConnections(client: String) async -> [AgentConnectionInfo] {
         [AgentConnectionInfo(id: "c1", name: "Shop prod", folder: nil, production: true, readOnly: false, open: lock.withLock { open })]
     }
 
@@ -548,19 +560,15 @@ final class FakeHost: AgentHost {
         connection == "c1" ? AgentScope(collections: lock.withLock { scope }) : nil
     }
 
-    func agentRequestExposure(client: String, connection: AgentConnectionInfo, request: AgentExposureRequest) async -> AgentExposureAnswer {
-        lock.withLock {
-            exposureRequests.append(request)
-            if case .saved = exposureAnswer { scope[request.database, default: []].formUnion(exposes) }
-            return exposureAnswer
-        }
+    func agentRemember(client: String, connection: String) {
+        lock.withLock { _ = remembered.insert(connection) }
     }
 
-    func agentApprove(client: String, connection: AgentConnectionInfo, writable: Bool) async -> AgentGrant {
+    func agentRequestAccess(client: String, connection: AgentConnectionInfo, request: AgentAccessRequest) async -> AgentAccessAnswer {
         lock.withLock {
-            approvals += 1
-            guard answer else { return .refused }
-            return writable && grantsWrite ? .readWrite : .read
+            accessRequests.append(request)
+            if case .granted(let collections, true, _) = accessAnswer { scope[request.database, default: []].formUnion(collections) }
+            return accessAnswer
         }
     }
 

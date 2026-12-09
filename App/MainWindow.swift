@@ -4330,44 +4330,6 @@ extension MainWindowController: AgentWindowHost {
         askWhenFree(agentQuestions.removeFirst())
     }
 
-    func agentAskApproval(client: String, favorite: Favorite, collections: Int, writable: Bool, done: @escaping (AgentGrant) -> Void) {
-        askWhenFree { [weak self] in
-            guard let self, let window = self.window else { return done(.refused) }
-            let alert = NSAlert()
-            alert.alertStyle = favorite.production ? .warning : .informational
-            let checked = countText(collections, one: String(localized: "collection cochée"), many: String(localized: "collections cochées"))
-            var lines: [String]
-            if writable {
-                alert.messageText = String(localized: "« \(client) » veut accéder à « \(favorite.name) »")
-                lines = [
-                    String(localized: "\(checked). Cette connexion permet aux agents d’écrire : chaque écriture est journalisée et peut être annulée depuis l’historique des écritures, et chaque suppression vous sera demandée."),
-                    String(localized: "L’accord vaut jusqu’à la fin de la session de l’agent ou la déconnexion."),
-                ]
-                alert.addButton(withTitle: String(localized: "Autoriser lecture et écriture"))
-                alert.addButton(withTitle: String(localized: "Lecture seule"))
-            } else {
-                alert.messageText = String(localized: "« \(client) » veut lire « \(favorite.name) »")
-                lines = [
-                    String(localized: "En lecture seule, \(checked). L’accord vaut jusqu’à la fin de la session de l’agent ou la déconnexion."),
-                ]
-                alert.addButton(withTitle: String(localized: "Autoriser"))
-            }
-            if favorite.production { lines.insert(String(localized: "Connexion de PRODUCTION."), at: 0) }
-            alert.informativeText = lines.joined(separator: "\n\n")
-            let refuse = alert.addButton(withTitle: String(localized: "Refuser"))
-            refuse.keyEquivalent = "\u{1b}"
-            alert.buttons.first?.keyEquivalent = ""
-            self.presentAgentQuestion(alert, on: window) { response in
-                switch response {
-                case .alertFirstButtonReturn: done(writable ? .readWrite : .read)
-                case .alertSecondButtonReturn where writable: done(.read)
-                default: done(.refused)
-                }
-                self.nextAgentQuestion()
-            }
-        }
-    }
-
     func agentAskWrite(client: String, favorite: Favorite, done: @escaping (Bool) -> Void) {
         askWhenFree { [weak self] in
             guard let self, let window = self.window else { return done(false) }
@@ -4426,7 +4388,7 @@ extension MainWindowController: AgentWindowHost {
             alert.alertStyle = favorite.production ? .warning : .informational
             alert.messageText = String(localized: "« \(client) » demande d’ouvrir « \(favorite.name) »")
             alert.informativeText = (favorite.production ? String(localized: "Connexion de PRODUCTION.") + "\n\n" : "")
-                + String(localized: "L’agent pourra ensuite lire, en lecture seule, les collections cochées pour cette connexion, jusqu’à la fin de sa session ou la déconnexion.")
+                + String(localized: "L’agent verra ses bases et ses collections, et vous demandera l’accès à celles qu’il veut lire, sauf celles toujours autorisées.")
             alert.addButton(withTitle: String(localized: "Ouvrir"))
             let refuse = alert.addButton(withTitle: String(localized: "Refuser"))
             refuse.keyEquivalent = "\u{1b}"
@@ -4580,43 +4542,99 @@ extension MainWindowController: AgentWindowHost {
         }
     }
 
-    func agentRequestExposure(client: String, favorite: Favorite, request: AgentExposureRequest, done: @escaping (AgentExposureAnswer) -> Void) {
+    func agentAskAccess(client: String, favorite: Favorite, request: AgentAccessRequest, done: @escaping (AgentAccessAnswer) -> Void) {
         askWhenFree { [weak self] in
-            guard let self, let window = self.window, self.agentIsOpen(favorite.id) else {
+            guard let self, self.window != nil, self.agentIsOpen(favorite.id) else {
                 done(.failed(String(localized: "« \(favorite.name) » est fermée dans Lucarne.")))
                 self?.nextAgentQuestion()
                 return
             }
-            self.loadExposureListing(favorite.id) { listing in
-                guard let listing else {
-                    done(.failed(String(localized: "La liste des collections n’a pas pu être lue.")))
-                    self.nextAgentQuestion()
-                    return
-                }
-                let existing = Set(listing[request.database] ?? [])
+            self.loadCollections(connection: favorite.id, database: request.database) { names in
+                let existing = Set(names ?? [])
+                let present = request.collections.filter { existing.contains($0) }
                 let missing = request.collections.filter { !existing.contains($0) }
-                guard missing.count < request.collections.count else {
+                guard !present.isEmpty else {
                     done(.failed(String(localized: "Aucune de ces collections n’existe dans « \(request.database) » : \(missing.joined(separator: ", ")).")))
                     self.nextAgentQuestion()
                     return
                 }
                 // Another sheet may have come while the list loaded: wait for it again.
-                self.askWhenFree {
-                    let asked = AgentExposureSheet.Request(
-                        client: client, database: request.database, collections: Set(request.collections).subtracting(missing),
-                        reason: request.reason
-                    )
-                    AgentNotifier.shared.questionShown(
-                        title: String(localized: "« \(client) » demande l’accès à des collections"),
-                        body: String(localized: "Sur « \(favorite.name) », base « \(request.database) ».")
-                    )
-                    AgentExposureSheet.present(favorite: favorite, listing: listing, on: window, request: asked) { saved in
-                        AgentNotifier.shared.questionAnswered()
-                        done(saved ? .saved(missing: missing) : .refused)
-                        self.nextAgentQuestion()
-                    }
-                }
+                self.askWhenFree { self.showAccessQuestion(client: client, favorite: favorite, request: request, present: present, missing: missing, done: done) }
             }
+        }
+    }
+
+    /// The access question: a box per collection, checked unless the connection is PRODUCTION, and « Autoriser tout
+    /// le temps », never checked by default and absent on PRODUCTION. Return answers Refuser.
+    private func showAccessQuestion(
+        client: String, favorite: Favorite, request: AgentAccessRequest, present: [String], missing: [String],
+        done: @escaping (AgentAccessAnswer) -> Void
+    ) {
+        guard let window else { return done(.refused) }
+        let alert = NSAlert()
+        alert.alertStyle = favorite.production ? .warning : .informational
+        alert.messageText = String(localized: "« \(client) » demande à lire des collections de « \(favorite.name) »")
+        var lines: [String] = []
+        if favorite.production { lines.append(String(localized: "Connexion de PRODUCTION.")) }
+        lines.append(String(localized: "Base « \(request.database) ». Cochez les collections que l’agent peut lire, en lecture seule, jusqu’à la fin de sa session."))
+        if !missing.isEmpty {
+            lines.append(String(localized: "Absentes du serveur : \(missing.joined(separator: ", "))."))
+        }
+        alert.informativeText = lines.joined(separator: "\n\n")
+
+        let validate = alert.addButton(withTitle: String(localized: "Valider"))
+        validate.keyEquivalent = ""
+        let refuse = alert.addButton(withTitle: String(localized: "Refuser"))
+        refuse.keyEquivalent = "\r"
+        let choice = AccessChoice(validate: validate)
+        let boxes = present.map { name in
+            let box = NSButton(checkboxWithTitle: "\(request.database).\(name)", target: choice, action: #selector(AccessChoice.changed(_:)))
+            box.state = favorite.production ? .off : .on
+            return box
+        }
+        choice.boxes = boxes
+        choice.changed(nil)
+        var views: [NSView] = boxes
+        if let reason = request.reason {
+            let label = NSTextField(wrappingLabelWithString: String(localized: "Selon l’agent : « \(reason) »"))
+            label.font = .systemFont(ofSize: 11)
+            label.textColor = .secondaryLabelColor
+            views.append(label)
+        }
+        var always: NSButton?
+        if !favorite.production {
+            let box = NSButton(checkboxWithTitle: String(localized: "Autoriser tout le temps, pour tous les agents"), target: nil, action: nil)
+            box.state = .off
+            always = box
+            views.append(box)
+        }
+        let stack = NSStackView(views: views)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.setCustomSpacing(12, after: boxes.last ?? stack)
+        let size = stack.fittingSize
+        stack.frame = NSRect(x: 0, y: 0, width: max(320, size.width), height: size.height)
+        alert.accessoryView = stack
+
+        presentAgentQuestion(alert, on: window) { [weak self] response in
+            withExtendedLifetime(choice) {}
+            defer { self?.nextAgentQuestion() }
+            guard response == .alertFirstButtonReturn else { return done(.refused) }
+            let allowed = zip(present, boxes).filter { $0.1.state == .on }.map(\.0)
+            guard !allowed.isEmpty else { return done(.refused) }
+            let forGood = always?.state == .on
+            if forGood {
+                var exposure = AgentExposureStore.shared.exposure(favorite.id) ?? AgentExposure()
+                var names = Set(exposure.collections[request.database] ?? [])
+                names.formUnion(allowed)
+                exposure.collections[request.database] = names.sorted()
+                var known = Set(exposure.known[request.database] ?? [])
+                known.formUnion(allowed)
+                exposure.known[request.database] = known.sorted()
+                AgentExposureStore.shared.set(favorite.id, exposure)
+            }
+            done(.granted(collections: allowed, always: forGood, missing: missing))
         }
     }
 }
@@ -4791,5 +4809,19 @@ final class ConnectingPanel: NSVisualEffectView {
     @objc private func cancelClicked(_ sender: Any?) {
         stop()
         onCancel()
+    }
+}
+
+/// Keeps « Valider » enabled only while a collection is checked.
+private final class AccessChoice: NSObject {
+    let validate: NSButton
+    var boxes: [NSButton] = []
+
+    init(validate: NSButton) {
+        self.validate = validate
+    }
+
+    @objc func changed(_ sender: Any?) {
+        validate.isEnabled = boxes.contains { $0.state == .on }
     }
 }

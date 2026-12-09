@@ -615,7 +615,6 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
         var children: [Item] = []
         var checked = false
         var isNew = false
-        var isRequested = false
         init(database: String, collection: String?) {
             self.database = database
             self.collection = collection
@@ -635,31 +634,15 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
     )
     private static var current: AgentExposureSheet?
 
-    /// Collections an agent asked for: checked when the window opens, and marked.
-    struct Request {
-        let client: String
-        let database: String
-        let collections: Set<String>
-        let reason: String?
-    }
-
-    private let request: Request?
-    private var done: ((Bool) -> Void)?
-
-    /// `listing`: every database with its collections, as the server lists them now. `done` tells whether the user
-    /// saved.
-    static func present(
-        favorite: Favorite, listing: [String: [String]], on window: NSWindow, request: Request? = nil, done: ((Bool) -> Void)? = nil
-    ) {
-        let sheet = AgentExposureSheet(favorite: favorite, listing: listing, request: request)
-        sheet.done = done
+    /// `listing`: every database with its collections, as the server lists them now.
+    static func present(favorite: Favorite, listing: [String: [String]], on window: NSWindow) {
+        let sheet = AgentExposureSheet(favorite: favorite, listing: listing)
         current = sheet
         sheet.run(on: window)
     }
 
-    private init(favorite: Favorite, listing: [String: [String]], request: Request?) {
+    private init(favorite: Favorite, listing: [String: [String]]) {
         self.favorite = favorite
-        self.request = request
         super.init()
         let exposure = AgentExposureStore.shared.exposure(favorite.id) ?? AgentExposure()
         write = exposure.write == true && !favorite.production && !favorite.readOnly
@@ -670,8 +653,7 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
             let checked = Set(exposure.collections[database] ?? [])
             root.children = (listing[database] ?? []).sorted().map { name in
                 let item = Item(database: database, collection: name)
-                item.isRequested = request?.database == database && request?.collections.contains(name) == true
-                item.checked = checked.contains(name) || item.isRequested
+                item.checked = checked.contains(name)
                 item.isNew = !firstTime && !known.contains(name)
                 return item
             }
@@ -701,21 +683,15 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
         let none = NSButton(title: String(localized: "Tout décocher"), target: self, action: #selector(uncheckAll(_:)))
         summary.font = .systemFont(ofSize: 11)
         summary.textColor = .secondaryLabelColor
-        let cancel = NSButton(
-            title: request == nil ? String(localized: "Annuler") : String(localized: "Refuser"), target: self, action: #selector(cancel(_:))
-        )
+        let cancel = NSButton(title: String(localized: "Annuler"), target: self, action: #selector(cancel(_:)))
         cancel.keyEquivalent = "\u{1b}"
-        let save = NSButton(
-            title: request == nil ? String(localized: "Enregistrer") : String(localized: "Valider"), target: self, action: #selector(save(_:))
-        )
+        let save = NSButton(title: String(localized: "Enregistrer"), target: self, action: #selector(save(_:)))
         save.keyEquivalent = "\r"
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
         let buttons = NSStackView(views: [all, none, summary, spacer, cancel, save])
 
-        let title = NSTextField(wrappingLabelWithString: request.map {
-            String(localized: "« \($0.client) » demande l’accès à \($0.collections.count) collection(s) de « \(favorite.name) »")
-        } ?? String(localized: "Collections de « \(favorite.name) » exposées aux agents"))
+        let title = NSTextField(wrappingLabelWithString: String(localized: "Collections de « \(favorite.name) » exposées aux agents"))
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         let info = NSTextField(wrappingLabelWithString: favorite.production
             ? String(localized: "Connexion de PRODUCTION. Les agents ne liront que les collections cochées, en lecture seule. Évitez les collections qui contiennent des données personnelles si votre modèle n’est pas couvert pour ces données.")
@@ -741,25 +717,13 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
         let accessRow = NSStackView(views: [access, accessHelp])
         accessRow.alignment = .centerY
         accessRow.spacing = 10
-        // The agent's own words, quoted as such.
-        var asked: [NSView] = []
-        if let request {
-            var text = String(localized: "Les collections demandées sont cochées et marquées. Décochez celles que vous ne voulez pas exposer, puis validez.")
-            if let reason = request.reason {
-                text = String(localized: "Motif donné par l’agent : « \(reason) »") + "\n" + text
-            }
-            let label = NSTextField(wrappingLabelWithString: text)
-            label.font = .systemFont(ofSize: 11)
-            asked = [label]
-        }
-        let views = [title] + asked + [info, accessRow, filter, scroll, buttons]
-        let stack = NSStackView(views: views)
+        let stack = NSStackView(views: [title, info, accessRow, filter, scroll, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
         stack.translatesAutoresizingMaskIntoConstraints = false
-        for view in views {
+        for view in [title, info, accessRow, filter, scroll, buttons] {
             view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
         }
         scroll.setContentHuggingPriority(.init(1), for: .vertical)
@@ -781,18 +745,10 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
         self.panel = panel
         outline.reloadData()
         outline.expandItem(nil, expandChildren: true)
-        if let first = (0 ..< outline.numberOfRows).first(where: { (outline.item(atRow: $0) as? Item)?.isRequested == true }) {
-            outline.scrollRowToVisible(min(first + 3, outline.numberOfRows - 1))
-            outline.scrollRowToVisible(max(first - 1, 0))
-        }
         updateSummary()
         window.beginSheet(panel) { [weak self] response in
             defer { Self.current = nil }
-            guard let self else { return }
-            guard response == .OK else {
-                self.done?(false)
-                return
-            }
+            guard let self, response == .OK else { return }
             var exposure = AgentExposure()
             exposure.write = self.write ? true : nil
             for root in self.roots {
@@ -801,7 +757,6 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
                 if !checked.isEmpty { exposure.collections[root.database] = checked }
             }
             AgentExposureStore.shared.set(self.favorite.id, exposure)
-            self.done?(true)
         }
     }
 
@@ -909,8 +864,7 @@ final class AgentExposureSheet: NSObject, NSOutlineViewDataSource, NSOutlineView
             box.target = owner
             box.action = #selector(AgentExposureSheet.toggled(_:))
             if let collection = item.collection {
-                box.title = item.isRequested ? String(localized: "\(collection) — demandée")
-                    : item.isNew ? String(localized: "\(collection) — nouvelle") : collection
+                box.title = item.isNew ? String(localized: "\(collection) — nouvelle") : collection
                 box.allowsMixedState = false
                 box.state = item.checked ? .on : .off
                 box.font = .systemFont(ofSize: 13)

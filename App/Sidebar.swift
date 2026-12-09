@@ -355,7 +355,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             cell.count.stringValue = ""
             cell.showsProduction = node.production && !nameMentionsProduction(node.name)
             let look = agentLook(node.id)
-            cell.agentIcon.isHidden = !look.exposed
+            cell.agentIcon.isHidden = !(look.exposed || look.approved || look.reading)
             cell.agentIcon.image = symbol(
                 look.writing ? "pencil.circle.fill"
                     : look.reading ? "antenna.radiowaves.left.and.right.circle.fill" : "antenna.radiowaves.left.and.right",

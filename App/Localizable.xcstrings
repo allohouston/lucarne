@@ -507,42 +507,12 @@
         }
       }
     },
-    "La liste des collections n’a pas pu être lue." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The list of collections could not be read."
-          }
-        }
-      }
-    },
     "Aucune de ces collections n’existe dans « %@ » : %@." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "None of these collections exists in “%@”: %@."
-          }
-        }
-      }
-    },
-    "« %@ » demande l’accès à des collections" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@” asks for access to collections"
-          }
-        }
-      }
-    },
-    "Sur « %@ », base « %@ »." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "On “%@”, database “%@”."
           }
         }
       }
@@ -557,42 +527,62 @@
         }
       }
     },
-    "« %@ » demande l’accès à %lld collection(s) de « %@ »" : {
+    "L’agent verra ses bases et ses collections, et vous demandera l’accès à celles qu’il veut lire, sauf celles toujours autorisées." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@” asks for access to %lld collection(s) of “%@”"
+            "value" : "The agent will see its databases and collections, and will ask you for access to those it wants to read, except those always allowed."
           }
         }
       }
     },
-    "Les collections demandées sont cochées et marquées. Décochez celles que vous ne voulez pas exposer, puis validez." : {
+    "« %@ » demande à lire des collections de « %@ »" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The requested collections are checked and marked. Uncheck those you do not want to expose, then approve."
+            "value" : "“%@” asks to read collections of “%@”"
           }
         }
       }
     },
-    "Motif donné par l’agent : « %@ »" : {
+    "Base « %@ ». Cochez les collections que l’agent peut lire, en lecture seule, jusqu’à la fin de sa session." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reason given by the agent: “%@”"
+            "value" : "Database “%@”. Check the collections the agent may read, read-only, until the end of its session."
           }
         }
       }
     },
-    "%@ — demandée" : {
+    "Absentes du serveur : %@." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ — requested"
+            "value" : "Not on the server: %@."
+          }
+        }
+      }
+    },
+    "Selon l’agent : « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "According to the agent: “%@”"
+          }
+        }
+      }
+    },
+    "Autoriser tout le temps, pour tous les agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always allow, for every agent"
           }
         }
       }
@@ -18029,16 +18019,6 @@
         }
       }
     },
-    "En lecture seule, %@. L’accord vaut jusqu’à la fin de la session de l’agent ou la déconnexion." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Read-only, %@. The approval lasts until the agent’s session ends or the connection closes."
-          }
-        }
-      }
-    },
     "Enregistrer la requête (⇧⌘S)" : {
       "localizations" : {
         "en" : {
@@ -18395,16 +18375,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Readable by an agent for this session"
-          }
-        }
-      }
-    },
-    "L’agent pourra ensuite lire, en lecture seule, les collections cochées pour cette connexion, jusqu’à la fin de sa session ou la déconnexion." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The agent will then be able to read the checked collections of this connection, read-only, until its session ends or the connection closes."
           }
         }
       }
@@ -18959,32 +18929,12 @@
         }
       }
     },
-    "collection cochée" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "checked collection"
-          }
-        }
-      }
-    },
     "collections" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "collections"
-          }
-        }
-      }
-    },
-    "collections cochées" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "checked collections"
           }
         }
       }
@@ -19195,16 +19145,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” asks to open “%@”"
-          }
-        }
-      }
-    },
-    "« %@ » veut lire « %@ »" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@” wants to read “%@”"
           }
         }
       }
@@ -19639,16 +19579,6 @@
         }
       }
     },
-    "%@. Cette connexion permet aux agents d’écrire : chaque écriture est journalisée et peut être annulée depuis l’historique des écritures, et chaque suppression vous sera demandée." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@. This connection lets agents write: each write is journaled and can be undone from the write history, and each delete will be asked for."
-          }
-        }
-      }
-    },
     "Accès des agents" : {
       "localizations" : {
         "en" : {
@@ -19665,16 +19595,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Undoing an insert deletes the documents it added."
-          }
-        }
-      }
-    },
-    "Autoriser lecture et écriture" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allow Reading and Writing"
           }
         }
       }
@@ -19769,16 +19689,6 @@
         }
       }
     },
-    "L’accord vaut jusqu’à la fin de la session de l’agent ou la déconnexion." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The approval lasts until the agent’s session ends or the connection closes."
-          }
-        }
-      }
-    },
     "Modifier" : {
       "localizations" : {
         "en" : {
@@ -19855,16 +19765,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "read and write"
-          }
-        }
-      }
-    },
-    "« %@ » veut accéder à « %@ »" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%1$@” wants to access “%2$@”"
           }
         }
       }

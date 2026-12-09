@@ -108,6 +108,29 @@ final class AgentExposureStore {
     }
 }
 
+// MARK: - Connections a client used
+
+/// The connections each client used, by client name: an agent still sees them once closed, and may ask to open them
+/// again. Kept in the preferences.
+final class AgentKnownConnections {
+    static let shared = AgentKnownConnections()
+    private static let key = "agents.knownConnections"
+
+    private var stored: [String: [String]]
+
+    private init() {
+        stored = UserDefaults.standard.dictionary(forKey: Self.key) as? [String: [String]] ?? [:]
+    }
+
+    func ids(for client: String) -> Set<String> { Set(stored[client] ?? []) }
+
+    func add(_ id: String, for client: String) {
+        guard !(stored[client] ?? []).contains(id) else { return }
+        stored[client, default: []].append(id)
+        UserDefaults.standard.set(stored, forKey: Self.key)
+    }
+}
+
 // MARK: - Clients and their tokens
 
 /// A client allowed to connect (« Claude Code de Victor »). Only a hash of its token is kept: the token is shown
@@ -250,14 +273,12 @@ protocol AgentWindowHost: AnyObject {
     var agentFavorites: [Favorite] { get }
     func agentFolderName(_ favorite: Favorite) -> String?
     func agentIsOpen(_ id: String) -> Bool
-    /// Asks once: may `client` read `favorite` for this session, and write to it when `writable`?
-    func agentAskApproval(client: String, favorite: Favorite, collections: Int, writable: Bool, done: @escaping (AgentGrant) -> Void)
     /// A session that reads asks to write from now on.
     func agentAskWrite(client: String, favorite: Favorite, done: @escaping (Bool) -> Void)
     /// A delete, or a write above the limit.
     func agentConfirmWrite(client: String, favorite: Favorite, request: AgentWriteRequest, done: @escaping (Bool) -> Void)
-    /// The exposure window of `favorite`, with the collections an agent asks for checked.
-    func agentRequestExposure(client: String, favorite: Favorite, request: AgentExposureRequest, done: @escaping (AgentExposureAnswer) -> Void)
+    /// May `client` read these collections of `favorite`, for the session or always?
+    func agentAskAccess(client: String, favorite: Favorite, request: AgentAccessRequest, done: @escaping (AgentAccessAnswer) -> Void)
     /// Asks to open `favorite` for `client`, then opens it (passphrase included) and reports the outcome.
     func agentAskOpen(client: String, favorite: Favorite, done: @escaping (AgentOpenResult) -> Void)
     func agentStateChanged()
@@ -512,10 +533,12 @@ final class MCPController: NSObject, AgentHost {
 
     // MARK: AgentHost (called off the main thread)
 
-    func agentConnections() async -> [AgentConnectionInfo] {
+    /// The open connections, and the closed ones this client used before.
+    func agentConnections(client: String) async -> [AgentConnectionInfo] {
         await MainActor.run {
             guard let window else { return [] }
-            return window.agentFavorites.filter { AgentExposureStore.shared.isExposed($0.id) }.map { favorite in
+            let known = AgentKnownConnections.shared.ids(for: client)
+            return window.agentFavorites.filter { window.agentIsOpen($0.id) || known.contains($0.id) }.map { favorite in
                 AgentConnectionInfo(
                     id: favorite.id, name: favorite.name, folder: window.agentFolderName(favorite), production: favorite.production,
                     readOnly: favorite.readOnly,
@@ -557,17 +580,14 @@ final class MCPController: NSObject, AgentHost {
         }
     }
 
-    func agentApprove(client: String, connection: AgentConnectionInfo, writable: Bool) async -> AgentGrant {
-        await ask(connection, fallback: .refused) { window, favorite, done in
-            let count = AgentExposureStore.shared.exposure(connection.id)?.count ?? 0
-            window.agentAskApproval(client: client, favorite: favorite, collections: count, writable: writable, done: done)
-        }
+    func agentRemember(client: String, connection: String) {
+        DispatchQueue.main.async { AgentKnownConnections.shared.add(connection, for: client) }
     }
 
     /// Choosing in a list takes longer than a yes or no: five minutes.
-    func agentRequestExposure(client: String, connection: AgentConnectionInfo, request: AgentExposureRequest) async -> AgentExposureAnswer {
+    func agentRequestAccess(client: String, connection: AgentConnectionInfo, request: AgentAccessRequest) async -> AgentAccessAnswer {
         await ask(connection, fallback: .timeout, timeout: 300) { window, favorite, done in
-            window.agentRequestExposure(client: client, favorite: favorite, request: request, done: done)
+            window.agentAskAccess(client: client, favorite: favorite, request: request, done: done)
         }
     }
 
@@ -577,7 +597,7 @@ final class MCPController: NSObject, AgentHost {
 
     func agentOffersWrites() async -> Bool {
         await MainActor.run {
-            (window?.agentFavorites ?? []).contains { AgentExposureStore.shared.isExposed($0.id) && writeAccess($0.id) == .allowed }
+            (window?.agentFavorites ?? []).contains { (window?.agentIsOpen($0.id) ?? false) && writeAccess($0.id) == .allowed }
         }
     }
 

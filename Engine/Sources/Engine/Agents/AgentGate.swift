@@ -218,8 +218,21 @@ public enum AgentGate {
         ]
     }
 
+    /// The names of the databases, without their size: run on admin.
+    public static let listDatabasesCommand: Document = ["listDatabases": 1, "nameOnly": true, "authorizedDatabases": true]
+
+    /// The names of the collections of a database.
+    public static let listCollectionsCommand: Document = [
+        "listCollections": 1, "nameOnly": true, "authorizedCollections": true, "cursor": ["batchSize": Int(10_000)] as Document,
+    ]
+
+    /// Databases an agent never sees.
+    public static let systemDatabases: Set<String> = ["admin", "local", "config"]
+
     /// The commands this file builds: what `SwiftEngine.agentCommand` accepts, and nothing more.
-    static let commandNames: Set<String> = ["find", "count", "distinct", "aggregate", "listIndexes", "explain"]
+    static let commandNames: Set<String> = [
+        "find", "count", "distinct", "aggregate", "listIndexes", "explain", "listDatabases", "listCollections",
+    ]
 }
 
 private extension Document {
