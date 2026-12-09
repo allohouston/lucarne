@@ -101,9 +101,9 @@ final class MCPServerCoreTests: XCTestCase {
         let tools = try XCTUnwrap((Self.object(listed.body)["result"] as? [String: Any])?["tools"] as? [[String: Any]])
         XCTAssertEqual(Set(tools.compactMap { $0["name"] as? String }), [
             "list_connections", "open_connection", "list_databases", "list_collections", "find", "count", "distinct",
-            "aggregate", "schema", "list_indexes", "explain",
+            "aggregate", "schema", "list_indexes", "explain", "request_exposure",
         ])
-        for tool in tools {
+        for tool in tools where tool["name"] as? String != "request_exposure" {
             XCTAssertEqual((tool["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool, true)
         }
 
@@ -124,6 +124,23 @@ final class MCPServerCoreTests: XCTestCase {
         let ended = await core.handle(body: Self.request(4, "tools/list"), client: "test", sessionId: session)
         XCTAssertEqual(ended.status, 404)
         XCTAssertGreaterThanOrEqual(host.finished.count, 3, "every call is logged")
+    }
+
+    func testExposureRequestNeedsAnOpenConnectionAndNames() async throws {
+        let host = FakeHost()
+        let core = MCPServerCore(engine: SwiftEngine(journalURL: nil), host: host, version: "1.0")
+        let opened = await core.handle(body: Self.request(1, "initialize"), client: "test", sessionId: nil)
+        let session = try XCTUnwrap(opened.sessionId)
+        let closed = try await Self.call(core, session, "request_exposure", ["connection": "c1", "database": "shop", "collections": ["secrets"]])
+        XCTAssertTrue(closed.isError)
+        XCTAssertTrue(closed.text.contains("open_connection"), closed.text)
+        let empty = try await Self.call(core, session, "request_exposure", ["connection": "c1", "database": "shop", "collections": [String]()])
+        XCTAssertTrue(empty.isError)
+        let hidden = try await Self.call(core, session, "request_exposure", ["connection": "other", "database": "shop", "collections": ["x"]])
+        XCTAssertTrue(hidden.isError, "only connections the agent can already see")
+        XCTAssertTrue(host.exposureRequests.isEmpty)
+        let listed = await core.handle(body: Self.request(2, "tools/list"), client: "test", sessionId: session)
+        XCTAssertTrue(String(data: listed.body ?? Data(), encoding: .utf8)?.contains("\"request_exposure\"") == true)
     }
 
     func testDatabaseContentIsTaggedAsUntrusted() throws {
@@ -445,6 +462,8 @@ final class AgentEndToEndTests: XCTestCase {
         XCTAssertTrue(lookup.isError)
         let secrets = try await MCPServerCoreTests.call(core, session, "find", ["connection": "c1", "database": "shop", "collection": "secrets"])
         XCTAssertTrue(secrets.isError)
+        XCTAssertTrue(secrets.text.contains("request_exposure"), secrets.text)
+
         let collections = try await direct["shop"].listCollections().map(\.name)
         XCTAssertFalse(collections.contains("stolen"))
         let unchanged = try await orders.count()
@@ -461,6 +480,34 @@ final class AgentEndToEndTests: XCTestCase {
         let listed = try await MCPServerCoreTests.call(core, session, "list_collections", ["connection": "c1", "database": "shop"])
         XCTAssertTrue(listed.text.contains("\"estimatedCount\":150"), listed.text)
         XCTAssertFalse(listed.text.contains("secrets"))
+
+        // Asking for more collections: refused, then saved with one checked, one missing and one left unchecked.
+        let request: [String: Any] = [
+            "connection": "c1", "database": "shop", "collections": ["secrets", "ghost", "customers", "secrets", "audit"],
+            "reason": "Vérifier les cartes enregistrées",
+        ]
+        let refusedExposure = try await MCPServerCoreTests.call(core, session, "request_exposure", request)
+        XCTAssertTrue(refusedExposure.isError)
+        host.exposureAnswer = .saved(missing: ["ghost"])
+        host.exposes = ["secrets"]
+        let freshReply = await core.handle(body: MCPServerCoreTests.request(1, "initialize"), client: "test", sessionId: nil)
+        let fresh = try XCTUnwrap(freshReply.sessionId)
+        let approvalsBefore = host.approvals
+        let answered = try await MCPServerCoreTests.call(core, fresh, "request_exposure", request)
+        XCTAssertFalse(answered.isError, answered.text)
+        let answer = MCPServerCoreTests.object(Data(answered.text.utf8))
+        XCTAssertEqual(answer["exposed"] as? [String], ["secrets", "customers"])
+        XCTAssertEqual(answer["notExposed"] as? [String], ["audit"])
+        XCTAssertEqual(answer["missing"] as? [String], ["ghost"])
+        XCTAssertEqual(host.exposureRequests.last?.collections, ["secrets", "ghost", "customers", "audit"], "duplicates dropped")
+        XCTAssertEqual(host.exposureRequests.last?.reason, "Vérifier les cartes enregistrées")
+        let nowReadable = try await MCPServerCoreTests.call(core, fresh, "find", ["connection": "c1", "database": "shop", "collection": "secrets"])
+        XCTAssertFalse(nowReadable.isError, nowReadable.text)
+        XCTAssertTrue(nowReadable.text.contains("4242"))
+        XCTAssertEqual(host.approvals, approvalsBefore, "saving the window approved the session")
+        let again = try await MCPServerCoreTests.call(core, fresh, "request_exposure", ["connection": "c1", "database": "shop", "collections": ["secrets"]])
+        XCTAssertTrue(again.text.contains("already_exposed"), again.text)
+        XCTAssertEqual(host.exposureRequests.count, 2, "nothing asked for what is already exposed")
 
         // Refused by the user: an error the agent can read, and the next session asks again.
         host.answer = false
@@ -487,13 +534,26 @@ final class FakeHost: AgentHost {
     private(set) var writeApprovals = 0
     private(set) var confirmations: [AgentWriteRequest] = []
     private(set) var finished: [AgentActivity] = []
+    var scope: [String: Set<String>] = ["shop": ["orders", "customers"]]
+    /// The user's answer to an exposure request, and the collections they leave checked when they save.
+    var exposureAnswer: AgentExposureAnswer = .refused
+    var exposes: Set<String> = []
+    private(set) var exposureRequests: [AgentExposureRequest] = []
 
     func agentConnections() async -> [AgentConnectionInfo] {
         [AgentConnectionInfo(id: "c1", name: "Shop prod", folder: nil, production: true, readOnly: false, open: lock.withLock { open })]
     }
 
     func agentScope(for connection: String) async -> AgentScope? {
-        connection == "c1" ? AgentScope(collections: ["shop": ["orders", "customers"]]) : nil
+        connection == "c1" ? AgentScope(collections: lock.withLock { scope }) : nil
+    }
+
+    func agentRequestExposure(client: String, connection: AgentConnectionInfo, request: AgentExposureRequest) async -> AgentExposureAnswer {
+        lock.withLock {
+            exposureRequests.append(request)
+            if case .saved = exposureAnswer { scope[request.database, default: []].formUnion(exposes) }
+            return exposureAnswer
+        }
     }
 
     func agentApprove(client: String, connection: AgentConnectionInfo, writable: Bool) async -> AgentGrant {

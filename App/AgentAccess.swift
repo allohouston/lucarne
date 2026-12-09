@@ -256,6 +256,8 @@ protocol AgentWindowHost: AnyObject {
     func agentAskWrite(client: String, favorite: Favorite, done: @escaping (Bool) -> Void)
     /// A delete, or a write above the limit.
     func agentConfirmWrite(client: String, favorite: Favorite, request: AgentWriteRequest, done: @escaping (Bool) -> Void)
+    /// The exposure window of `favorite`, with the collections an agent asks for checked.
+    func agentRequestExposure(client: String, favorite: Favorite, request: AgentExposureRequest, done: @escaping (AgentExposureAnswer) -> Void)
     /// Asks to open `favorite` for `client`, then opens it (passphrase included) and reports the outcome.
     func agentAskOpen(client: String, favorite: Favorite, done: @escaping (AgentOpenResult) -> Void)
     func agentStateChanged()
@@ -528,9 +530,9 @@ final class MCPController: NSObject, AgentHost {
     }
 
     /// Asks the user through the window, counted as pending meanwhile; `fallback` when the connection is gone, and
-    /// after two minutes without an answer.
+    /// after `timeout` seconds without an answer.
     private func ask<Answer>(
-        _ connection: AgentConnectionInfo, fallback: Answer,
+        _ connection: AgentConnectionInfo, fallback: Answer, timeout: TimeInterval = 120,
         _ question: @escaping (AgentWindowHost, Favorite, @escaping (Answer) -> Void) -> Void
     ) async -> Answer {
         await withCheckedContinuation { continuation in
@@ -550,7 +552,7 @@ final class MCPController: NSObject, AgentHost {
                 self.pending += 1
                 self.changed()
                 question(window, favorite, answer)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 120) { answer(fallback) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { answer(fallback) }
             }
         }
     }
@@ -559,6 +561,13 @@ final class MCPController: NSObject, AgentHost {
         await ask(connection, fallback: .refused) { window, favorite, done in
             let count = AgentExposureStore.shared.exposure(connection.id)?.count ?? 0
             window.agentAskApproval(client: client, favorite: favorite, collections: count, writable: writable, done: done)
+        }
+    }
+
+    /// Choosing in a list takes longer than a yes or no: five minutes.
+    func agentRequestExposure(client: String, connection: AgentConnectionInfo, request: AgentExposureRequest) async -> AgentExposureAnswer {
+        await ask(connection, fallback: .timeout, timeout: 300) { window, favorite, done in
+            window.agentRequestExposure(client: client, favorite: favorite, request: request, done: done)
         }
     }
 

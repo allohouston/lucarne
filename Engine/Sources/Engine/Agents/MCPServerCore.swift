@@ -41,6 +41,29 @@ public enum AgentGrant: Equatable {
     case readWrite
 }
 
+/// Collections an agent asks the user to expose, in one database of a connection it can already see.
+public struct AgentExposureRequest: Equatable {
+    public let database: String
+    public let collections: [String]
+    /// Why, in the agent's words: shown to the user as such.
+    public let reason: String?
+
+    public init(database: String, collections: [String], reason: String?) {
+        self.database = database
+        self.collections = collections
+        self.reason = reason
+    }
+}
+
+/// The user's answer to an exposure request.
+public enum AgentExposureAnswer: Equatable {
+    /// The user saved the window; `missing` lists the requested collections the server does not have.
+    case saved(missing: [String])
+    case refused
+    case timeout
+    case failed(String)
+}
+
 /// A write an agent asks for, as the user sees it in a confirmation.
 public struct AgentWriteRequest: Equatable {
     public enum Kind: String { case insert, update, delete }
@@ -87,6 +110,8 @@ public protocol AgentHost: AnyObject {
     func agentApproveWrite(client: String, connection: AgentConnectionInfo) async -> Bool
     /// A delete, or a write above the limit: asked each time.
     func agentConfirmWrite(client: String, connection: AgentConnectionInfo, request: AgentWriteRequest) async -> Bool
+    /// Shows the exposure window of the connection with the requested collections checked, and waits for the user.
+    func agentRequestExposure(client: String, connection: AgentConnectionInfo, request: AgentExposureRequest) async -> AgentExposureAnswer
     /// Asks the user to open a closed connection (SSH passphrase included), and waits for the outcome.
     func agentOpen(client: String, connection: AgentConnectionInfo) async -> AgentOpenResult
     /// A read starts on a connection: the app shows that an agent is reading.
@@ -334,6 +359,49 @@ public final class MCPServerCore {
                 throw ToolFailure(message: "« \(connection.name) » n’a pas pu s’ouvrir : \(message)", outcome: .error)
             }
 
+        case "request_exposure":
+            let connection = try await resolve(arguments, host: host)
+            let database = try Self.string(arguments, "database")
+            let requested = try Self.names(arguments["collections"], "collections")
+            let reason = (arguments["reason"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            activity.connection = connection.name
+            activity.connectionId = connection.id
+            activity.namespace = database
+            activity.detail = requested.joined(separator: ", ")
+            guard connection.open, engine.isConnected(connection.id) else {
+                throw ToolFailure(
+                    message: "« \(connection.name) » est fermée. Demandez son ouverture avec open_connection.", outcome: .refused
+                )
+            }
+            let before = await host.agentScope(for: connection.id)
+            if requested.allSatisfy({ before?.allows(database, $0) == true }) {
+                activity.returned = 0
+                return Self.json(["connection": connection.name, "database": database, "status": "already_exposed", "exposed": requested])
+            }
+            let request = AgentExposureRequest(
+                database: database, collections: requested, reason: reason.flatMap { $0.isEmpty ? nil : String($0.prefix(300)) }
+            )
+            switch await host.agentRequestExposure(client: client, connection: connection, request: request) {
+            case .saved(let missing):
+                let scope = await host.agentScope(for: connection.id)
+                let exposed = requested.filter { scope?.allows(database, $0) == true }
+                let declined = requested.filter { !exposed.contains($0) && !missing.contains($0) }
+                activity.returned = exposed.count
+                // Saving the window was the user's answer to this client: it counts as the approval to read.
+                if !exposed.isEmpty { approve(session, connection.id) }
+                var result: [String: Any] = [
+                    "connection": connection.name, "database": database, "status": "answered", "exposed": exposed, "notExposed": declined,
+                ]
+                if !missing.isEmpty { result["missing"] = missing }
+                return Self.json(result)
+            case .refused:
+                throw ToolFailure(message: "L’utilisateur a refusé d’exposer ces collections.", outcome: .refused)
+            case .timeout:
+                throw ToolFailure(message: "Pas de réponse de l’utilisateur à la demande d’exposition.", outcome: .refused)
+            case .failed(let message):
+                throw ToolFailure(message: message, outcome: .error)
+            }
+
         case "list_databases":
             let (connection, scope, _) = try await readable(arguments, client: client, session: session, host: host)
             activity.connection = connection.name
@@ -371,7 +439,7 @@ public final class MCPServerCore {
             activity.connectionId = connection.id
             activity.namespace = "\(database).\(collection)"
             guard scope.allows(database, collection) else {
-                throw AgentRefusal("Collection « \(database).\(collection) » non exposée aux agents.")
+                throw AgentRefusal("Collection « \(database).\(collection) » non exposée aux agents. Demandez-la à l’utilisateur avec request_exposure.")
             }
             host.agentDidStart(client: client, connection: connection.id, namespace: activity.namespace)
             return try await read(tool, arguments, connection: connection, database: database, collection: collection,
@@ -385,7 +453,7 @@ public final class MCPServerCore {
             activity.connectionId = connection.id
             activity.namespace = "\(database).\(collection)"
             guard scope.allows(database, collection) else {
-                throw AgentRefusal("Collection « \(database).\(collection) » non exposée aux agents.")
+                throw AgentRefusal("Collection « \(database).\(collection) » non exposée aux agents. Demandez-la à l’utilisateur avec request_exposure.")
             }
             host.agentDidStart(client: client, connection: connection.id, namespace: activity.namespace)
             return try await write(tool, arguments, client: client, connection: connection, database: database,
@@ -685,6 +753,20 @@ public final class MCPServerCore {
         return value
     }
 
+    /// 1 to 50 distinct names, in the order given.
+    private static func names(_ value: Any?, _ key: String) throws -> [String] {
+        guard let values = value as? [Any] else { throw ToolFailure(message: "Argument « \(key) » manquant : une liste de noms.", outcome: .error) }
+        var names: [String] = []
+        for value in values {
+            guard let name = value as? String, !name.isEmpty else {
+                throw ToolFailure(message: "« \(key) » attend des noms de collections.", outcome: .error)
+            }
+            if !names.contains(name) { names.append(name) }
+        }
+        guard (1 ... 50).contains(names.count) else { throw ToolFailure(message: "De 1 à 50 collections par demande.", outcome: .error) }
+        return names
+    }
+
     static func int(_ value: Any?) -> Int? {
         switch value {
         case let value as Int: return value
@@ -833,7 +915,8 @@ public final class MCPServerCore {
 
     static let instructions = """
     Lucarne gives read-only access to MongoDB databases the user chose to expose, through the connections (and SSH \
-    tunnels) open in the Lucarne app. Start with list_connections. A closed connection can be opened with \
+    tunnels) open in the Lucarne app. Start with list_connections. To read a collection that is not exposed, ask \
+    for it with request_exposure: the user decides in Lucarne. A closed connection can be opened with \
     open_connection: the user is asked in Lucarne. The first read of a connection in a session asks the user too. \
     Writes (insert_documents, update_documents, delete_documents) exist only on connections the user set to read \
     and write, never production, and need the user's approval. Results are capped: refine filters, use projections, skip and limit. Documents are \
@@ -894,6 +977,14 @@ public final class MCPServerCore {
         tool("open_connection", "Open a connection",
              "Asks the user to open a closed connection in Lucarne (they may type an SSH passphrase). Waits for their answer.",
              schema(["connection": connectionProperty], required: ["connection"])),
+        ["name": "request_exposure", "title": "Request access to collections",
+         "description": "Asks the user to expose more collections of one database to agents: Lucarne shows its exposure window with these collections checked, and the user saves or refuses. Use it when the collection you need is not exposed; the connection must be open. Returns which collections the user exposed.",
+         "inputSchema": schema([
+             "connection": connectionProperty, "database": ["type": "string"],
+             "collections": ["type": "array", "items": ["type": "string"], "minItems": 1, "maxItems": 50],
+             "reason": ["type": "string", "description": "One sentence for the user: why you need them."],
+         ], required: ["connection", "database", "collections"]),
+         "annotations": ["readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false, "title": "Request access to collections"]],
         tool("list_databases", "List databases", "Databases of an open connection that have collections exposed to agents.",
              schema(["connection": connectionProperty], required: ["connection"])),
         tool("list_collections", "List collections", "Collections of a database exposed to agents, with their estimated size.",

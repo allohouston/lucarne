@@ -4528,7 +4528,7 @@ extension MainWindowController: AgentWindowHost {
     func editAgentExposure(_ id: String) {
         guard let window, let favorite = store.favorites.first(where: { $0.id == id }) else { return }
         window.makeKeyAndOrderFront(nil)
-        guard let rpc, agentIsOpen(id) else {
+        guard rpc != nil, agentIsOpen(id) else {
             let alert = NSAlert()
             alert.messageText = String(localized: "Ouvrez « \(favorite.name) » pour choisir ses collections")
             alert.informativeText = String(localized: "La liste des bases et des collections vient du serveur.")
@@ -4544,13 +4544,23 @@ extension MainWindowController: AgentWindowHost {
             }
             return
         }
+        loadExposureListing(id) { listing in
+            guard let listing else { return }
+            AgentExposureSheet.present(favorite: favorite, listing: listing, on: window)
+        }
+    }
+
+    /// Every database with its collections, as the server lists them now, without the system ones; nil on failure,
+    /// shown in the status bar. Main thread.
+    private func loadExposureListing(_ id: String, done: @escaping ([String: [String]]?) -> Void) {
+        guard let rpc else { return done(nil) }
         showStatus(String(localized: "liste des collections…"), ok: true)
         rpc.request(method: "databases.list", params: ["connection": id]) { [weak self] result in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self else { return done(nil) }
                 guard case .success(let value) = result else {
                     if case .failure(let error) = result { self.showStatus(error.localizedDescription, ok: false) }
-                    return
+                    return done(nil)
                 }
                 let databases = stringList(value).filter { !["admin", "local", "config"].contains($0) }
                 var listing: [String: [String]] = [:]
@@ -4564,7 +4574,47 @@ extension MainWindowController: AgentWindowHost {
                 }
                 group.notify(queue: .main) {
                     self.showStatus(String(localized: "moteur prêt"), ok: true)
-                    AgentExposureSheet.present(favorite: favorite, listing: listing.filter { !$0.value.isEmpty }, on: window)
+                    done(listing.filter { !$0.value.isEmpty })
+                }
+            }
+        }
+    }
+
+    func agentRequestExposure(client: String, favorite: Favorite, request: AgentExposureRequest, done: @escaping (AgentExposureAnswer) -> Void) {
+        askWhenFree { [weak self] in
+            guard let self, let window = self.window, self.agentIsOpen(favorite.id) else {
+                done(.failed(String(localized: "« \(favorite.name) » est fermée dans Lucarne.")))
+                self?.nextAgentQuestion()
+                return
+            }
+            self.loadExposureListing(favorite.id) { listing in
+                guard let listing else {
+                    done(.failed(String(localized: "La liste des collections n’a pas pu être lue.")))
+                    self.nextAgentQuestion()
+                    return
+                }
+                let existing = Set(listing[request.database] ?? [])
+                let missing = request.collections.filter { !existing.contains($0) }
+                guard missing.count < request.collections.count else {
+                    done(.failed(String(localized: "Aucune de ces collections n’existe dans « \(request.database) » : \(missing.joined(separator: ", ")).")))
+                    self.nextAgentQuestion()
+                    return
+                }
+                // Another sheet may have come while the list loaded: wait for it again.
+                self.askWhenFree {
+                    let asked = AgentExposureSheet.Request(
+                        client: client, database: request.database, collections: Set(request.collections).subtracting(missing),
+                        reason: request.reason
+                    )
+                    AgentNotifier.shared.questionShown(
+                        title: String(localized: "« \(client) » demande l’accès à des collections"),
+                        body: String(localized: "Sur « \(favorite.name) », base « \(request.database) ».")
+                    )
+                    AgentExposureSheet.present(favorite: favorite, listing: listing, on: window, request: asked) { saved in
+                        AgentNotifier.shared.questionAnswered()
+                        done(saved ? .saved(missing: missing) : .refused)
+                        self.nextAgentQuestion()
+                    }
                 }
             }
         }

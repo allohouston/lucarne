@@ -497,6 +497,106 @@
         }
       }
     },
+    "« %@ » est fermée dans Lucarne." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is closed in Lucarne."
+          }
+        }
+      }
+    },
+    "La liste des collections n’a pas pu être lue." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The list of collections could not be read."
+          }
+        }
+      }
+    },
+    "Aucune de ces collections n’existe dans « %@ » : %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None of these collections exists in “%@”: %@."
+          }
+        }
+      }
+    },
+    "« %@ » demande l’accès à des collections" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” asks for access to collections"
+          }
+        }
+      }
+    },
+    "Sur « %@ », base « %@ »." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On “%@”, database “%@”."
+          }
+        }
+      }
+    },
+    "Valider" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approve"
+          }
+        }
+      }
+    },
+    "« %@ » demande l’accès à %lld collection(s) de « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” asks for access to %lld collection(s) of “%@”"
+          }
+        }
+      }
+    },
+    "Les collections demandées sont cochées et marquées. Décochez celles que vous ne voulez pas exposer, puis validez." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The requested collections are checked and marked. Uncheck those you do not want to expose, then approve."
+          }
+        }
+      }
+    },
+    "Motif donné par l’agent : « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reason given by the agent: “%@”"
+          }
+        }
+      }
+    },
+    "%@ — demandée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ — requested"
+          }
+        }
+      }
+    },
     "Ouvrir" : {
       "localizations" : {
         "en" : {
