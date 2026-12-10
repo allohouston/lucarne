@@ -103,9 +103,9 @@ final class MCPServerCoreTests: XCTestCase {
         let tools = try XCTUnwrap((Self.object(listed.body)["result"] as? [String: Any])?["tools"] as? [[String: Any]])
         XCTAssertEqual(Set(tools.compactMap { $0["name"] as? String }), [
             "list_connections", "open_connection", "list_databases", "list_collections", "find", "count", "distinct",
-            "aggregate", "schema", "list_indexes", "explain", "request_access",
+            "aggregate", "schema", "list_indexes", "explain", "request_access", "request_write_access",
         ])
-        for tool in tools where tool["name"] as? String != "request_access" {
+        for tool in tools where !["request_access", "request_write_access"].contains(tool["name"] as? String ?? "") {
             XCTAssertEqual((tool["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool, true)
         }
 
@@ -372,6 +372,37 @@ final class AgentEndToEndTests: XCTestCase {
         let revoked = try await MCPServerCoreTests.call(core, third, "delete_documents", target.merging(["filter": ["_id": 200]]) { $1 })
         XCTAssertFalse(revoked.isError, "asks again, and the host approves: \(revoked.text)")
         XCTAssertEqual(host.writeApprovals, 3)
+
+        // Not set to read and write, but not production either: the write tools are listed, list_connections says
+        // so, and request_write_access asks the user with the agent's reason.
+        host.writeAccess = .onRequest
+        let fourth = try await session()
+        let onRequestTools = await names(fourth)
+        XCTAssertTrue(onRequestTools.contains("update_documents"))
+        let listed = try await MCPServerCoreTests.call(core, fourth, "list_connections", [:])
+        XCTAssertTrue(listed.text.contains("\"writes\":\"on_request\""), listed.text)
+        host.approvesWrite = false
+        let denied = try await MCPServerCoreTests.call(core, fourth, "request_write_access", ["connection": "c1", "reason": "Fix the statuses"])
+        XCTAssertTrue(denied.isError)
+        host.approvesWrite = true
+        let allowed = try await MCPServerCoreTests.call(core, fourth, "request_write_access", ["connection": "c1", "reason": "Fix the statuses"])
+        XCTAssertFalse(allowed.isError, allowed.text)
+        XCTAssertTrue(allowed.text.contains("\"status\":\"allowed\""), allowed.text)
+        XCTAssertEqual(host.writeReasons.last, "Fix the statuses")
+        XCTAssertEqual(host.writeApprovals, 5)
+        let afterAsking = try await MCPServerCoreTests.call(core, fourth, "update_documents", target.merging([
+            "filter": ["_id": 300], "update": ["$set": ["status": "x"]],
+        ]) { $1 })
+        XCTAssertFalse(afterAsking.isError, afterAsking.text)
+        XCTAssertEqual(host.writeApprovals, 5, "already allowed for the session")
+
+        // Production again: request_write_access is refused without asking.
+        host.writeAccess = .refused("connexion de PRODUCTION")
+        let fifth = try await session()
+        let never = try await MCPServerCoreTests.call(core, fifth, "request_write_access", ["connection": "c1"])
+        XCTAssertTrue(never.isError)
+        XCTAssertTrue(never.text.contains("PRODUCTION"), never.text)
+        XCTAssertEqual(host.writeApprovals, 5)
     }
 
     func testReadsOnlyExposedCollectionsOnTemporaryMongod() async throws {
@@ -544,6 +575,7 @@ final class FakeHost: AgentHost {
     var confirms = true
     var limits = AgentLimits()
     private(set) var writeApprovals = 0
+    private(set) var writeReasons: [String?] = []
     private(set) var confirmations: [AgentWriteRequest] = []
     private(set) var finished: [AgentActivity] = []
     private(set) var remembered: Set<String> = []
@@ -573,11 +605,12 @@ final class FakeHost: AgentHost {
     }
 
     func agentWriteAccess(for connection: String) async -> AgentWriteAccess { lock.withLock { writeAccess } }
-    func agentOffersWrites() async -> Bool { lock.withLock { writeAccess == .allowed } }
+    func agentOffersWrites() async -> Bool { lock.withLock { writeAccess.possible } }
 
-    func agentApproveWrite(client: String, connection: AgentConnectionInfo) async -> Bool {
+    func agentApproveWrite(client: String, connection: AgentConnectionInfo, reason: String?) async -> Bool {
         lock.withLock {
             writeApprovals += 1
+            writeReasons.append(reason)
             return approvesWrite
         }
     }

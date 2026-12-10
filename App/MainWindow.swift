@@ -4383,7 +4383,7 @@ extension MainWindowController: AgentWindowHost {
         askWhenFree(agentQuestions.removeFirst())
     }
 
-    func agentAskWrite(client: String, favorite: Favorite, done: @escaping (Bool) -> Void) {
+    func agentAskWrite(client: String, favorite: Favorite, reason: String?, enable: Bool, done: @escaping (Bool) -> Void) {
         askWhenFree { [weak self] in
             guard let self, let window = self.window else { return done(false) }
             let alert = NSAlert()
@@ -4393,8 +4393,39 @@ extension MainWindowController: AgentWindowHost {
             let refuse = alert.addButton(withTitle: String(localized: "Refuser"))
             refuse.keyEquivalent = "\u{1b}"
             alert.buttons.first?.keyEquivalent = ""
+            var views: [NSView] = []
+            if let reason {
+                let label = NSTextField(wrappingLabelWithString: String(localized: "Selon l’agent : « \(reason) »"))
+                label.font = .systemFont(ofSize: 11)
+                label.textColor = .secondaryLabelColor
+                views.append(label)
+            }
+            var always: NSButton?
+            if enable {
+                let box = NSButton(
+                    checkboxWithTitle: String(localized: "Passer « \(favorite.name) » en lecture et écriture pour les agents"), target: nil, action: nil
+                )
+                box.state = .off
+                views.append(box)
+                always = box
+            }
+            if !views.isEmpty {
+                let stack = NSStackView(views: views)
+                stack.orientation = .vertical
+                stack.alignment = .leading
+                stack.spacing = 8
+                for view in views { view.widthAnchor.constraint(lessThanOrEqualToConstant: 320).isActive = true }
+                stack.frame.size = NSSize(width: 320, height: stack.fittingSize.height)
+                alert.accessoryView = stack
+            }
             self.presentAgentQuestion(alert, on: window) { response in
-                done(response == .alertFirstButtonReturn)
+                let approved = response == .alertFirstButtonReturn
+                if approved, always?.state == .on {
+                    var exposure = AgentExposureStore.shared.exposure(favorite.id) ?? AgentExposure()
+                    exposure.write = true
+                    AgentExposureStore.shared.set(favorite.id, exposure)
+                }
+                done(approved)
                 self.nextAgentQuestion()
             }
         }

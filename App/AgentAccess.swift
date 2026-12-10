@@ -96,7 +96,7 @@ final class AgentExposureStore {
     }
 
     func set(_ id: String, _ exposure: AgentExposure?) {
-        entries[id] = exposure.flatMap { $0.count > 0 || !$0.known.isEmpty ? $0 : nil }
+        entries[id] = exposure.flatMap { $0.count > 0 || !$0.known.isEmpty || $0.write == true ? $0 : nil }
         save()
         NotificationCenter.default.post(name: .agentExposureChanged, object: nil)
     }
@@ -273,8 +273,9 @@ protocol AgentWindowHost: AnyObject {
     var agentFavorites: [Favorite] { get }
     func agentFolderName(_ favorite: Favorite) -> String?
     func agentIsOpen(_ id: String) -> Bool
-    /// A session that reads asks to write from now on.
-    func agentAskWrite(client: String, favorite: Favorite, done: @escaping (Bool) -> Void)
+    /// A session that reads asks to write from now on. `enable`: the connection is not set to read and write for
+    /// agents yet; the user may set it for good. `reason`: the agent's words.
+    func agentAskWrite(client: String, favorite: Favorite, reason: String?, enable: Bool, done: @escaping (Bool) -> Void)
     /// A delete, or a write above the limit.
     func agentConfirmWrite(client: String, favorite: Favorite, request: AgentWriteRequest, done: @escaping (Bool) -> Void)
     /// May `client` read these collections of `favorite`, for the session or always?
@@ -454,7 +455,7 @@ final class MCPController: NSObject, AgentHost {
                 for connection in session.connections.sorted(by: { (names[$0] ?? "") < (names[$1] ?? "") }) {
                     guard let name = names[connection] else { continue }
                     let writing = session.writable.contains(connection)
-                    guard writing || writeAccess(connection) == .allowed else { continue }
+                    guard writing || writeAccess(connection).possible else { continue }
                     let item = NSMenuItem(
                         title: writing ? String(localized: "Repasser « \(name) » en lecture seule") : String(localized: "Autoriser l’écriture sur « \(name) »"),
                         action: #selector(toggleWriteFromMenu(_:)), keyEquivalent: ""
@@ -597,13 +598,14 @@ final class MCPController: NSObject, AgentHost {
 
     func agentOffersWrites() async -> Bool {
         await MainActor.run {
-            (window?.agentFavorites ?? []).contains { (window?.agentIsOpen($0.id) ?? false) && writeAccess($0.id) == .allowed }
+            (window?.agentFavorites ?? []).contains { writeAccess($0.id).possible }
         }
     }
 
-    func agentApproveWrite(client: String, connection: AgentConnectionInfo) async -> Bool {
+    func agentApproveWrite(client: String, connection: AgentConnectionInfo, reason: String?) async -> Bool {
         await ask(connection, fallback: false) { window, favorite, done in
-            window.agentAskWrite(client: client, favorite: favorite, done: done)
+            let enable = self.writeAccess(favorite.id) == .onRequest
+            window.agentAskWrite(client: client, favorite: favorite, reason: reason, enable: enable, done: done)
         }
     }
 
@@ -613,16 +615,13 @@ final class MCPController: NSObject, AgentHost {
         }
     }
 
-    /// Whether agents may write to a connection: set to read and write, and neither PRODUCTION nor read-only. The
-    /// reason goes to the agent, in French like its other messages.
+    /// Whether agents may write to a connection: neither PRODUCTION nor read-only; set to read and write, or else on
+    /// the user's approval when an agent asks. The reason goes to the agent, in French like its other messages.
     func writeAccess(_ id: String) -> AgentWriteAccess {
         guard let favorite = window?.agentFavorites.first(where: { $0.id == id }) else { return .refused("connexion introuvable") }
         if favorite.production { return .refused("connexion marquée PRODUCTION dans Lucarne") }
         if favorite.readOnly { return .refused("connexion en lecture seule") }
-        guard AgentExposureStore.shared.exposure(id)?.write == true else {
-            return .refused("l’écriture n’est pas activée pour cette connexion dans Lucarne")
-        }
-        return .allowed
+        return AgentExposureStore.shared.exposure(id)?.write == true ? .allowed : .onRequest
     }
 
     /// A session may write to this connection.
@@ -630,7 +629,7 @@ final class MCPController: NSObject, AgentHost {
     var anyWriting: Bool { sessions.contains { !$0.writable.isEmpty } }
 
     func grantWrite(session: String, connection: String) {
-        guard writeAccess(connection) == .allowed else { return }
+        guard writeAccess(connection).possible else { return }
         core?.grantWrite(session: session, connection: connection)
     }
 

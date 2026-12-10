@@ -19924,6 +19924,16 @@
           }
         }
       }
+    },
+    "Passer « %@ » en lecture et écriture pour les agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set “%@” to read and write for agents"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
