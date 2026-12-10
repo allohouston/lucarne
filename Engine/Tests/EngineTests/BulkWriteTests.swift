@@ -135,6 +135,16 @@ final class BulkWriteTests: XCTestCase {
         let atCap = try await call(engine, "documents.updateMany", update.merging(["filter": ["group": "a", "n": ["$lt": 4]]]) { $1 }) as? [String: Any]
         XCTAssertEqual(atCap?["modifiedCount"] as? Int, 3)
 
+        // Without the journal, chosen by the user past the cap: written at once, nothing journaled.
+        let journaledBefore = try Journal(url: journalURL).operations(connection: "l").count
+        let unjournaled = try await call(engine, "documents.updateMany", target.merging([
+            "update": ["$set": ["fast": true]], "unjournaled": true,
+        ]) { $1 }) as? [String: Any]
+        XCTAssertEqual(unjournaled?["modifiedCount"] as? Int, 5)
+        XCTAssertEqual(unjournaled?["journaled"] as? Bool, false)
+        try await assertCount(collection, ["fast": true], 5)
+        XCTAssertEqual(try Journal(url: journalURL).operations(connection: "l").count, journaledBefore)
+
         let before = try await collection.find(["group": "a"]).sort(["_id": 1]).drain()
         let overridden = try await call(engine, "documents.updateMany", update.merging(["overrideJournalLimit": true]) { $1 }) as? [String: Any]
         XCTAssertEqual(overridden?["matchedCount"] as? Int, 5)
@@ -150,6 +160,11 @@ final class BulkWriteTests: XCTestCase {
         operation = try XCTUnwrap(journal.operations(connection: "l").first)
         XCTAssertEqual(operation.documentCount, 5)
         try await assertCount(collection, [:], 2)
+        let journaledNow = try journal.operations(connection: "l").count
+        let wiped = try await call(engine, "documents.deleteMany", target.merging(["filter": [String: Any](), "unjournaled": true]) { $1 }) as? [String: Any]
+        XCTAssertEqual(wiped?["deletedCount"] as? Int, 2)
+        try await assertCount(collection, [:], 0)
+        XCTAssertEqual(try journal.operations(connection: "l").count, journaledNow)
         _ = try await call(engine, "connections.disconnect", ["connection": "l"])
     }
 
@@ -161,6 +176,7 @@ final class BulkWriteTests: XCTestCase {
         let target: [String: Any] = ["connection": "ro", "database": "bulk_readonly", "collection": "c", "filter": [:]]
         await assertFailure(engine, "documents.updateMany", target.merging(["update": ["$set": ["x": 1]]]) { $1 }, "lecture seule")
         await assertFailure(engine, "documents.deleteMany", target, "lecture seule")
+        await assertFailure(engine, "documents.deleteMany", target.merging(["unjournaled": true]) { $1 }, "lecture seule")
         try await assertCount(collection, [:], 3)
         try await assertCount(collection, ["x": 1], 0)
         XCTAssertTrue(try Journal(url: journalURL).operations(connection: "ro").isEmpty)
