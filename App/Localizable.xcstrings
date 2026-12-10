@@ -17424,6 +17424,36 @@
           }
         }
       }
+    },
+    "Connexion à « %@ » refusée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection to “%@” refused"
+          }
+        }
+      }
+    },
+    "Vérifiez l’utilisateur, le mot de passe et la base d’authentification (ou la clé SSH) dans la fiche de la connexion." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the user, password and authentication database (or the SSH key) in the connection’s sheet."
+          }
+        }
+      }
+    },
+    "Modifier la connexion" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Connection"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -1216,10 +1216,7 @@ public final class SwiftEngine {
         /// The refusal of a login sent without its password says so, instead of reading like a wrong password.
         func explained(_ error: Error) -> Error {
             guard passwordMissing, ErrorMessages.isMongoAuthenticationFailure(error) else { return error }
-            return SwiftEngineError.failure(String(
-                localized: "Aucun mot de passe MongoDB n’a été envoyé : il est introuvable dans le trousseau ou n’a jamais été saisi. Saisissez-le dans la fiche de la connexion.",
-                bundle: .module
-            ))
+            return SwiftEngineError.failure(ErrorMessages.missingPassword)
         }
     }
 

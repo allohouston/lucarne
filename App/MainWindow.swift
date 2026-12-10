@@ -1132,6 +1132,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     } else if self.connectionSheet?.wasConnecting(favorite.id) == true, let window = self.window, window.attachedSheet == nil {
                         // Started from the manager: it comes back with the form as it was typed, and the reason.
                         self.connectionSheet?.presentAgain(on: window, error: error.localizedDescription)
+                    } else if ErrorMessages.isCredentialRefusal(error.localizedDescription) {
+                        self.showCredentialRefusal(error.localizedDescription, favorite: favorite)
                     }
                     if let activeId = self.activeId, self.databasesByConnection[activeId] == nil {
                         self.listDatabases(activeId)
@@ -2845,6 +2847,23 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     self.offerReconnect(after: error, on: id)
                 }
             }
+        }
+    }
+
+    /// A refused login is easy to miss in the status line: it gets a dialog, with a way to the connection's sheet.
+    private func showCredentialRefusal(_ message: String, favorite: Favorite) {
+        guard let window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Connexion à « \(favorite.name) » refusée")
+        alert.informativeText = message == ErrorMessages.missingPassword
+            ? message
+            : message + "\n\n" + String(localized: "Vérifiez l’utilisateur, le mot de passe et la base d’authentification (ou la clé SSH) dans la fiche de la connexion.")
+        alert.addButton(withTitle: String(localized: "Modifier la connexion"))
+        alert.addButton(withTitle: String(localized: "Fermer"))
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self, let window = self.window else { return }
+            self.connectionSheet?.present(on: window, select: favorite.id)
         }
     }
 
