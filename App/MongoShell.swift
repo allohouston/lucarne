@@ -225,11 +225,39 @@ final class MongoShell {
         var params: [String: Any] = ["connection": favorite.id]
         do {
             let object = try ShellSyntax.parseOrdered(paramsText)
-            for (key, value) in object.pairs { params[key] = value }
+            // Only the shell lifts the journal's cap or goes without it, after asking: never the script.
+            for (key, value) in object.pairs where !["overrideJournalLimit", "unjournaled"].contains(key) { params[key] = value }
         } catch {
             return encode(["error": String(localized: "paramètres illisibles : \(error.localizedDescription)")])
         }
         if let refusal = authorize(method, params) { return encode(["error": refusal]) }
+        var outcome = send(method, params)
+        // Past the journal's cap the engine refuses; like the query bar, the user may write all the same (every
+        // document is still journaled first).
+        if case .failure(SwiftEngineError.overJournalLimit(let count, let limit)) = outcome {
+            let collection = params["collection"] as? String ?? ""
+            let target = params["database"] as? String ?? database
+            // Past the cap, journaling every document would be long and heavy: the user may write without it.
+            let unjournaled = method == "documents.updateMany" || method == "documents.deleteMany"
+            let request = ConfirmRequest(
+                message: unjournaled
+                    ? String(localized: "\(grouped(count)) documents concernés, au-delà du plafond du journal (\(grouped(limit))). Écrire sans journal ? L’écriture ne pourra pas être annulée depuis l’historique.")
+                    : String(localized: "\(grouped(count)) documents concernés, au-delà du plafond du journal (\(grouped(limit))). L’image de chaque document sera quand même enregistrée dans le journal avant l’écriture : cela peut être long et occuper de l’espace disque. Écrire quand même ?"),
+                database: target, collection: collection, typedName: favorite.production ? target : nil, journaled: !unjournaled
+            )
+            guard ask(request) else { return encode(["error": String(localized: "écriture annulée")]) }
+            if cancelled { return encode(["error": String(localized: "exécution interrompue")]) }
+            params[unjournaled ? "unjournaled" : "overrideJournalLimit"] = true
+            outcome = send(method, params)
+        }
+        switch outcome {
+        case .success(let value): return encode(["ok": value])
+        case .failure(let error): return encode(["error": error.localizedDescription])
+        }
+    }
+
+    /// One engine call, waited for on the shell's queue; a stop drops the answer.
+    private func send(_ method: String, _ params: [String: Any]) -> Result<Any, Error> {
         final class Box { var outcome: Result<Any, Error> = .failure(ConsoleError(message: "")) }
         let semaphore = DispatchSemaphore(value: 0)
         let box = Box()
@@ -239,12 +267,28 @@ final class MongoShell {
         }
         // A stop does not wait for the server's answer: it is dropped when it comes.
         while semaphore.wait(timeout: .now() + 0.2) == .timedOut {
-            if cancelled { return encode(["error": String(localized: "exécution interrompue")]) }
+            if cancelled { return .failure(ConsoleError(message: String(localized: "exécution interrompue"))) }
         }
-        switch box.outcome {
-        case .success(let value): return encode(["ok": value])
-        case .failure(let error): return encode(["error": error.localizedDescription])
+        return box.outcome
+    }
+
+    /// Asks the user on the main thread and waits for the answer (on the shell's queue).
+    private func ask(_ request: ConfirmRequest) -> Bool {
+        let semaphore = DispatchSemaphore(value: 0)
+        final class Answer { var allowed = false }
+        let answer = Answer()
+        DispatchQueue.main.async { [weak self] in
+            guard let confirm = self?.confirm else {
+                semaphore.signal()
+                return
+            }
+            confirm(request) { allowed in
+                answer.allowed = allowed
+                semaphore.signal()
+            }
         }
+        semaphore.wait()
+        return answer.allowed
     }
 
     private func encode(_ value: [String: Any]) -> String {
@@ -398,22 +442,7 @@ final class MongoShell {
             grants.insert(Grant(kind: "write", database: target, collection: collection))
             return ""
         }
-        let semaphore = DispatchSemaphore(value: 0)
-        final class Answer { var allowed = false }
-        let answer = Answer()
-        let asked = request
-        DispatchQueue.main.async { [weak self] in
-            guard let confirm = self?.confirm else {
-                semaphore.signal()
-                return
-            }
-            confirm(asked) { allowed in
-                answer.allowed = allowed
-                semaphore.signal()
-            }
-        }
-        semaphore.wait()
-        guard answer.allowed else { return String(localized: "écriture annulée") }
+        guard ask(request) else { return String(localized: "écriture annulée") }
         if favorite.production, kind == "write" || wholeCollection { productionConfirmed.insert(target) }
         let granted = kind == "destroyCollection" ? "destroy" : kind
         grants.insert(Grant(kind: granted, database: target, collection: collection))

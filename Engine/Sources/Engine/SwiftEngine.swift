@@ -282,6 +282,14 @@ public final class SwiftEngine {
                 let collection = try Self.required(params, "collection")
                 let filter = try Self.manyFilter(params)
                 let update = try Self.manyUpdate(params)
+                if Self.unjournaled(params) {
+                    let (session, _) = try await self.beforeWrite(id) { _ in () }
+                    let reply = try await Self.once { try await session.cluster[database][collection].updateMany(where: filter, to: update) }
+                    if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
+                        throw SwiftEngineError.failure(Self.writeError(reply.writeErrors))
+                    }
+                    return ["matchedCount": reply.updatableCount, "modifiedCount": reply.updatedCount, "journaled": false]
+                }
                 let (session, (entry, ids)) = try await self.beforeWrite(id) { session in
                     try await self.journalMany("updateMany", session, id, database, collection, filter, params)
                 }
@@ -301,6 +309,14 @@ public final class SwiftEngine {
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
                 let filter = try Self.manyFilter(params)
+                if Self.unjournaled(params) {
+                    let (session, _) = try await self.beforeWrite(id) { _ in () }
+                    let reply = try await Self.once { try await session.cluster[database][collection].deleteAll(where: filter) }
+                    if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
+                        throw SwiftEngineError.failure(Self.writeError(reply.writeErrors))
+                    }
+                    return ["deletedCount": reply.deletes, "journaled": false]
+                }
                 let (session, (entry, ids)) = try await self.beforeWrite(id) { session in
                     try await self.journalMany("deleteMany", session, id, database, collection, filter, params)
                 }
@@ -1777,6 +1793,12 @@ public final class SwiftEngine {
                 String(localized: "écriture interrompue : certains des \(total) documents ont peut-être été écrits : \(failure)", bundle: .module)
             )
         }
+    }
+
+    /// A bulk write the user chose to send without the journal, past its cap: nothing can be restored from the
+    /// history. Only the app sets it, after asking.
+    private static func unjournaled(_ params: [String: Any]) -> Bool {
+        params["unjournaled"] as? Bool == true
     }
 
     /// The filter of a bulk write must be given, `{}` included: a missing one is not read as "every document".

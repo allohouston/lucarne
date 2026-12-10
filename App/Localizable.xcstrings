@@ -17424,6 +17424,26 @@
           }
         }
       }
+    },
+    "%@ documents concernés, au-delà du plafond du journal (%@). L’image de chaque document sera quand même enregistrée dans le journal avant l’écriture : cela peut être long et occuper de l’espace disque. Écrire quand même ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ documents matched, above the journal’s cap (%@). Each document will still be saved to the journal before the write: this may take a while and use disk space. Write anyway?"
+          }
+        }
+      }
+    },
+    "%@ documents concernés, au-delà du plafond du journal (%@). Écrire sans journal ? L’écriture ne pourra pas être annulée depuis l’historique." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ documents matched, above the journal’s cap (%@). Write without the journal? The write cannot be undone from the history."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
