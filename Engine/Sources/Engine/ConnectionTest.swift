@@ -128,6 +128,7 @@ extension SwiftEngine {
         let hasCredentials = (params["user"] as? String)?.isEmpty == false
         let session = await attempt(.auth, okMessage: hasCredentials ? nil : String(localized: "sans identifiants", bundle: .module)) { () -> Session in
             do {
+                try prepared.requirePassword()
                 if let tunnel {
                     return try await Self.tunneledSession(
                         tunnel, prepared.settings, readOnly: false, serverSelectionTimeout: prepared.serverSelectionTimeout

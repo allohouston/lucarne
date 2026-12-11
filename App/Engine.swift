@@ -31,6 +31,9 @@ final class AppEngine {
         swift.closeAll { DispatchQueue.main.async(execute: finish) }
     }
 
+    /// The engine itself, for the MCP server: it only reaches it through `AgentGate`.
+    var swiftEngine: SwiftEngine { swift }
+
     var journalLimit: Int {
         get { swift.journalLimit }
         set { swift.journalLimit = newValue }

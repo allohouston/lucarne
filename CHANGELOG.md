@@ -6,6 +6,48 @@ User-visible changes in Lucarne, version by version. Each version is also publis
 The version and build number appear in Lucarne › About Lucarne, for example “Version 0.2.0 (202612021337)”: the
 build is the UTC date and time it was made.
 
+## [1.0.0] – 2026-12-11
+
+### Added
+
+- **MCP server for AI agents**: Claude Code, Cursor, Claude Desktop or any MCP client can query the connections and
+  SSH tunnels open in Lucarne. Connection strings and passwords never leave the app. The server is off by default:
+  turn it on from the toolbar’s MCP button (⌥⌘M), the Lucarne menu or the menu bar icon.
+  - **You choose what agents see**: nothing is visible until you check collections, in the collection picker or from
+    the sidebar (right-click a database or a collection). A collection created later stays hidden. An agent can ask
+    for more collections; you answer in Lucarne.
+  - **You approve each session**: the first time an agent reaches a connection, Lucarne asks you. While Lucarne is in
+    the background, the question arrives as a notification.
+  - **Reads**: list databases and collections, find, count, distinct, aggregate, schema, indexes and explain. Tools are
+    read-only by construction and results are capped. What the database returns is marked to the agent as data, never
+    as instructions.
+  - **Writes, outside production only**: each connection is “Read only” by default; set it to “Read and write” to let
+    agents insert, update (operators only) and delete (with a filter only). Writes are never possible on a connection
+    marked Production or read-only. Every delete, and any write touching more than 100 documents, asks for your
+    confirmation. Every write is in the write history, under the agent’s name, and can be undone.
+  - **Setup**: each client gets its own token, with configurations ready to paste for Claude Code, Cursor and Claude
+    Desktop.
+- **Console writes past the journal cap**: `updateMany` and `deleteMany` touching more documents than the journal keeps
+  now ask whether to write without the journal (not restorable) instead of refusing.
+
+### Changed
+
+- **Refused login**: a connection refused by MongoDB or SSH, or sent without its password, now shows a dialog with the
+  reason and a “Edit Connection” button, instead of a line in the status bar.
+
+### Fixed
+
+- **Missing password**: a connection with a MongoDB user but no password could quit Lucarne when the server only
+  allows SCRAM-SHA-256. Lucarne now says the password is missing.
+
+## [0.3.5] – 2026-12-09
+
+### Added
+
+- **Default query**: Query › “Set as Default Query” (also at the bottom of the Recent queries menu) makes the filter,
+  projection and sort on screen what the collection opens with, for example a sort on `{createdAt: -1}`. It applies
+  to each collection of a connection and stays on this Mac; “Remove Default Query” goes back to opening it unfiltered.
+
 ## [0.3.4] – 2026-12-07
 
 ### Added

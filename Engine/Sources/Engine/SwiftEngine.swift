@@ -14,6 +14,8 @@ public final class SwiftEngine {
     private var reconnections: [String: Task<Session, Error>] = [:]
     /// The finds and aggregations the app gave a `requestId`, until they finish or are cancelled.
     private var queries: [String: RunningQuery] = [:]
+    /// The commands agents are running (MCP), to kill them on the server when the MCP server stops.
+    private var agentQueries: [String: RunningQuery] = [:]
     private var verifier: SSHHostKeyVerifier?
     private let journalURL: URL?
     private var openedJournal: Journal?
@@ -282,6 +284,14 @@ public final class SwiftEngine {
                 let collection = try Self.required(params, "collection")
                 let filter = try Self.manyFilter(params)
                 let update = try Self.manyUpdate(params)
+                if Self.unjournaled(params) {
+                    let (session, _) = try await self.beforeWrite(id) { _ in () }
+                    let reply = try await Self.once { try await session.cluster[database][collection].updateMany(where: filter, to: update) }
+                    if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
+                        throw SwiftEngineError.failure(Self.writeError(reply.writeErrors))
+                    }
+                    return ["matchedCount": reply.updatableCount, "modifiedCount": reply.updatedCount, "journaled": false]
+                }
                 let (session, (entry, ids)) = try await self.beforeWrite(id) { session in
                     try await self.journalMany("updateMany", session, id, database, collection, filter, params)
                 }
@@ -301,6 +311,14 @@ public final class SwiftEngine {
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
                 let filter = try Self.manyFilter(params)
+                if Self.unjournaled(params) {
+                    let (session, _) = try await self.beforeWrite(id) { _ in () }
+                    let reply = try await Self.once { try await session.cluster[database][collection].deleteAll(where: filter) }
+                    if reply.ok != 1 || !(reply.writeErrors ?? []).isEmpty {
+                        throw SwiftEngineError.failure(Self.writeError(reply.writeErrors))
+                    }
+                    return ["deletedCount": reply.deletes, "journaled": false]
+                }
                 let (session, (entry, ids)) = try await self.beforeWrite(id) { session in
                     try await self.journalMany("deleteMany", session, id, database, collection, filter, params)
                 }
@@ -706,6 +724,17 @@ public final class SwiftEngine {
                 }
                 let images = try Self.restoredImages(try journal.documents(operation: operationId), params["ids"])
                 let filter: Document = ["_id": ["$in": Self.idArray(images)] as Document]
+                if operation.kind == "insert" {
+                    // Undoing an insert removes the documents it added, their current state journaled first.
+                    let (session, (entry, ids)) = try await self.beforeWrite(id) { session in
+                        try await self.journalMany("restore", session, id, operation.database, operation.collection, filter, params)
+                    }
+                    guard !ids.isEmpty else { return ["restored": 0, "upserted": 0, "deleted": 0] }
+                    let reply = try await Self.write(entry, applied: { $0.ok == 1 }) {
+                        try await session.cluster[operation.database][operation.collection].deleteAll(where: ["_id": ["$in": Document(array: ids)] as Document])
+                    }
+                    return ["restored": 0, "upserted": 0, "deleted": reply.deletes]
+                }
                 // The images go back as they were, the current state of the same `_id`s is journaled first.
                 let (session, (entry, _)) = try await self.beforeWrite(id) { session in
                     try await self.journalMany("restore", session, id, operation.database, operation.collection, filter, params)
@@ -1216,10 +1245,28 @@ public final class SwiftEngine {
         /// The refusal of a login sent without its password says so, instead of reading like a wrong password.
         func explained(_ error: Error) -> Error {
             guard passwordMissing, ErrorMessages.isMongoAuthenticationFailure(error) else { return error }
-            return SwiftEngineError.failure(String(
-                localized: "Aucun mot de passe MongoDB n’a été envoyé : il est introuvable dans le trousseau ou n’a jamais été saisi. Saisissez-le dans la fiche de la connexion.",
-                bundle: .module
-            ))
+            return Self.missingPassword
+        }
+
+        /// A user without a password is never sent: with SCRAM-SHA-256, MongoKitten stops the whole app on an empty
+        /// password (a precondition in PBKDF2) instead of failing the login.
+        func requirePassword() throws {
+            if passwordMissing { throw Self.missingPassword }
+        }
+
+        private static var missingPassword: SwiftEngineError {
+            .failure(ErrorMessages.missingPassword)
+        }
+
+        /// A user name with an empty password, given in the fields or in the URI.
+        static func lacksPassword(_ authentication: ConnectionSettings.Authentication) -> Bool {
+            switch authentication {
+            case .unauthenticated:
+                return false
+            case .auto(let user, let password), .scramSha1(let user, let password), .scramSha256(let user, let password),
+                 .mongoDBCR(let user, let password):
+                return !user.isEmpty && password.isEmpty
+            }
         }
     }
 
@@ -1288,7 +1335,7 @@ public final class SwiftEngine {
             readOnly: params["readOnly"] as? Bool == true,
             connectTimeout: connectTimeout,
             serverSelectionTimeout: serverSelectionTimeout,
-            passwordMissing: (params["user"] as? String)?.isEmpty == false && password.isEmpty
+            passwordMissing: Prepared.lacksPassword(settings.authentication)
         )
     }
 
@@ -1302,6 +1349,7 @@ public final class SwiftEngine {
     }
 
     private func open(_ prepared: Prepared) async throws -> Session {
+        try prepared.requirePassword()
         do {
             return try await openSession(prepared)
         } catch {
@@ -1728,7 +1776,8 @@ public final class SwiftEngine {
             collection: collection,
             kind: kind,
             filter: filter,
-            documents: documents
+            documents: documents,
+            author: params["author"] as? String
         )
         return (JournalEntry(journal: journal, operation: operation), ids)
     }
@@ -1777,6 +1826,12 @@ public final class SwiftEngine {
                 String(localized: "écriture interrompue : certains des \(total) documents ont peut-être été écrits : \(failure)", bundle: .module)
             )
         }
+    }
+
+    /// A bulk write the user chose to send without the journal, past its cap: nothing can be restored from the
+    /// history. Only the app sets it, after asking.
+    private static func unjournaled(_ params: [String: Any]) -> Bool {
+        params["unjournaled"] as? Bool == true
     }
 
     /// The filter of a bulk write must be given, `{}` included: a missing one is not read as "every document".
@@ -1987,6 +2042,7 @@ public final class SwiftEngine {
         document["filter"] = operation.filter
         document["documentCount"] = operation.documentCount
         document["status"] = operation.status
+        if let author = operation.author { document["author"] = author }
         return EJSON.object(from: document)
     }
 
@@ -2470,6 +2526,133 @@ public final class SwiftEngine {
 
     private static func message(for error: Error) -> String {
         ErrorMessages.shortMessage(for: error)
+    }
+}
+
+// MARK: - Agents (MCP)
+
+extension SwiftEngine {
+    /// Whether `id` is an open connection.
+    public func isConnected(_ id: String) -> Bool {
+        lock.withLock { sessions[id] != nil }
+    }
+
+    /// A command built by `AgentGate`, and only such a command: read on a `.basic` connection, never on the writable
+    /// one, tagged so that `cancelAgentQueries` can kill it on the server. A cursor left open is closed.
+    func agentCommand(_ id: String, _ database: String, _ command: Document) async throws -> Document {
+        guard let name = command.keys.first, AgentGate.commandNames.contains(name) else {
+            throw AgentRefusal(String(localized: "commande non autorisée pour un agent", bundle: .module))
+        }
+        let tag = "lucarne-mcp:" + UUID().uuidString
+        // Rebuilt rather than assigned: the command name must stay the first key.
+        var tagged = Document()
+        for pair in command.pairs {
+            if name == "explain", pair.key == "explain", var inner = pair.value as? Document {
+                inner["comment"] = tag
+                tagged[pair.key] = inner
+            } else {
+                tagged[pair.key] = pair.value
+            }
+        }
+        if name != "explain" { tagged["comment"] = tag }
+        let command = tagged
+        let query = RunningQuery(tag: tag, completion: { _ in })
+        lock.withLock { agentQueries[tag] = query }
+        defer {
+            lock.withLock {
+                query.finished = true
+                agentQueries[tag] = nil
+            }
+        }
+        let sent = command
+        return try await reconnecting(id) { session in
+            try self.attach(query, to: session)
+            let reply = try await Self.command(session, database, sent, writable: false)
+            if let cursor = reply["cursor"] as? Document, let cursorId = cursor["id"] as? Int, cursorId != 0,
+               let collection = sent[name] as? String {
+                _ = try? await Self.command(
+                    session, database, ["killCursors": collection, "cursors": [cursorId] as Document], writable: false
+                )
+            }
+            return reply
+        }
+    }
+
+    /// Kills on the server every command agents are running: the MCP server is stopping.
+    /// An agent's write, through the same journaled paths as the user's: `documents.updateMany`,
+    /// `documents.deleteMany`, or `insert` (journaled as an operation whose restore deletes what it added).
+    /// `author` goes to the journal.
+    func agentWrite(_ id: String, _ method: String, _ params: [String: Any], author: String) async throws -> [String: Any] {
+        var params = params
+        params["connection"] = id
+        params["author"] = author
+        if method == "insert" {
+            return try await agentInsert(params)
+        }
+        guard ["documents.updateMany", "documents.deleteMany"].contains(method) else {
+            throw SwiftEngineError.failure("unsupported agent write \(method)")
+        }
+        let sent = params
+        return try await withCheckedThrowingContinuation { continuation in
+            request(method: method, params: sent) { result in
+                continuation.resume(with: result.map { $0 as? [String: Any] ?? [:] })
+            }
+        }
+    }
+
+    private func agentInsert(_ params: [String: Any]) async throws -> [String: Any] {
+        let id = try Self.required(params, "connection")
+        let database = try Self.required(params, "database")
+        let collection = try Self.collectionName(params, "collection")
+        guard let values = params["documents"] as? [Any], !values.isEmpty else {
+            throw SwiftEngineError.failure("documents manquants")
+        }
+        let documents: [Document] = try values.map { value in
+            var document: Document
+            if let ordered = value as? OrderedObject {
+                document = try EJSON.document(from: ordered)
+            } else if let object = value as? [String: Any] {
+                document = try EJSON.document(from: object)
+            } else {
+                throw SwiftEngineError.failure("document illisible")
+            }
+            if document["_id"] == nil {
+                var withId: Document = ["_id": ObjectId()]
+                for pair in document.pairs { withId[pair.key] = pair.value }
+                document = withId
+            }
+            return document
+        }
+        let (session, entry) = try await beforeWrite(id) { _ -> JournalEntry? in
+            guard let journal = try self.journal() else { return nil }
+            let operation = try journal.record(
+                connection: id, database: database, collection: collection, kind: "insert",
+                filter: ["_id": ["$in": Self.idArray(documents)] as Document], documents: documents,
+                author: params["author"] as? String
+            )
+            return JournalEntry(journal: journal, operation: operation)
+        }
+        var inserted = 0
+        var failure: String?
+        _ = try await Self.write(entry, applied: { (_: Int) in failure == nil }) {
+            for batch in Self.insertBatches(documents) {
+                let reply = try await Self.insertDocuments(batch, session, database, collection)
+                inserted += reply.inserted
+                if let reply = reply.failure { failure = reply; break }
+            }
+            return inserted
+        }
+        if let failure {
+            throw SwiftEngineError.failure("insertion interrompue après \(inserted) documents : \(failure)")
+        }
+        return ["inserted": inserted]
+    }
+
+    public func cancelAgentQueries() async {
+        let running = lock.withLock { Array(agentQueries.values) }
+        for query in running {
+            _ = await killOperations(of: query)
+        }
     }
 }
 

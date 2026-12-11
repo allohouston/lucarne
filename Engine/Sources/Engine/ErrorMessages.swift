@@ -12,6 +12,24 @@ public enum ErrorMessages {
         shortMessage(for: error) == String(localized: "Authentification MongoDB refusée.", bundle: .module)
     }
 
+    /// A connection refused for its credentials: MongoDB or SSH refused the login, or the MongoDB password was never
+    /// sent. The app shows these in a dialog rather than in the status line.
+    public static func isCredentialRefusal(_ message: String) -> Bool {
+        [
+            String(localized: "Authentification MongoDB refusée.", bundle: .module),
+            String(localized: "Authentification SSH refusée.", bundle: .module),
+            missingPassword,
+        ].contains(message)
+    }
+
+    /// A MongoDB user was given without its password (not in the keychain, never typed).
+    public static var missingPassword: String {
+        String(
+            localized: "Aucun mot de passe MongoDB n’a été envoyé : il est introuvable dans le trousseau ou n’a jamais été saisi. Saisissez-le dans la fiche de la connexion.",
+            bundle: .module
+        )
+    }
+
     public static func shortMessage(for error: Error) -> String {
         if let error = error as? SwiftEngineError {
             return error.errorDescription ?? String(describing: error)

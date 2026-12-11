@@ -497,6 +497,96 @@
         }
       }
     },
+    "« %@ » est fermée dans Lucarne." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is closed in Lucarne."
+          }
+        }
+      }
+    },
+    "Aucune de ces collections n’existe dans « %@ » : %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None of these collections exists in “%@”: %@."
+          }
+        }
+      }
+    },
+    "Valider" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approve"
+          }
+        }
+      }
+    },
+    "L’agent verra ses bases et ses collections, et vous demandera l’accès à celles qu’il veut lire, sauf celles toujours autorisées." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The agent will see its databases and collections, and will ask you for access to those it wants to read, except those always allowed."
+          }
+        }
+      }
+    },
+    "« %@ » demande à lire des collections de « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” asks to read collections of “%@”"
+          }
+        }
+      }
+    },
+    "Base « %@ ». Cochez les collections que l’agent peut lire, en lecture seule, jusqu’à la fin de sa session." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Database “%@”. Check the collections the agent may read, read-only, until the end of its session."
+          }
+        }
+      }
+    },
+    "Absentes du serveur : %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not on the server: %@."
+          }
+        }
+      }
+    },
+    "Selon l’agent : « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "According to the agent: “%@”"
+          }
+        }
+      }
+    },
+    "Autoriser tout le temps, pour tous les agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always allow, for every agent"
+          }
+        }
+      }
+    },
     "Nouvelle base…" : {
       "localizations" : {
         "en" : {
@@ -17421,6 +17511,2604 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La clé SSH de « %@ » est protégée par une passphrase."
+          }
+        }
+      }
+    },
+    " depuis le %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " since %@"
+          }
+        }
+      }
+    },
+    " — limite Excel atteinte : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " — Excel limit reached: %@"
+          }
+        }
+      }
+    },
+    "%@ (%lld collections) dans %@ · %@ s" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (%lld collections) in %@ · %@ s"
+          }
+        }
+      }
+    },
+    "%@ documents sur %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ of %@ documents"
+          }
+        }
+      }
+    },
+    "%@ lit %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is reading %@"
+          }
+        }
+      }
+    },
+    "%@ · %@ documents tirés au hasard sur %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ documents sampled at random out of %@"
+          }
+        }
+      }
+    },
+    "%@ · %@, toute la collection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@, whole collection"
+          }
+        }
+      }
+    },
+    "%@ · %lld / %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %lld / %lld"
+          }
+        }
+      }
+    },
+    "%@ — %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ — %@"
+          }
+        }
+      }
+    },
+    "%@ — nouvelle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ — new"
+          }
+        }
+      }
+    },
+    "%lld cochées sur %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld of %lld checked"
+          }
+        }
+      }
+    },
+    ", sans être rouverts au prochain lancement." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ", without being reopened at the next launch."
+          }
+        }
+      }
+    },
+    "Activité MCP" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP Activity"
+          }
+        }
+      }
+    },
+    "Activité MCP…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP Activity…"
+          }
+        }
+      }
+    },
+    "Activé sur http://127.0.0.1:%@/mcp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On at http://127.0.0.1:%@/mcp"
+          }
+        }
+      }
+    },
+    "Afficher dans la barre des menus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in the menu bar"
+          }
+        }
+      }
+    },
+    "Afficher les colonnes masquées (%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show hidden columns (%lld)"
+          }
+        }
+      }
+    },
+    "Agents (MCP)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agents (MCP)"
+          }
+        }
+      }
+    },
+    "Allumer au lancement de Lucarne" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on when Lucarne starts"
+          }
+        }
+      }
+    },
+    "Allumer le serveur MCP (⌥⌘M)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn the MCP server on (⌥⌘M)"
+          }
+        }
+      }
+    },
+    "Analyser" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Analyze"
+          }
+        }
+      }
+    },
+    "Analyser le schéma…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Analyze Schema…"
+          }
+        }
+      }
+    },
+    "Appels des agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent calls"
+          }
+        }
+      }
+    },
+    "BSON (mongodump)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BSON (mongodump)"
+          }
+        }
+      }
+    },
+    "Bases et collections" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Databases and collections"
+          }
+        }
+      }
+    },
+    "Champs de la collection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collection fields"
+          }
+        }
+      }
+    },
+    "Changer de port…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change Port…"
+          }
+        }
+      }
+    },
+    "Chaque client reçoit son propre jeton, montré une seule fois. Révoquer un client coupe ses sessions." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each client gets its own token, shown only once. Revoking a client ends its sessions."
+          }
+        }
+      }
+    },
+    "Choisir les collections…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Collections…"
+          }
+        }
+      }
+    },
+    "Classeur Excel avec de vrais nombres et de vraies dates (UTC). Une feuille par collection." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excel workbook with real numbers and real dates (UTC). One sheet per collection."
+          }
+        }
+      }
+    },
+    "Claude Desktop et clients stdio (claude_desktop_config.json)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Desktop and stdio clients (claude_desktop_config.json)"
+          }
+        }
+      }
+    },
+    "Client" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Client"
+          }
+        }
+      }
+    },
+    "Clients autorisés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allowed clients"
+          }
+        }
+      }
+    },
+    "Collections" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collections"
+          }
+        }
+      }
+    },
+    "Collections de « %@ » exposées aux agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collections of “%@” exposed to agents"
+          }
+        }
+      }
+    },
+    "Collections exposées" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exposed collections"
+          }
+        }
+      }
+    },
+    "Coller %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste %@"
+          }
+        }
+      }
+    },
+    "Colonnes détectées sur les 1 000 premiers documents de chaque collection." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Columns detected from the first 1,000 documents of each collection."
+          }
+        }
+      }
+    },
+    "Colonnes détectées sur les 1 000 premiers documents." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Columns detected from the first 1,000 documents."
+          }
+        }
+      }
+    },
+    "Compresser (--gzip)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compress (--gzip)"
+          }
+        }
+      }
+    },
+    "Connexion de PRODUCTION. Les agents ne liront que les collections cochées, en lecture seule. Évitez les collections qui contiennent des données personnelles si votre modèle n’est pas couvert pour ces données." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PRODUCTION connection. Agents will only read the checked collections, read-only. Avoid collections holding personal data if your model is not covered for such data."
+          }
+        }
+      }
+    },
+    "Connexions exposées aux agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connections exposed to agents"
+          }
+        }
+      }
+    },
+    "Copier la définition" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Definition"
+          }
+        }
+      }
+    },
+    "Copier le chemin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Path"
+          }
+        }
+      }
+    },
+    "Copiez la configuration de votre client maintenant : le jeton ne sera plus affiché. Le serveur MCP doit être allumé pour que le client se connecte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy your client’s configuration now: the token will not be shown again. The MCP server must be on for the client to connect."
+          }
+        }
+      }
+    },
+    "Copié" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied"
+          }
+        }
+      }
+    },
+    "Couper cette session" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End This Session"
+          }
+        }
+      }
+    },
+    "Créé le" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Created"
+          }
+        }
+      }
+    },
+    "Cursor (~/.cursor/mcp.json)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cursor (~/.cursor/mcp.json)"
+          }
+        }
+      }
+    },
+    "Depuis le presse-papiers, dans :" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From the clipboard, into:"
+          }
+        }
+      }
+    },
+    "Dernier accès" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last access"
+          }
+        }
+      }
+    },
+    "Docs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Docs"
+          }
+        }
+      }
+    },
+    "Documents au maximum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maximum documents"
+          }
+        }
+      }
+    },
+    "Documents par défaut" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default documents"
+          }
+        }
+      }
+    },
+    "Donne aux agents (Claude Code, Cursor, Claude Desktop…) un accès en lecture seule aux collections que vous cochez, à travers les connexions et tunnels SSH ouverts dans Lucarne. Aucune écriture n’est possible ; les URI et mots de passe ne sortent jamais de Lucarne. Ce que vous exposez, et à quel modèle, relève de votre responsabilité." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gives agents (Claude Code, Cursor, Claude Desktop…) read-only access to the collections you check, through the connections and SSH tunnels open in Lucarne. Nothing can be written; URIs and passwords never leave Lucarne. What you expose, and to which model, is your responsibility."
+          }
+        }
+      }
+    },
+    "Durée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duration"
+          }
+        }
+      }
+    },
+    "Durée maximale (s)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maximum duration (s)"
+          }
+        }
+      }
+    },
+    "Durée maximale d’une requête, en secondes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maximum duration of a query, in seconds"
+          }
+        }
+      }
+    },
+    "Effacer le journal" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Log"
+          }
+        }
+      }
+    },
+    "Effacer le journal des agents ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear the agent log?"
+          }
+        }
+      }
+    },
+    "Enregistrer la requête (⇧⌘S)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save Query (⇧⌘S)"
+          }
+        }
+      }
+    },
+    "Erreur : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error: %@"
+          }
+        }
+      }
+    },
+    "Excel (.xlsx)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excel (.xlsx)"
+          }
+        }
+      }
+    },
+    "Exemples" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Examples"
+          }
+        }
+      }
+    },
+    "Exporter %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export %@"
+          }
+        }
+      }
+    },
+    "Exporter ici" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Here"
+          }
+        }
+      }
+    },
+    "Exporter la base %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Database %@"
+          }
+        }
+      }
+    },
+    "Exporter la base…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Database…"
+          }
+        }
+      }
+    },
+    "Exporter la sélection…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Selection…"
+          }
+        }
+      }
+    },
+    "Exporter les documents (⇧⌘E)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Documents (⇧⌘E)"
+          }
+        }
+      }
+    },
+    "Exposer aux agents (MCP)…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expose to Agents (MCP)…"
+          }
+        }
+      }
+    },
+    "Exposé aux agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exposed to agents"
+          }
+        }
+      }
+    },
+    "Exposée aux agents (MCP)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exposed to agents (MCP)"
+          }
+        }
+      }
+    },
+    "Exécuter la requête (⌘↩)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run Query (⌘↩)"
+          }
+        }
+      }
+    },
+    "Fermer la connexion active" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close the active connection"
+          }
+        }
+      }
+    },
+    "Filtrer les collections" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter collections"
+          }
+        }
+      }
+    },
+    "Format" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Format"
+          }
+        }
+      }
+    },
+    "Gardé %lld jours sur ce Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept %lld days on this Mac."
+          }
+        }
+      }
+    },
+    "Général" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        }
+      }
+    },
+    "Heure" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Time"
+          }
+        }
+      }
+    },
+    "Ignorer les existants (ils restent tels quels)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip existing ones (they stay as they are)"
+          }
+        }
+      }
+    },
+    "Index %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Index %@, %@"
+          }
+        }
+      }
+    },
+    "Index de la collection…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collection Indexes…"
+          }
+        }
+      }
+    },
+    "Insérer un document (⌘D)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insert Document (⌘D)"
+          }
+        }
+      }
+    },
+    "Jeton créé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token created"
+          }
+        }
+      }
+    },
+    "Jetons et configuration…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tokens and Configuration…"
+          }
+        }
+      }
+    },
+    "La liste des bases et des collections vient du serveur." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The list of databases and collections comes from the server."
+          }
+        }
+      }
+    },
+    "Lancer le pipeline d’agrégation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run the aggregation pipeline"
+          }
+        }
+      }
+    },
+    "Le dossier « %@ » y sera créé, au format de mongodump." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The folder “%@” will be created there, in mongodump format."
+          }
+        }
+      }
+    },
+    "Le dossier « %@ » y sera créé, avec un fichier par collection." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The folder “%@” will be created there, with one file per collection."
+          }
+        }
+      }
+    },
+    "Le filtre courant : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The current filter: %@"
+          }
+        }
+      }
+    },
+    "Le format de mongodump, sans perte : rechargeable par mongorestore, index compris." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The mongodump format, lossless: mongorestore can load it back, indexes included."
+          }
+        }
+      }
+    },
+    "Les agents ne liront que les collections cochées, en lecture seule." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agents will only read the checked collections, read-only."
+          }
+        }
+      }
+    },
+    "Les documents sont enregistrés dans le journal avant d’être supprimés." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Documents are saved in the journal before being deleted."
+          }
+        }
+      }
+    },
+    "Lisible (EJSON relaxed)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Readable (relaxed EJSON)"
+          }
+        }
+      }
+    },
+    "Lisible par un agent pour cette session" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Readable by an agent for this session"
+          }
+        }
+      }
+    },
+    "Masquer « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide “%@”"
+          }
+        }
+      }
+    },
+    "Mettre à jour la sélection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Selection"
+          }
+        }
+      }
+    },
+    "Ne plus demander" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don’t ask again"
+          }
+        }
+      }
+    },
+    "Nouveau client MCP" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New MCP client"
+          }
+        }
+      }
+    },
+    "Nouveau client…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Client…"
+          }
+        }
+      }
+    },
+    "Ordre des colonnes par défaut" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default column order"
+          }
+        }
+      }
+    },
+    "Outil" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tool"
+          }
+        }
+      }
+    },
+    "Ouvrez « %@ » pour choisir ses collections" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open “%@” to choose its collections"
+          }
+        }
+      }
+    },
+    "Ouvrir le gestionnaire de connexions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the connection manager"
+          }
+        }
+      }
+    },
+    "Plan d’exécution de la requête" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Query execution plan"
+          }
+        }
+      }
+    },
+    "Plusieurs types pour ce champ" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Several types for this field"
+          }
+        }
+      }
+    },
+    "Point-virgule ( ; )" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Semicolon ( ; )"
+          }
+        }
+      }
+    },
+    "Port" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port"
+          }
+        }
+      }
+    },
+    "Port (127.0.0.1)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port (127.0.0.1)"
+          }
+        }
+      }
+    },
+    "Présence" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Presence"
+          }
+        }
+      }
+    },
+    "Quitter" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit"
+          }
+        }
+      }
+    },
+    "Quitter %@ ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit %@?"
+          }
+        }
+      }
+    },
+    "Recharger (⌘R)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reload (⌘R)"
+          }
+        }
+      }
+    },
+    "Refuser" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deny"
+          }
+        }
+      }
+    },
+    "Refusé : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denied: %@"
+          }
+        }
+      }
+    },
+    "Remplacer les existants (enregistrés d’abord dans le journal)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace existing ones (saved in the journal first)"
+          }
+        }
+      }
+    },
+    "Requête " : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Query "
+          }
+        }
+      }
+    },
+    "Requêtes récentes et enregistrées" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent and saved queries"
+          }
+        }
+      }
+    },
+    "Rien n’est visible par défaut. Une collection créée plus tard reste cachée tant que vous ne l’avez pas cochée." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing is visible by default. A collection created later stays hidden until you check it."
+          }
+        }
+      }
+    },
+    "Révoquer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke"
+          }
+        }
+      }
+    },
+    "Révoquer « %@ » ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke “%@”?"
+          }
+        }
+      }
+    },
+    "Schéma · %@.%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schema · %@.%@"
+          }
+        }
+      }
+    },
+    "Serveur MCP" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP Server"
+          }
+        }
+      }
+    },
+    "Serveur MCP activé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP Server On"
+          }
+        }
+      }
+    },
+    "Serveur MCP en erreur : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP server error: %@"
+          }
+        }
+      }
+    },
+    "Serveur MCP éteint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP server off"
+          }
+        }
+      }
+    },
+    "Ses sessions sont coupées et son jeton ne marche plus. Il faudra en créer un nouveau." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its sessions end and its token stops working. You will need to create a new one."
+          }
+        }
+      }
+    },
+    "Sessions ouvertes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open sessions"
+          }
+        }
+      }
+    },
+    "Supprimer la sélection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Selection"
+          }
+        }
+      }
+    },
+    "Tabulation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tab"
+          }
+        }
+      }
+    },
+    "Taille" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Size"
+          }
+        }
+      }
+    },
+    "Taille de l’échantillon" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sample size"
+          }
+        }
+      }
+    },
+    "Terminé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
+    "Texte en colonnes pour un tableur. Les sous-documents sont aplatis (address.city), les types ne sont pas gardés." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Columns of text for a spreadsheet. Subdocuments are flattened (address.city); types are not kept."
+          }
+        }
+      }
+    },
+    "Tout cocher" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check All"
+          }
+        }
+      }
+    },
+    "Tout décocher" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uncheck All"
+          }
+        }
+      }
+    },
+    "Types" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Types"
+          }
+        }
+      }
+    },
+    "Types gardés (EJSON canonique)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Types kept (canonical EJSON)"
+          }
+        }
+      }
+    },
+    "Un agent lit cette connexion" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An agent is reading this connection"
+          }
+        }
+      }
+    },
+    "Un document par ligne, comme mongoexport : le dump brut, facile à relire ou à réimporter." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One document per line, like mongoexport: the raw dump, easy to read or import again."
+          }
+        }
+      }
+    },
+    "Un nom pour le reconnaître dans le journal et les demandes d’accès, par exemple « Claude Code d’Alice »." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A name to recognize it in the log and the access requests, for example “Alice’s Claude Code”."
+          }
+        }
+      }
+    },
+    "Un tableau JSON de documents, en Extended JSON." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A JSON array of documents, in Extended JSON."
+          }
+        }
+      }
+    },
+    "Utilisation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usage"
+          }
+        }
+      }
+    },
+    "Valeur hors limites : entre %lld et %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Value out of range: between %lld and %lld."
+          }
+        }
+      }
+    },
+    "Valeurs :" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Values:"
+          }
+        }
+      }
+    },
+    "Virgule ( , )" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comma ( , )"
+          }
+        }
+      }
+    },
+    "accès" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "accesses"
+          }
+        }
+      }
+    },
+    "aucune collection à exporter" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no collection to export"
+          }
+        }
+      }
+    },
+    "aucune connexion" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no connection"
+          }
+        }
+      }
+    },
+    "collection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "collection"
+          }
+        }
+      }
+    },
+    "collections" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "collections"
+          }
+        }
+      }
+    },
+    "connexion introuvable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "connection not found"
+          }
+        }
+      }
+    },
+    "connexion ouverte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "open connection"
+          }
+        }
+      }
+    },
+    "connexions ouvertes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "open connections"
+          }
+        }
+      }
+    },
+    "demande en attente" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "request pending"
+          }
+        }
+      }
+    },
+    "document lu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "document read"
+          }
+        }
+      }
+    },
+    "documents lus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "documents read"
+          }
+        }
+      }
+    },
+    "export : impossible de créer le dossier" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "export: cannot create the folder"
+          }
+        }
+      }
+    },
+    "exposée aux agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "exposed to agents"
+          }
+        }
+      }
+    },
+    "impossible d’écrire %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cannot write %@"
+          }
+        }
+      }
+    },
+    "jamais" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "never"
+          }
+        }
+      }
+    },
+    "jamais utilisé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "never used"
+          }
+        }
+      }
+    },
+    "lecture de l’échantillon…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "reading the sample…"
+          }
+        }
+      }
+    },
+    "liste des collections…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "listing collections…"
+          }
+        }
+      }
+    },
+    "lue par un agent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "read by an agent"
+          }
+        }
+      }
+    },
+    "onglet sera fermé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tab will be closed"
+          }
+        }
+      }
+    },
+    "onglets seront fermés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tabs will be closed"
+          }
+        }
+      }
+    },
+    "rien" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nothing"
+          }
+        }
+      }
+    },
+    "réponse illisible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unreadable reply"
+          }
+        }
+      }
+    },
+    "session" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "session"
+          }
+        }
+      }
+    },
+    "sessions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sessions"
+          }
+        }
+      }
+    },
+    "« %@ » demande d’ouvrir « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” asks to open “%@”"
+          }
+        }
+      }
+    },
+    "Échantillon :" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sample:"
+          }
+        }
+      }
+    },
+    "Éditer le document en JSON (⌘J)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Document as JSON (⌘J)"
+          }
+        }
+      }
+    },
+    "Éteindre le serveur MCP (⌥⌘M)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn the MCP server off (⌥⌘M)"
+          }
+        }
+      }
+    },
+    "Éteint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off"
+          }
+        }
+      }
+    },
+    "écriture du classeur…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "writing the workbook…"
+          }
+        }
+      }
+    },
+    "1. Serveur" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1. Server"
+          }
+        }
+      }
+    },
+    "2. Clients autorisés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2. Authorized clients"
+          }
+        }
+      }
+    },
+    "3. Collections exposées" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3. Exposed collections"
+          }
+        }
+      }
+    },
+    "Allumé sur http://127.0.0.1:%@/mcp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On at http://127.0.0.1:%@/mcp"
+          }
+        }
+      }
+    },
+    "Aucun client. « Nouveau client… » crée un jeton et donne la configuration à coller dans Claude Code, Cursor ou Claude Desktop." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No client yet. “New Client…” creates a token and gives the configuration to paste into Claude Code, Cursor or Claude Desktop."
+          }
+        }
+      }
+    },
+    "Chaque client a son propre jeton, montré une seule fois. Révoquer un client coupe ses sessions." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each client has its own token, shown only once. Revoking a client ends its sessions."
+          }
+        }
+      }
+    },
+    "Choisir les collections de %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the collections of %@"
+          }
+        }
+      }
+    },
+    "Claude Code (dans un terminal)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code (in a terminal)"
+          }
+        }
+      }
+    },
+    "Copié ✓" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied ✓"
+          }
+        }
+      }
+    },
+    "Documents renvoyés au maximum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maximum documents returned"
+          }
+        }
+      }
+    },
+    "Documents renvoyés par défaut" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Documents returned by default"
+          }
+        }
+      }
+    },
+    "Durée maximale d’une requête (s)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maximum query duration (s)"
+          }
+        }
+      }
+    },
+    "Icône dans la barre des menus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icon in the menu bar"
+          }
+        }
+      }
+    },
+    "Les agents (Claude Code, Cursor, Claude Desktop…) lisent les collections que vous cochez, à travers les connexions et tunnels ouverts dans Lucarne. Ils ne peuvent rien écrire, et les URI et mots de passe ne sortent pas de Lucarne." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agents (Claude Code, Cursor, Claude Desktop…) read the collections you check, through the connections and tunnels open in Lucarne. They cannot write anything, and URIs and passwords never leave Lucarne."
+          }
+        }
+      }
+    },
+    "Port sur 127.0.0.1" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port on 127.0.0.1"
+          }
+        }
+      }
+    },
+    "Rien n’est visible par défaut, et une collection créée plus tard reste cachée tant que vous ne l’avez pas cochée. Ce que vous exposez, et à quel modèle, relève de votre responsabilité." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing is visible by default, and a collection created later stays hidden until you check it. What you expose, and to which model, is your responsibility."
+          }
+        }
+      }
+    },
+    "Révoquer %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke %@"
+          }
+        }
+      }
+    },
+    "Éteint : aucun agent ne peut se connecter." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off: no agent can connect."
+          }
+        }
+      }
+    },
+    "%lld collections de « %@ » exposées aux agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld collections of “%@” exposed to agents"
+          }
+        }
+      }
+    },
+    "Choisir les collections de « %@ »…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the Collections of “%@”…"
+          }
+        }
+      }
+    },
+    "Enregistrer la ligne modifiée (⌘S)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save the edited row (⌘S)"
+          }
+        }
+      }
+    },
+    "Exposer la base" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expose Database"
+          }
+        }
+      }
+    },
+    "Laisser les agents lire toute la base « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let Agents Read the Whole “%@” Database"
+          }
+        }
+      }
+    },
+    "Laisser les agents lire toute la base « %@ » ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let agents read the whole “%@” database?"
+          }
+        }
+      }
+    },
+    "Ne plus exposer la base « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Exposing the “%@” Database"
+          }
+        }
+      }
+    },
+    "Supprimer le document" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Document"
+          }
+        }
+      }
+    },
+    "Toutes les collections que la base a aujourd’hui, en lecture seule. Une collection créée plus tard restera cachée." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every collection the database has today, read-only. A collection created later stays hidden."
+          }
+        }
+      }
+    },
+    "« %@ » est une connexion de PRODUCTION. Les agents liront ses %lld collections, en lecture seule. Évitez les données personnelles si votre modèle n’est pas couvert pour ces données." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” is a PRODUCTION connection. Agents will read its %2$lld collections, read-only. Avoid personal data if your model is not covered for it."
+          }
+        }
+      }
+    },
+    "« %@ » n’a aucune collection à exposer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” has no collection to expose"
+          }
+        }
+      }
+    },
+    "« %@ » n’est plus exposée aux agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is no longer exposed to agents"
+          }
+        }
+      }
+    },
+    "Allumer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn On"
+          }
+        }
+      }
+    },
+    "Choisir les collections exposées…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Exposed Collections…"
+          }
+        }
+      }
+    },
+    "Exposer toute la base aux agents (MCP)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expose the Whole Database to Agents (MCP)"
+          }
+        }
+      }
+    },
+    "Le serveur MCP est éteint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The MCP server is off"
+          }
+        }
+      }
+    },
+    "Les agents ne pourront lire ce que vous avez exposé qu’une fois le serveur allumé (⌥⌘M, ou le bouton MCP de la barre d’outils)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agents can read what you exposed only once the server is on (⌥⌘M, or the MCP button in the toolbar)."
+          }
+        }
+      }
+    },
+    "Ne plus exposer la base aux agents (MCP)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Exposing the Database to Agents (MCP)"
+          }
+        }
+      }
+    },
+    "« %@ » exposée aux agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” exposed to agents"
+          }
+        }
+      }
+    },
+    "%@ · par %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · by %2$@"
+          }
+        }
+      }
+    },
+    "Accès des agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent access"
+          }
+        }
+      }
+    },
+    "Annuler une insertion supprime les documents qu’elle a ajoutés." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undoing an insert deletes the documents it added."
+          }
+        }
+      }
+    },
+    "Autoriser l’écriture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Writing"
+          }
+        }
+      }
+    },
+    "Autoriser l’écriture sur « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Writing to “%@”"
+          }
+        }
+      }
+    },
+    "Confirmer une écriture au-delà de (documents)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm a write above (documents)"
+          }
+        }
+      }
+    },
+    "Confirmer une écriture d’agent au-delà de ce nombre de documents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm an agent’s write above this number of documents"
+          }
+        }
+      }
+    },
+    "En écriture, l’agent demande votre accord une fois par session ; ses écritures sont journalisées et annulables, et chaque suppression vous est demandée." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To write, the agent asks for your approval once per session; its writes are journaled and undoable, and each delete is asked for."
+          }
+        }
+      }
+    },
+    "Insertion" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insert"
+          }
+        }
+      }
+    },
+    "Journalisé : vous pourrez l’annuler depuis l’historique des écritures." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Journaled: you can undo it from the write history."
+          }
+        }
+      }
+    },
+    "Jusqu’à la fin de sa session : insertions et mises à jour des collections cochées, journalisées et annulables depuis l’historique des écritures. Chaque suppression vous sera demandée. La lecture reste autorisée si vous refusez." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Until its session ends: inserts and updates in the checked collections, journaled and undoable from the write history. Each delete will be asked for. Reading stays allowed if you refuse."
+          }
+        }
+      }
+    },
+    "Lecture et écriture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read and Write"
+          }
+        }
+      }
+    },
+    "Modifier" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modify"
+          }
+        }
+      }
+    },
+    "Repasser « %@ » en lecture seule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make “%@” Read-Only Again"
+          }
+        }
+      }
+    },
+    "Supprimer %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %@"
+          }
+        }
+      }
+    },
+    "Sur « %@ »." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On “%@”."
+          }
+        }
+      }
+    },
+    "Un agent peut écrire dans cette connexion pour cette session" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An agent may write to this connection for this session"
+          }
+        }
+      }
+    },
+    "document inséré supprimé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "inserted document deleted"
+          }
+        }
+      }
+    },
+    "documents insérés supprimés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "inserted documents deleted"
+          }
+        }
+      }
+    },
+    "lecture et écriture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "read and write"
+          }
+        }
+      }
+    },
+    "« %@ » veut insérer %@ dans %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” wants to insert %2$@ into %3$@"
+          }
+        }
+      }
+    },
+    "« %@ » veut maintenant écrire dans « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” now wants to write to “%2$@”"
+          }
+        }
+      }
+    },
+    "« %@ » veut modifier %@ de %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” wants to modify %2$@ in %3$@"
+          }
+        }
+      }
+    },
+    "« %@ » veut supprimer %@ de %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” wants to delete %2$@ from %3$@"
+          }
+        }
+      }
+    },
+    "Écriture impossible : connexion en lecture seule." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writing impossible: read-only connection."
+          }
+        }
+      }
+    },
+    "Écriture impossible : connexion marquée PRODUCTION." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writing impossible: connection marked PRODUCTION."
+          }
+        }
+      }
+    },
+    "Passer « %@ » en lecture et écriture pour les agents" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set “%@” to read and write for agents"
+          }
+        }
+      }
+    },
+    "%@ documents concernés, au-delà du plafond du journal (%@). L’image de chaque document sera quand même enregistrée dans le journal avant l’écriture : cela peut être long et occuper de l’espace disque. Écrire quand même ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ documents matched, above the journal’s cap (%@). Each document will still be saved to the journal before the write: this may take a while and use disk space. Write anyway?"
+          }
+        }
+      }
+    },
+    "%@ documents concernés, au-delà du plafond du journal (%@). Écrire sans journal ? L’écriture ne pourra pas être annulée depuis l’historique." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ documents matched, above the journal’s cap (%@). Write without the journal? The write cannot be undone from the history."
+          }
+        }
+      }
+    },
+    "Connexion à « %@ » refusée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection to “%@” refused"
+          }
+        }
+      }
+    },
+    "Vérifiez l’utilisateur, le mot de passe et la base d’authentification (ou la clé SSH) dans la fiche de la connexion." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the user, password and authentication database (or the SSH key) in the connection’s sheet."
+          }
+        }
+      }
+    },
+    "Modifier la connexion" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Connection"
+          }
+        }
+      }
+    },
+    "Définir comme requête par défaut" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set as Default Query"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Définir comme requête par défaut"
+          }
+        }
+      }
+    },
+    "Par défaut" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Par défaut"
+          }
+        }
+      }
+    },
+    "Retirer la requête par défaut" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Default Query"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer la requête par défaut"
+          }
+        }
+      }
+    },
+    "champs %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fields %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "champs %@"
+          }
+        }
+      }
+    },
+    "requête par défaut de la collection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "collection’s default query"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "requête par défaut de la collection"
+          }
+        }
+      }
+    },
+    "tri %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sort %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tri %@"
+          }
+        }
+      }
+    },
+    "« %@ » s’ouvrira désormais avec cette requête" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” will now open with this query"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » s’ouvrira désormais avec cette requête"
+          }
+        }
+      }
+    },
+    "« %@ » s’ouvrira sans filtre ni tri" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” will open with no filter or sort"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » s’ouvrira sans filtre ni tri"
           }
         }
       }

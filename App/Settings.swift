@@ -47,9 +47,20 @@ enum AppSettings {
 }
 
 /// Settings: default timeouts, journal cap, language.
-final class SettingsController: NSWindowController, NSTextFieldDelegate, NSWindowDelegate {
+final class SettingsController: NSWindowController, NSTextFieldDelegate, NSWindowDelegate, NSTabViewDelegate {
+    enum Tab: Int {
+        case general, agents
+    }
+
     /// Called when the journal cap changes, to apply it without relaunching.
     var onJournalLimit: ((Int) -> Void)?
+    /// Asks the main window to choose the collections of a connection exposed to agents.
+    var onEditExposure: ((String) -> Void)? {
+        didSet { agentsView.onEditExposure = { [weak self] id in self?.onEditExposure?(id) } }
+    }
+
+    private let tabView = NSTabView()
+    private let agentsView = AgentSettingsView()
 
     private let connectField = NSTextField()
     private let selectionField = NSTextField()
@@ -131,7 +142,16 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate, NSWindo
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()
         content.addSubview(stack)
-        window.contentView = content
+        let general = NSTabViewItem(identifier: Tab.general.rawValue)
+        general.label = String(localized: "Général")
+        general.view = content
+        let agents = NSTabViewItem(identifier: Tab.agents.rawValue)
+        agents.label = String(localized: "Agents (MCP)")
+        agents.view = agentsView
+        tabView.addTabViewItem(general)
+        tabView.addTabViewItem(agents)
+        tabView.delegate = self
+        window.contentView = tabView
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: content.topAnchor),
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
@@ -146,6 +166,33 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate, NSWindo
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func select(_ tab: Tab) {
+        tabView.selectTabViewItem(at: tab.rawValue)
+        fit()
+    }
+
+    func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+        if tabViewItem?.view === agentsView { agentsView.reload() }
+        fit()
+    }
+
+    /// The window takes the size of the tab shown, its top left corner staying in place.
+    private func fit() {
+        guard let window, let view = tabView.selectedTabViewItem?.view else { return }
+        view.layoutSubtreeIfNeeded()
+        let size = view.fittingSize
+        let chrome = NSSize(width: 24, height: 60)
+        let content = NSSize(width: max(size.width + chrome.width, 520), height: size.height + chrome.height)
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: content))
+        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
+        window.setFrame(frame, display: true, animate: window.isVisible)
+    }
+
+    override func showWindow(_ sender: Any?) {
+        super.showWindow(sender)
+        fit()
     }
 
     /// Turning it on asks first (Return keeps it off); turning it off does not.

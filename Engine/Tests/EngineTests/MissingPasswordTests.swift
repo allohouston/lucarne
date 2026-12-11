@@ -1,3 +1,6 @@
+import BSON
+import MongoClient
+import MongoKitten
 import XCTest
 @testable import Engine
 
@@ -35,6 +38,34 @@ final class MissingPasswordTests: XCTestCase {
 
         // Without a user nothing is missing: the connection opens.
         _ = try await call(engine, "connections.connect", ["connection": "c", "uri": uri])
+    }
+
+    /// A user created with SCRAM-SHA-256 only: MongoKitten derives the key from the password before sending
+    /// anything, and stopped the app on an empty one (PBKDF2 precondition) instead of failing.
+    func testEmptyPasswordForAScramSHA256UserFailsWithoutCrashing() async throws {
+        let mongod = try await TemporaryMongod.start(arguments: ["--auth"])
+        var failure: Error?
+        do {
+            let cluster = try await MongoCluster(connectingTo: ConnectionSettings("mongodb://127.0.0.1:\(mongod.port)/admin"))
+            _ = try await cluster.next(for: .writable).execute(
+                ["createUser": "alice", "pwd": "secret", "roles": ["root"] as Document, "mechanisms": ["SCRAM-SHA-256"] as Document],
+                namespace: .administrativeCommand
+            )
+            await cluster.disconnect()
+
+            let engine = SwiftEngine(journalURL: nil)
+            let uri = "mongodb://127.0.0.1:\(mongod.port)/admin"
+            let missing = try await connectFailure(engine, ["connection": "c", "uri": uri, "user": "alice", "password": ""])
+            XCTAssertTrue(mentionsMissingPassword(missing), missing)
+            let tested = try await authStep(engine, ["uri": uri, "user": "alice"])
+            XCTAssertEqual(tested["status"] as? String, "failed")
+            XCTAssertTrue(mentionsMissingPassword(tested["message"] as? String ?? ""), "\(tested)")
+            _ = try await call(engine, "connections.connect", ["connection": "c", "uri": uri, "user": "alice", "password": "secret"])
+        } catch {
+            failure = error
+        }
+        mongod.stop()
+        if let failure { throw failure }
     }
 
     private func mentionsMissingPassword(_ message: String) -> Bool {

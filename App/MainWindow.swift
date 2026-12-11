@@ -10,6 +10,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let connectionLabel = NSTextField(labelWithString: String(localized: "Aucune connexion"))
     private let closeSessionButton = NSButton(title: String(localized: "Déconnecter"), target: nil, action: nil)
     private let connectionButton = NSButton(title: String(localized: "Connexion…"), target: nil, action: nil)
+    /// « ● MCP »: the switch and the indicator of the MCP server.
+    private let mcpControl = MCPToolbarControl()
+    /// Agents waiting for a connection they asked to open, by connection id.
+    private var agentOpenWaiters: [String: (AgentOpenResult) -> Void] = [:]
+    /// Questions of agents waiting for the sheet in front to close.
+    private var agentQuestions: [() -> Void] = []
     private let reloadButton = NSButton(title: String(localized: "Recharger"), target: nil, action: nil)
     private let reconnectButton = NSButton(title: String(localized: "Reconnecter"), target: nil, action: nil)
     private let cancelButton = NSButton(title: String(localized: "Annuler"), target: nil, action: nil)
@@ -40,6 +46,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
 
     /// A failed connection's session and tabs, gone.
     private func dropFailedSession(_ id: String) {
+        finishAgentOpen(id, .refused)
+        MCPController.shared.connectionClosed(id)
         storeFields()
         sessions.removeAll { $0.id == id }
         databasesByConnection[id] = nil
@@ -104,6 +112,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let tabBar = TabStrip()
     private let locationBar = LocationBar()
     private let queryLog = QueryLog()
+    private let defaultQueries = DefaultQueries()
     private var historyMenuQueries: [SavedQuery] = []
     private let jsonSheet = JsonSheetController()
     private lazy var queryFields = QueryFields(filter: filterField, projection: projectionField, sort: sortField, limit: limitField)
@@ -553,6 +562,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             undoHintButton.centerYAnchor.constraint(equalTo: status.centerYAnchor),
         ])
 
+        sidebar.agentLook = { id in
+            let controller = MCPController.shared
+            return (AgentExposureStore.shared.isExposed(id), controller.isOn && controller.isApproved(id), controller.isReading(id),
+                    controller.isOn && controller.isWriting(id))
+        }
+        NotificationCenter.default.addObserver(forName: .agentExposureChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.sidebar.refreshAgentLook()
+        }
         sidebar.onSelectConnection = { [weak self] id in
             self?.moveToTab(of: id, browsing: false)
             self?.focus(id)
@@ -799,6 +816,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private func disconnect(_ id: String) {
         guard let rpc else { return }
         let name = sessions.first { $0.id == id }?.name ?? id
+        MCPController.shared.connectionClosed(id)
         rpc.request(method: "connections.disconnect", params: ["connection": id]) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -941,6 +959,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private func connect(_ favorite: Favorite, secrets: ConnectSecrets) {
         guard rpc != nil else { return }
         prepareSSH(favorite, secrets, on: window, action: String(localized: "Connecter"), cancelled: { [weak self] in
+            self?.finishAgentOpen(favorite.id, .refused)
             guard let self, self.sessions.isEmpty else { return }
             self.showStatus(String(localized: "moteur prêt"), ok: true)
         }, proceed: { [weak self] favorite, secrets in
@@ -1096,9 +1115,11 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     guard self.sessions.contains(where: { $0.id == requested }) else {
                         // Closed while connecting: the engine opened it after the disconnect.
                         rpc.request(method: "connections.disconnect", params: ["connection": requested]) { _ in }
+                        self.finishAgentOpen(requested, .refused)
                         return
                     }
                     self.listDatabases(requested)
+                    self.finishAgentOpen(requested, .opened)
                 case .failure(let error):
                     // The SSH key is protected: ask its passphrase now (or again if the typed one is wrong) and retry.
                     if !wasCancelled, favorite.ssh != nil, error.localizedDescription.lowercased().contains("passphrase") {
@@ -1115,6 +1136,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                         }
                         return
                     }
+                    self.finishAgentOpen(requested, wasCancelled ? .refused : .failed(error.localizedDescription))
                     self.storeFields()
                     self.sessions.removeAll { $0.id == requested }
                     self.databasesByConnection[requested] = nil
@@ -1132,6 +1154,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                     } else if self.connectionSheet?.wasConnecting(favorite.id) == true, let window = self.window, window.attachedSheet == nil {
                         // Started from the manager: it comes back with the form as it was typed, and the reason.
                         self.connectionSheet?.presentAgain(on: window, error: error.localizedDescription)
+                    } else if ErrorMessages.isCredentialRefusal(error.localizedDescription) {
+                        self.showCredentialRefusal(error.localizedDescription, favorite: favorite)
                     }
                     if let activeId = self.activeId, self.databasesByConnection[activeId] == nil {
                         self.listDatabases(activeId)
@@ -1778,6 +1802,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         tab.database = database
         tab.collection = collection
         tab.pinned = true
+        if let preset = defaultQueries.query(connection: connection, database: database, collection: collection) {
+            tab.filter = preset.filter
+            tab.projection = preset.projection
+            tab.sort = preset.sort
+            statusAfterReload = String(localized: "requête par défaut de la collection")
+        }
         tabs.append(tab)
         tabIndex = tabs.count - 1
         showCurrentTab()
@@ -1888,13 +1918,17 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             return
         }
         browseToken += 1
-        setFilter("{}")
-        projectionField.stringValue = ""
-        sortField.stringValue = ""
+        let preset = activeId.flatMap { defaultQueries.query(connection: $0, database: database, collection: collection) }
+        setFilter(preset?.filter ?? "{}")
+        projectionField.stringValue = preset?.projection ?? ""
+        sortField.stringValue = preset?.sort ?? ""
         limitField.stringValue = String(pageSize)
         pipelineField.stringValue = ""
         syncAggregationEditor()
         resetPage()
+        if preset != nil, statusAfterReload == nil {
+            statusAfterReload = String(localized: "requête par défaut de la collection")
+        }
         runFind(database: database, collection: collection, record: false)
     }
 
@@ -2848,6 +2882,23 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
+    /// A refused login is easy to miss in the status line: it gets a dialog, with a way to the connection's sheet.
+    private func showCredentialRefusal(_ message: String, favorite: Favorite) {
+        guard let window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Connexion à « \(favorite.name) » refusée")
+        alert.informativeText = message == ErrorMessages.missingPassword
+            ? message
+            : message + "\n\n" + String(localized: "Vérifiez l’utilisateur, le mot de passe et la base d’authentification (ou la clé SSH) dans la fiche de la connexion.")
+        alert.addButton(withTitle: String(localized: "Modifier la connexion"))
+        alert.addButton(withTitle: String(localized: "Fermer"))
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self, let window = self.window else { return }
+            self.connectionSheet?.present(on: window, select: favorite.id)
+        }
+    }
+
     /// Past the cap of the journal the engine refuses to write; only this warning lets the request go again.
     private func confirmOverJournalLimit(count: Int, limit: Int, refusal: String, done: @escaping () -> Void) {
         guard let window else { return }
@@ -2877,6 +2928,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         case .editConnection:
             guard let window else { return }
             connectionSheet?.present(on: window, select: id)
+        case .exposeToAgents:
+            editAgentExposure(id)
+        case .exposeDatabase(let expose):
+            agentExposeDatabase(id: id, database: database, expose: expose)
+        case .exposeCollection(let expose):
+            agentExposeCollection(id: id, database: database, collection: node.name, expose: expose)
         case .reconnect:
             reconnect(id)
         case .disconnect:
@@ -3654,6 +3711,39 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
+    /// The filter, projection and sort on screen become what the collection opens with, here and in new tabs.
+    @objc func setDefaultQuery(_ sender: Any?) {
+        historyPopup.selectItem(at: 0)
+        guard let connection = activeId, let selection else {
+            showStatus(String(localized: "aucune collection"), ok: false)
+            return
+        }
+        guard parseFilter() != nil,
+              optionalJSON(projectionField.stringValue, label: String(localized: "projection")).ok,
+              optionalJSON(sortField.stringValue, label: String(localized: "tri")).ok else { return }
+        let query = DefaultQuery(filter: filterField.stringValue, projection: projectionField.stringValue, sort: sortField.stringValue)
+        guard !query.isEmpty else {
+            clearDefaultQuery(sender)
+            return
+        }
+        defaultQueries.set(query, connection: connection, database: selection.database, collection: selection.collection)
+        reloadHistory()
+        showStatus(String(localized: "« \(selection.collection) » s’ouvrira désormais avec cette requête"), ok: true)
+    }
+
+    @objc func clearDefaultQuery(_ sender: Any?) {
+        historyPopup.selectItem(at: 0)
+        guard let connection = activeId, let selection else { return }
+        defaultQueries.set(nil, connection: connection, database: selection.database, collection: selection.collection)
+        reloadHistory()
+        showStatus(String(localized: "« \(selection.collection) » s’ouvrira sans filtre ni tri"), ok: true)
+    }
+
+    private var currentDefaultQuery: DefaultQuery? {
+        guard let connection = activeId, let selection else { return nil }
+        return defaultQueries.query(connection: connection, database: selection.database, collection: selection.collection)
+    }
+
     /// Empties the current tab (its collection or database was dropped); the other tabs stay as they are.
     private func clearResults() {
         selection = nil
@@ -3826,6 +3916,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             func detail(_ query: SavedQuery) -> String {
                 String((query.kind == "aggregate" ? query.pipeline : query.filter).prefix(80))
             }
+            if let preset = defaultQueries.query(connection: connection, database: selection.database, collection: selection.collection) {
+                historyPopup.menu?.addItem(.sectionHeader(title: String(localized: "Par défaut")))
+                let query = SavedQuery(
+                    kind: "find", connection: connection, database: selection.database, collection: selection.collection,
+                    filter: preset.filter, projection: preset.projection, sort: preset.sort, limit: limitField.stringValue, pipeline: ""
+                )
+                add(query, title: Self.defaultQueryTitle(preset))
+            }
             if !named.isEmpty { historyPopup.menu?.addItem(.sectionHeader(title: String(localized: "Enregistrées"))) }
             for query in named { add(query, title: query.name ?? "") }
             if !recent.isEmpty { historyPopup.menu?.addItem(.sectionHeader(title: String(localized: "Récentes sur cette collection"))) }
@@ -3839,8 +3937,33 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 let place = [connectionName, query.database].compactMap { $0 }.joined(separator: " › ")
                 add(query, title: query.name.flatMap { $0.isEmpty ? nil : $0 } ?? detail(query), place: place)
             }
+            historyPopup.menu?.addItem(.separator())
+            let setItem = NSMenuItem(
+                title: String(localized: "Définir comme requête par défaut"), action: #selector(setDefaultQuery(_:)), keyEquivalent: ""
+            )
+            setItem.target = self
+            historyPopup.menu?.addItem(setItem)
+            if defaultQueries.query(connection: connection, database: selection.database, collection: selection.collection) != nil {
+                let clearItem = NSMenuItem(
+                    title: String(localized: "Retirer la requête par défaut"), action: #selector(clearDefaultQuery(_:)), keyEquivalent: ""
+                )
+                clearItem.target = self
+                historyPopup.menu?.addItem(clearItem)
+            }
         }
         suppressChrome = false
+    }
+
+    /// The filter and the sort of a default query, on one line: `{status: "active"} · tri {createdAt: -1}`.
+    private static func defaultQueryTitle(_ query: DefaultQuery) -> String {
+        var parts: [String] = []
+        let filter = query.filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !filter.isEmpty, filter != "{}" { parts.append(filter) }
+        let sort = query.sort.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !sort.isEmpty { parts.append(String(localized: "tri \(sort)")) }
+        let projection = query.projection.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !projection.isEmpty { parts.append(String(localized: "champs \(projection)")) }
+        return String(parts.joined(separator: " · ").prefix(80))
     }
 
     /// Keeps each connection's tabs together, in the order the connections first appear, then draws them
@@ -4248,6 +4371,12 @@ extension MainWindowController: NSMenuItemValidation {
         {
             return selection != nil && activeId != nil
         }
+        if action == #selector(setDefaultQuery(_:)) {
+            return selection != nil && activeId != nil
+        }
+        if action == #selector(clearDefaultQuery(_:)) {
+            return currentDefaultQuery != nil
+        }
         if action == #selector(closeSession(_:)) || action == #selector(reconnectSession(_:)) {
             return activeId != nil
         }
@@ -4273,9 +4402,10 @@ extension MainWindowController: NSMenuItemValidation {
 extension MainWindowController: NSToolbarDelegate {
     private static let connectItem = NSToolbarItem.Identifier("connect")
     private static let disconnectItem = NSToolbarItem.Identifier("disconnect")
+    private static let mcpItem = NSToolbarItem.Identifier("mcp")
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, Self.disconnectItem, Self.connectItem]
+        [.flexibleSpace, Self.mcpItem, Self.disconnectItem, Self.connectItem]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -4293,10 +4423,405 @@ extension MainWindowController: NSToolbarDelegate {
         case Self.disconnectItem:
             item.view = closeSessionButton
             item.label = closeSessionButton.title
+        case Self.mcpItem:
+            item.view = mcpControl
+            item.label = String(localized: "Serveur MCP")
+            item.toolTip = MCPController.shared.summary
         default:
             return nil
         }
         return item
+    }
+}
+
+// MARK: - Agents (MCP)
+
+extension MainWindowController: AgentWindowHost {
+    var agentFavorites: [Favorite] { store.favorites }
+
+    func agentFolderName(_ favorite: Favorite) -> String? {
+        favorite.folderId.flatMap { id in store.folders.first { $0.id == id }?.name }
+    }
+
+    /// Open, not still connecting.
+    func agentIsOpen(_ id: String) -> Bool {
+        sessions.contains { $0.id == id } && databasesByConnection[id] != nil
+    }
+
+    func agentStateChanged() {
+        mcpControl.update()
+        sidebar.refreshAgentLook()
+    }
+
+    /// One question at a time, on the main window, never taking the focus: a sheet already there goes first.
+    private func askWhenFree(_ question: @escaping () -> Void) {
+        guard let window, window.attachedSheet == nil else {
+            agentQuestions.append(question)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.nextAgentQuestion() }
+            return
+        }
+        question()
+    }
+
+    func agentBringForward() {
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Shows an agent's question, with a notification when Lucarne is in the background.
+    private func presentAgentQuestion(_ alert: NSAlert, on window: NSWindow, done: @escaping (NSApplication.ModalResponse) -> Void) {
+        AgentNotifier.shared.questionShown(title: alert.messageText, body: alert.informativeText)
+        alert.beginSheetModal(for: window) { response in
+            AgentNotifier.shared.questionAnswered()
+            done(response)
+        }
+    }
+
+    private func nextAgentQuestion() {
+        guard !agentQuestions.isEmpty else { return }
+        guard let window, window.attachedSheet == nil else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.nextAgentQuestion() }
+            return
+        }
+        askWhenFree(agentQuestions.removeFirst())
+    }
+
+    func agentAskWrite(client: String, favorite: Favorite, reason: String?, enable: Bool, done: @escaping (Bool) -> Void) {
+        askWhenFree { [weak self] in
+            guard let self, let window = self.window else { return done(false) }
+            let alert = NSAlert()
+            alert.messageText = String(localized: "« \(client) » veut maintenant écrire dans « \(favorite.name) »")
+            alert.informativeText = String(localized: "Jusqu’à la fin de sa session : insertions et mises à jour des collections cochées, journalisées et annulables depuis l’historique des écritures. Chaque suppression vous sera demandée. La lecture reste autorisée si vous refusez.")
+            alert.addButton(withTitle: String(localized: "Autoriser l’écriture"))
+            let refuse = alert.addButton(withTitle: String(localized: "Refuser"))
+            refuse.keyEquivalent = "\u{1b}"
+            alert.buttons.first?.keyEquivalent = ""
+            var views: [NSView] = []
+            if let reason {
+                let label = NSTextField(wrappingLabelWithString: String(localized: "Selon l’agent : « \(reason) »"))
+                label.font = .systemFont(ofSize: 11)
+                label.textColor = .secondaryLabelColor
+                views.append(label)
+            }
+            var always: NSButton?
+            if enable {
+                let box = NSButton(
+                    checkboxWithTitle: String(localized: "Passer « \(favorite.name) » en lecture et écriture pour les agents"), target: nil, action: nil
+                )
+                box.state = .off
+                views.append(box)
+                always = box
+            }
+            if !views.isEmpty {
+                let stack = NSStackView(views: views)
+                stack.orientation = .vertical
+                stack.alignment = .leading
+                stack.spacing = 8
+                for view in views { view.widthAnchor.constraint(lessThanOrEqualToConstant: 320).isActive = true }
+                stack.frame.size = NSSize(width: 320, height: stack.fittingSize.height)
+                alert.accessoryView = stack
+            }
+            self.presentAgentQuestion(alert, on: window) { response in
+                let approved = response == .alertFirstButtonReturn
+                if approved, always?.state == .on {
+                    var exposure = AgentExposureStore.shared.exposure(favorite.id) ?? AgentExposure()
+                    exposure.write = true
+                    AgentExposureStore.shared.set(favorite.id, exposure)
+                }
+                done(approved)
+                self.nextAgentQuestion()
+            }
+        }
+    }
+
+    func agentConfirmWrite(client: String, favorite: Favorite, request: AgentWriteRequest, done: @escaping (Bool) -> Void) {
+        askWhenFree { [weak self] in
+            guard let self, let window = self.window else { return done(false) }
+            let alert = NSAlert()
+            let namespace = "\(request.database).\(request.collection)"
+            let documents = countText(request.count, one: String(localized: "document"), many: String(localized: "documents"))
+            let action: String
+            switch request.kind {
+            case .delete:
+                alert.alertStyle = .critical
+                alert.messageText = String(localized: "« \(client) » veut supprimer \(documents) de \(namespace)")
+                action = String(localized: "Supprimer")
+            case .update:
+                alert.alertStyle = .warning
+                alert.messageText = String(localized: "« \(client) » veut modifier \(documents) de \(namespace)")
+                action = String(localized: "Modifier")
+            case .insert:
+                alert.alertStyle = .warning
+                alert.messageText = String(localized: "« \(client) » veut insérer \(documents) dans \(namespace)")
+                action = String(localized: "Insérer")
+            }
+            alert.informativeText = String(localized: "Sur « \(favorite.name) ».") + "\n\n" + request.detail + "\n\n"
+                + String(localized: "Journalisé : vous pourrez l’annuler depuis l’historique des écritures.")
+            alert.addButton(withTitle: action)
+            let refuse = alert.addButton(withTitle: String(localized: "Refuser"))
+            refuse.keyEquivalent = "\u{1b}"
+            alert.buttons.first?.keyEquivalent = ""
+            self.presentAgentQuestion(alert, on: window) { response in
+                done(response == .alertFirstButtonReturn)
+                self.nextAgentQuestion()
+            }
+        }
+    }
+
+    func agentAskOpen(client: String, favorite: Favorite, done: @escaping (AgentOpenResult) -> Void) {
+        askWhenFree { [weak self] in
+            guard let self, let window = self.window else { return done(.refused) }
+            let alert = NSAlert()
+            alert.alertStyle = favorite.production ? .warning : .informational
+            alert.messageText = String(localized: "« \(client) » demande d’ouvrir « \(favorite.name) »")
+            alert.informativeText = (favorite.production ? String(localized: "Connexion de PRODUCTION.") + "\n\n" : "")
+                + String(localized: "L’agent verra ses bases et ses collections, et vous demandera l’accès à celles qu’il veut lire, sauf celles toujours autorisées.")
+            alert.addButton(withTitle: String(localized: "Ouvrir"))
+            let refuse = alert.addButton(withTitle: String(localized: "Refuser"))
+            refuse.keyEquivalent = "\u{1b}"
+            alert.buttons.first?.keyEquivalent = ""
+            self.presentAgentQuestion(alert, on: window) { response in
+                guard response == .alertFirstButtonReturn else {
+                    done(.refused)
+                    self.nextAgentQuestion()
+                    return
+                }
+                if self.agentIsOpen(favorite.id) {
+                    done(.opened)
+                    return
+                }
+                self.agentOpenWaiters[favorite.id] = done
+                let password = favorite.user.isEmpty ? "" : self.store.secret(favorite.id, kind: .password) ?? ""
+                self.connect(favorite, secrets: ConnectSecrets(password: password, passphrase: ""))
+            }
+        }
+    }
+
+    /// The outcome of a connection an agent asked for.
+    fileprivate func finishAgentOpen(_ id: String, _ result: AgentOpenResult) {
+        agentOpenWaiters.removeValue(forKey: id)?(result)
+        if result != .opened { nextAgentQuestion() }
+    }
+
+    /// Lists every database and collection of the connection, then shows the boxes. The connection must be open.
+    var agentCurrentDatabase: (id: String, database: String)? {
+        guard let activeId, let selection, agentIsOpen(activeId) else { return nil }
+        return (activeId, selection.database)
+    }
+
+    func agentExposeDatabase(id: String, database: String, expose: Bool) {
+        guard let window, let favorite = store.favorites.first(where: { $0.id == id }) else { return }
+        var exposure = AgentExposureStore.shared.exposure(id) ?? AgentExposure()
+        guard expose else {
+            exposure.collections[database] = nil
+            AgentExposureStore.shared.set(id, exposure)
+            showStatus(String(localized: "« \(database) » n’est plus exposée aux agents"), ok: true)
+            return
+        }
+        loadCollections(connection: id, database: database) { [weak self] names in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let collections = (names ?? []).filter { !$0.hasPrefix("system.") }.sorted()
+                guard !collections.isEmpty else {
+                    self.showStatus(String(localized: "« \(database) » n’a aucune collection à exposer"), ok: false)
+                    return
+                }
+                let apply = {
+                    var exposure = AgentExposureStore.shared.exposure(id) ?? AgentExposure()
+                    exposure.collections[database] = collections
+                    exposure.known[database] = collections
+                    AgentExposureStore.shared.set(id, exposure)
+                    self.showStatus(String(localized: "\(collections.count) collections de « \(database) » exposées aux agents"), ok: true)
+                    self.remindAgentServerOff(true)
+                }
+                guard favorite.production else { return apply() }
+                let alert = NSAlert()
+                alert.messageText = String(localized: "Laisser les agents lire toute la base « \(database) » ?")
+                alert.informativeText = String(localized: "« \(favorite.name) » est une connexion de PRODUCTION. Les agents liront ses \(collections.count) collections, en lecture seule. Évitez les données personnelles si votre modèle n’est pas couvert pour ces données.")
+                alert.addButton(withTitle: String(localized: "Exposer la base"))
+                alert.addButton(withTitle: String(localized: "Annuler"))
+                alert.beginSheetModal(for: window) { response in
+                    if response == .alertFirstButtonReturn { apply() }
+                }
+            }
+        }
+    }
+
+    func agentExposeCollection(id: String, database: String, collection: String, expose: Bool) {
+        var exposure = AgentExposureStore.shared.exposure(id) ?? AgentExposure()
+        var names = exposure.collections[database] ?? []
+        names.removeAll { $0 == collection }
+        if expose { names.append(collection) }
+        exposure.collections[database] = names.isEmpty ? nil : names.sorted()
+        if expose, !(exposure.known[database] ?? []).contains(collection) {
+            exposure.known[database, default: []].append(collection)
+        }
+        AgentExposureStore.shared.set(id, exposure)
+        showStatus(expose ? String(localized: "« \(collection) » exposée aux agents") : String(localized: "« \(collection) » n’est plus exposée aux agents"), ok: true)
+        remindAgentServerOff(expose)
+    }
+
+    /// Exposing does nothing for agents while the server is off: says so, with the shortcut.
+    private func remindAgentServerOff(_ exposed: Bool) {
+        guard exposed, !MCPController.shared.isOn, let window else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Le serveur MCP est éteint")
+        alert.informativeText = String(localized: "Les agents ne pourront lire ce que vous avez exposé qu’une fois le serveur allumé (⌥⌘M, ou le bouton MCP de la barre d’outils).")
+        alert.addButton(withTitle: String(localized: "Allumer"))
+        alert.addButton(withTitle: String(localized: "Plus tard"))
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { MCPController.shared.setEnabled(true) }
+        }
+    }
+
+    func editAgentExposure(_ id: String) {
+        guard let window, let favorite = store.favorites.first(where: { $0.id == id }) else { return }
+        window.makeKeyAndOrderFront(nil)
+        guard rpc != nil, agentIsOpen(id) else {
+            let alert = NSAlert()
+            alert.messageText = String(localized: "Ouvrez « \(favorite.name) » pour choisir ses collections")
+            alert.informativeText = String(localized: "La liste des bases et des collections vient du serveur.")
+            alert.addButton(withTitle: String(localized: "Connecter"))
+            alert.addButton(withTitle: String(localized: "Annuler"))
+            alert.beginSheetModal(for: window) { [weak self] response in
+                guard let self, response == .alertFirstButtonReturn else { return }
+                self.agentOpenWaiters[id] = { [weak self] result in
+                    if result == .opened { DispatchQueue.main.async { self?.editAgentExposure(id) } }
+                }
+                let password = favorite.user.isEmpty ? "" : self.store.secret(id, kind: .password) ?? ""
+                self.connect(favorite, secrets: ConnectSecrets(password: password, passphrase: ""))
+            }
+            return
+        }
+        loadExposureListing(id) { listing in
+            guard let listing else { return }
+            AgentExposureSheet.present(favorite: favorite, listing: listing, on: window)
+        }
+    }
+
+    /// Every database with its collections, as the server lists them now, without the system ones; nil on failure,
+    /// shown in the status bar. Main thread.
+    private func loadExposureListing(_ id: String, done: @escaping ([String: [String]]?) -> Void) {
+        guard let rpc else { return done(nil) }
+        showStatus(String(localized: "liste des collections…"), ok: true)
+        rpc.request(method: "databases.list", params: ["connection": id]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return done(nil) }
+                guard case .success(let value) = result else {
+                    if case .failure(let error) = result { self.showStatus(error.localizedDescription, ok: false) }
+                    return done(nil)
+                }
+                let databases = stringList(value).filter { !["admin", "local", "config"].contains($0) }
+                var listing: [String: [String]] = [:]
+                let group = DispatchGroup()
+                for database in databases {
+                    group.enter()
+                    self.loadCollections(connection: id, database: database) { names in
+                        listing[database] = (names ?? []).filter { !$0.hasPrefix("system.") }
+                        group.leave()
+                    }
+                }
+                group.notify(queue: .main) {
+                    self.showStatus(String(localized: "moteur prêt"), ok: true)
+                    done(listing.filter { !$0.value.isEmpty })
+                }
+            }
+        }
+    }
+
+    func agentAskAccess(client: String, favorite: Favorite, request: AgentAccessRequest, done: @escaping (AgentAccessAnswer) -> Void) {
+        askWhenFree { [weak self] in
+            guard let self, self.window != nil, self.agentIsOpen(favorite.id) else {
+                done(.failed(String(localized: "« \(favorite.name) » est fermée dans Lucarne.")))
+                self?.nextAgentQuestion()
+                return
+            }
+            self.loadCollections(connection: favorite.id, database: request.database) { names in
+                let existing = Set(names ?? [])
+                let present = request.collections.filter { existing.contains($0) }
+                let missing = request.collections.filter { !existing.contains($0) }
+                guard !present.isEmpty else {
+                    done(.failed(String(localized: "Aucune de ces collections n’existe dans « \(request.database) » : \(missing.joined(separator: ", ")).")))
+                    self.nextAgentQuestion()
+                    return
+                }
+                // Another sheet may have come while the list loaded: wait for it again.
+                self.askWhenFree { self.showAccessQuestion(client: client, favorite: favorite, request: request, present: present, missing: missing, done: done) }
+            }
+        }
+    }
+
+    /// The access question: a box per collection, checked unless the connection is PRODUCTION, and « Autoriser tout
+    /// le temps », never checked by default and absent on PRODUCTION. Return answers Refuser.
+    private func showAccessQuestion(
+        client: String, favorite: Favorite, request: AgentAccessRequest, present: [String], missing: [String],
+        done: @escaping (AgentAccessAnswer) -> Void
+    ) {
+        guard let window else { return done(.refused) }
+        let alert = NSAlert()
+        alert.alertStyle = favorite.production ? .warning : .informational
+        alert.messageText = String(localized: "« \(client) » demande à lire des collections de « \(favorite.name) »")
+        var lines: [String] = []
+        if favorite.production { lines.append(String(localized: "Connexion de PRODUCTION.")) }
+        lines.append(String(localized: "Base « \(request.database) ». Cochez les collections que l’agent peut lire, en lecture seule, jusqu’à la fin de sa session."))
+        if !missing.isEmpty {
+            lines.append(String(localized: "Absentes du serveur : \(missing.joined(separator: ", "))."))
+        }
+        alert.informativeText = lines.joined(separator: "\n\n")
+
+        let validate = alert.addButton(withTitle: String(localized: "Valider"))
+        validate.keyEquivalent = ""
+        let refuse = alert.addButton(withTitle: String(localized: "Refuser"))
+        refuse.keyEquivalent = "\r"
+        let choice = AccessChoice(validate: validate)
+        let boxes = present.map { name in
+            let box = NSButton(checkboxWithTitle: "\(request.database).\(name)", target: choice, action: #selector(AccessChoice.changed(_:)))
+            box.state = favorite.production ? .off : .on
+            return box
+        }
+        choice.boxes = boxes
+        choice.changed(nil)
+        var views: [NSView] = boxes
+        if let reason = request.reason {
+            let label = NSTextField(wrappingLabelWithString: String(localized: "Selon l’agent : « \(reason) »"))
+            label.font = .systemFont(ofSize: 11)
+            label.textColor = .secondaryLabelColor
+            views.append(label)
+        }
+        var always: NSButton?
+        if !favorite.production {
+            let box = NSButton(checkboxWithTitle: String(localized: "Autoriser tout le temps, pour tous les agents"), target: nil, action: nil)
+            box.state = .off
+            always = box
+            views.append(box)
+        }
+        let stack = NSStackView(views: views)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.setCustomSpacing(12, after: boxes.last ?? stack)
+        let size = stack.fittingSize
+        stack.frame = NSRect(x: 0, y: 0, width: max(320, size.width), height: size.height)
+        alert.accessoryView = stack
+
+        presentAgentQuestion(alert, on: window) { [weak self] response in
+            withExtendedLifetime(choice) {}
+            defer { self?.nextAgentQuestion() }
+            guard response == .alertFirstButtonReturn else { return done(.refused) }
+            let allowed = zip(present, boxes).filter { $0.1.state == .on }.map(\.0)
+            guard !allowed.isEmpty else { return done(.refused) }
+            let forGood = always?.state == .on
+            if forGood {
+                var exposure = AgentExposureStore.shared.exposure(favorite.id) ?? AgentExposure()
+                var names = Set(exposure.collections[request.database] ?? [])
+                names.formUnion(allowed)
+                exposure.collections[request.database] = names.sorted()
+                var known = Set(exposure.known[request.database] ?? [])
+                known.formUnion(allowed)
+                exposure.known[request.database] = known.sorted()
+                AgentExposureStore.shared.set(favorite.id, exposure)
+            }
+            done(.granted(collections: allowed, always: forGood, missing: missing))
+        }
     }
 }
 
@@ -4470,5 +4995,19 @@ final class ConnectingPanel: NSVisualEffectView {
     @objc private func cancelClicked(_ sender: Any?) {
         stop()
         onCancel()
+    }
+}
+
+/// Keeps « Valider » enabled only while a collection is checked.
+private final class AccessChoice: NSObject {
+    let validate: NSButton
+    var boxes: [NSButton] = []
+
+    init(validate: NSButton) {
+        self.validate = validate
+    }
+
+    @objc func changed(_ sender: Any?) {
+        validate.isEnabled = boxes.contains { $0.state == .on }
     }
 }

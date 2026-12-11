@@ -24,8 +24,10 @@
   <p>In the connection form, check “Go through an SSH tunnel”, enter the server, the user and the MongoDB host as seen from that server, then choose your private key (RSA or Ed25519). Lucarne asks for access to your ~/.ssh folder once. If the server is only reachable through a VPN, connect the VPN first.</p>
   <h3>How do I undo a change?</h3>
   <p>Right after a write, click “Undo the Write…” in the status bar, or open Document › Write History: every modified or deleted document is kept there and restores in one click.</p>
+  <h3>How do I let Claude Code, Cursor or Claude Desktop read my databases?</h3>
+  <p>Turn on the MCP server (⌥⌘M, or the MCP button in the toolbar). In Lucarne › Settings › Agents (MCP), click “New Client…” and paste the configuration it shows into your agent; the token is shown only once. Then right-click a database or a collection in the sidebar to expose it to agents. The first time an agent reads a connection in a session, Lucarne asks you; to let it write to a connection that is not production, choose “Read and Write” when you pick its collections.</p>
   <h3>Does my data go anywhere?</h3>
-  <p>No. Lucarne only talks to the servers you configure. See the <a href="/privacy/">privacy policy</a>.</p>
+  <p>Lucarne only talks to the servers you configure. If you turn on the MCP server, what an agent reads goes to that agent and to the AI model it uses. See the <a href="/privacy/">privacy policy</a>.</p>
 
 <div lang="fr">
 <h1 id="francais" lang="fr" style="margin-top:56px">Support</h1>
@@ -40,8 +42,10 @@
   <p>Juste après une écriture, cliquez sur « Annuler l’écriture… » dans la barre d’état, ou ouvrez Document › Historique des écritures : chaque document modifié ou supprimé y est conservé et se restaure en un clic.</p>
   <h3>Pourquoi je ne trouve pas « Supprimer la collection » ?</h3>
   <p>Les opérations destructives (supprimer une base, une collection, un index, vider une collection) sont désactivées par défaut. Activez-les dans Lucarne › Réglages.</p>
+  <h3>Comment laisser Claude Code, Cursor ou Claude Desktop lire mes bases ?</h3>
+  <p>Allumez le serveur MCP (⌥⌘M, ou le bouton MCP de la barre d’outils). Dans Lucarne › Réglages › Agents (MCP), cliquez sur « Nouveau client… » et collez la configuration affichée dans votre agent ; le jeton n’est montré qu’une fois. Faites ensuite un clic droit sur une base ou une collection dans la barre latérale pour l’exposer aux agents. La première fois qu’un agent lit une connexion dans une session, Lucarne vous le demande ; pour le laisser écrire sur une connexion qui n’est pas de production, choisissez « Lecture et écriture » en choisissant ses collections.</p>
   <h3>Mes données sont-elles envoyées quelque part ?</h3>
-  <p>Non. Lucarne ne parle qu’aux serveurs que vous configurez. Voir la <a href="/privacy/#francais">politique de confidentialité</a>.</p>
+  <p>Lucarne ne parle qu’aux serveurs que vous configurez. Si vous allumez le serveur MCP, ce qu’un agent lit part vers cet agent et vers le modèle d’IA qu’il utilise. Voir la <a href="/privacy/#francais">politique de confidentialité</a>.</p>
 </div>
 </main>
 <footer><div class="wrap row"><span>© 2026 ALLOHOUSTON · Lucarne</span><span><a href="/">Home</a> · <a href="/privacy/">Privacy</a> · <a href="/legal/">Legal</a></span></div></footer>
