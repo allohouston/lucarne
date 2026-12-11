@@ -5,7 +5,7 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: scripts/release.sh [--appstore] [--no-github] [--help]
+Usage: scripts/release.sh [--appstore] [--no-github] [--any-branch] [--help]
 
 Builds a Release archive of the app and produces a notarized, stapled .dmg
 (Developer ID distribution). All outputs go to build/release/.
@@ -31,7 +31,18 @@ Options:
               (TestFlight). Uses the Apple account signed in to Xcode. No
               notarization and no .dmg. NOTARY_PROFILE is not needed.
   --no-github Do not tag the version nor publish the GitHub release.
+  --any-branch
+              Build from the current branch instead of release/<MARKETING_VERSION>
+              (a local trial; never for a build sent to testers).
   --help      Show this help.
+
+Releases are built from a release branch, never from main or a feature branch:
+  git switch -c release/<version> main   # bump MARKETING_VERSION, write CHANGELOG.md
+  git push -u origin release/<version>
+  TEAM_ID=... scripts/release.sh --appstore
+  # once testers are happy: open a pull request release/<version> → main
+Fixes found during the beta are committed on the release branch, with a new
+version, then merged back into main with it.
 
 After a successful build, scripts/github-release.sh tags v<MARKETING_VERSION>
 on HEAD and publishes the GitHub release with its CHANGELOG.md section as
@@ -59,10 +70,12 @@ log() {
 
 APPSTORE=0
 GITHUB=1
+ANY_BRANCH=0
 for arg in "$@"; do
   case "$arg" in
     --appstore) APPSTORE=1 ;;
     --no-github) GITHUB=0 ;;
+    --any-branch) ANY_BRANCH=1 ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; die "unknown argument: $arg" ;;
   esac
@@ -75,6 +88,17 @@ if [ -z "${TEAM_ID:-}" ]; then
 Set it to your Apple Developer team ID (Apple Developer account > Membership), e.g.:
   TEAM_ID=ABCDE12345 NOTARY_PROFILE=<profile> scripts/release.sh"
 fi
+
+# A build for testers comes from release/<MARKETING_VERSION>, so that main only gets it through a pull request.
+VERSION="$(awk -F' = ' '/MARKETING_VERSION = / { gsub(/[; ]/, "", $2); print $2; exit }' "$(dirname "$0")/../App/Lucarne.xcodeproj/project.pbxproj")"
+BRANCH="$(git -C "$(dirname "$0")/.." rev-parse --abbrev-ref HEAD)"
+if [ "$ANY_BRANCH" -eq 0 ] && [ "$BRANCH" != "release/$VERSION" ]; then
+  die "releases are built from the branch release/$VERSION (now on $BRANCH).
+Create it from main, with the version bumped and its CHANGELOG.md section written:
+  git switch -c release/$VERSION main && git push -u origin release/$VERSION
+For a local trial only: scripts/release.sh --any-branch"
+fi
+if [ "$ANY_BRANCH" -eq 1 ]; then GITHUB=0; fi
 
 SCHEME="${SCHEME:-Lucarne}"
 APP_NAME="${APP_NAME:-}"
