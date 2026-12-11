@@ -1245,7 +1245,28 @@ public final class SwiftEngine {
         /// The refusal of a login sent without its password says so, instead of reading like a wrong password.
         func explained(_ error: Error) -> Error {
             guard passwordMissing, ErrorMessages.isMongoAuthenticationFailure(error) else { return error }
-            return SwiftEngineError.failure(ErrorMessages.missingPassword)
+            return Self.missingPassword
+        }
+
+        /// A user without a password is never sent: with SCRAM-SHA-256, MongoKitten stops the whole app on an empty
+        /// password (a precondition in PBKDF2) instead of failing the login.
+        func requirePassword() throws {
+            if passwordMissing { throw Self.missingPassword }
+        }
+
+        private static var missingPassword: SwiftEngineError {
+            .failure(ErrorMessages.missingPassword)
+        }
+
+        /// A user name with an empty password, given in the fields or in the URI.
+        static func lacksPassword(_ authentication: ConnectionSettings.Authentication) -> Bool {
+            switch authentication {
+            case .unauthenticated:
+                return false
+            case .auto(let user, let password), .scramSha1(let user, let password), .scramSha256(let user, let password),
+                 .mongoDBCR(let user, let password):
+                return !user.isEmpty && password.isEmpty
+            }
         }
     }
 
@@ -1314,7 +1335,7 @@ public final class SwiftEngine {
             readOnly: params["readOnly"] as? Bool == true,
             connectTimeout: connectTimeout,
             serverSelectionTimeout: serverSelectionTimeout,
-            passwordMissing: (params["user"] as? String)?.isEmpty == false && password.isEmpty
+            passwordMissing: Prepared.lacksPassword(settings.authentication)
         )
     }
 
@@ -1328,6 +1349,7 @@ public final class SwiftEngine {
     }
 
     private func open(_ prepared: Prepared) async throws -> Session {
+        try prepared.requirePassword()
         do {
             return try await openSession(prepared)
         } catch {
