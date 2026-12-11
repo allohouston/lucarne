@@ -142,6 +142,55 @@ final class QueryLog {
     }
 }
 
+/// The query a collection opens with, set by the user: filter, projection and sort, for example a sort on
+/// `{createdAt: -1}`. One per collection of a connection, kept on this Mac.
+struct DefaultQuery: Codable, Equatable {
+    var filter: String
+    var projection: String
+    var sort: String
+
+    /// `{}` and nothing else: the collection opens as it would without a default query.
+    var isEmpty: Bool {
+        let filter = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (filter.isEmpty || filter == "{}")
+            && projection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && sort.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+final class DefaultQueries {
+    private let url: URL
+    private var items: [String: DefaultQuery] = [:]
+
+    init(directory: URL? = nil) {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        let folder = directory ?? base.appendingPathComponent("Lucarne", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        url = folder.appendingPathComponent("default-queries.json")
+        if let data = try? Data(contentsOf: url),
+           let decoded = try? JSONDecoder().decode([String: DefaultQuery].self, from: data) {
+            items = decoded
+        }
+    }
+
+    func query(connection: String, database: String, collection: String) -> DefaultQuery? {
+        items[Self.key(connection, database, collection)]
+    }
+
+    /// `nil`, or an empty query, removes the default query of the collection.
+    func set(_ query: DefaultQuery?, connection: String, database: String, collection: String) {
+        let key = Self.key(connection, database, collection)
+        if let query, !query.isEmpty { items[key] = query } else { items[key] = nil }
+        guard let data = try? JSONEncoder().encode(items) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    private static func key(_ connection: String, _ database: String, _ collection: String) -> String {
+        [connection, database, collection].joined(separator: "\u{1f}")
+    }
+}
+
 /// Opens JSON editors, as sheets or as windows of their own. Each editor is a session with its own panel, text
 /// and callbacks: several can be open at once, each writes its own text. A session is kept here while it shows.
 final class JsonSheetController: NSObject {

@@ -244,6 +244,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         queryMenu.addItem(withTitle: String(localized: "Compter"), action: #selector(MainWindowController.countCollection(_:)), keyEquivalent: "")
         let saveAs = queryMenu.addItem(withTitle: String(localized: "Enregistrer sous…"), action: #selector(MainWindowController.saveQueryAs(_:)), keyEquivalent: "s")
         saveAs.keyEquivalentModifierMask = [.command, .shift]
+        queryMenu.addItem(
+            withTitle: String(localized: "Définir comme requête par défaut"), action: #selector(MainWindowController.setDefaultQuery(_:)), keyEquivalent: ""
+        )
+        queryMenu.addItem(
+            withTitle: String(localized: "Retirer la requête par défaut"), action: #selector(MainWindowController.clearDefaultQuery(_:)), keyEquivalent: ""
+        )
         queryItem.submenu = queryMenu
 
         let documentItem = NSMenuItem(title: String(localized: "Document"), action: nil, keyEquivalent: "")

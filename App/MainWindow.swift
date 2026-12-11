@@ -112,6 +112,7 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     private let tabBar = TabStrip()
     private let locationBar = LocationBar()
     private let queryLog = QueryLog()
+    private let defaultQueries = DefaultQueries()
     private var historyMenuQueries: [SavedQuery] = []
     private let jsonSheet = JsonSheetController()
     private lazy var queryFields = QueryFields(filter: filterField, projection: projectionField, sort: sortField, limit: limitField)
@@ -1801,6 +1802,12 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         tab.database = database
         tab.collection = collection
         tab.pinned = true
+        if let preset = defaultQueries.query(connection: connection, database: database, collection: collection) {
+            tab.filter = preset.filter
+            tab.projection = preset.projection
+            tab.sort = preset.sort
+            statusAfterReload = String(localized: "requête par défaut de la collection")
+        }
         tabs.append(tab)
         tabIndex = tabs.count - 1
         showCurrentTab()
@@ -1911,13 +1918,17 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             return
         }
         browseToken += 1
-        setFilter("{}")
-        projectionField.stringValue = ""
-        sortField.stringValue = ""
+        let preset = activeId.flatMap { defaultQueries.query(connection: $0, database: database, collection: collection) }
+        setFilter(preset?.filter ?? "{}")
+        projectionField.stringValue = preset?.projection ?? ""
+        sortField.stringValue = preset?.sort ?? ""
         limitField.stringValue = String(pageSize)
         pipelineField.stringValue = ""
         syncAggregationEditor()
         resetPage()
+        if preset != nil, statusAfterReload == nil {
+            statusAfterReload = String(localized: "requête par défaut de la collection")
+        }
         runFind(database: database, collection: collection, record: false)
     }
 
@@ -3700,6 +3711,39 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
         }
     }
 
+    /// The filter, projection and sort on screen become what the collection opens with, here and in new tabs.
+    @objc func setDefaultQuery(_ sender: Any?) {
+        historyPopup.selectItem(at: 0)
+        guard let connection = activeId, let selection else {
+            showStatus(String(localized: "aucune collection"), ok: false)
+            return
+        }
+        guard parseFilter() != nil,
+              optionalJSON(projectionField.stringValue, label: String(localized: "projection")).ok,
+              optionalJSON(sortField.stringValue, label: String(localized: "tri")).ok else { return }
+        let query = DefaultQuery(filter: filterField.stringValue, projection: projectionField.stringValue, sort: sortField.stringValue)
+        guard !query.isEmpty else {
+            clearDefaultQuery(sender)
+            return
+        }
+        defaultQueries.set(query, connection: connection, database: selection.database, collection: selection.collection)
+        reloadHistory()
+        showStatus(String(localized: "« \(selection.collection) » s’ouvrira désormais avec cette requête"), ok: true)
+    }
+
+    @objc func clearDefaultQuery(_ sender: Any?) {
+        historyPopup.selectItem(at: 0)
+        guard let connection = activeId, let selection else { return }
+        defaultQueries.set(nil, connection: connection, database: selection.database, collection: selection.collection)
+        reloadHistory()
+        showStatus(String(localized: "« \(selection.collection) » s’ouvrira sans filtre ni tri"), ok: true)
+    }
+
+    private var currentDefaultQuery: DefaultQuery? {
+        guard let connection = activeId, let selection else { return nil }
+        return defaultQueries.query(connection: connection, database: selection.database, collection: selection.collection)
+    }
+
     /// Empties the current tab (its collection or database was dropped); the other tabs stay as they are.
     private func clearResults() {
         selection = nil
@@ -3872,6 +3916,14 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
             func detail(_ query: SavedQuery) -> String {
                 String((query.kind == "aggregate" ? query.pipeline : query.filter).prefix(80))
             }
+            if let preset = defaultQueries.query(connection: connection, database: selection.database, collection: selection.collection) {
+                historyPopup.menu?.addItem(.sectionHeader(title: String(localized: "Par défaut")))
+                let query = SavedQuery(
+                    kind: "find", connection: connection, database: selection.database, collection: selection.collection,
+                    filter: preset.filter, projection: preset.projection, sort: preset.sort, limit: limitField.stringValue, pipeline: ""
+                )
+                add(query, title: Self.defaultQueryTitle(preset))
+            }
             if !named.isEmpty { historyPopup.menu?.addItem(.sectionHeader(title: String(localized: "Enregistrées"))) }
             for query in named { add(query, title: query.name ?? "") }
             if !recent.isEmpty { historyPopup.menu?.addItem(.sectionHeader(title: String(localized: "Récentes sur cette collection"))) }
@@ -3885,8 +3937,33 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
                 let place = [connectionName, query.database].compactMap { $0 }.joined(separator: " › ")
                 add(query, title: query.name.flatMap { $0.isEmpty ? nil : $0 } ?? detail(query), place: place)
             }
+            historyPopup.menu?.addItem(.separator())
+            let setItem = NSMenuItem(
+                title: String(localized: "Définir comme requête par défaut"), action: #selector(setDefaultQuery(_:)), keyEquivalent: ""
+            )
+            setItem.target = self
+            historyPopup.menu?.addItem(setItem)
+            if defaultQueries.query(connection: connection, database: selection.database, collection: selection.collection) != nil {
+                let clearItem = NSMenuItem(
+                    title: String(localized: "Retirer la requête par défaut"), action: #selector(clearDefaultQuery(_:)), keyEquivalent: ""
+                )
+                clearItem.target = self
+                historyPopup.menu?.addItem(clearItem)
+            }
         }
         suppressChrome = false
+    }
+
+    /// The filter and the sort of a default query, on one line: `{status: "active"} · tri {createdAt: -1}`.
+    private static func defaultQueryTitle(_ query: DefaultQuery) -> String {
+        var parts: [String] = []
+        let filter = query.filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !filter.isEmpty, filter != "{}" { parts.append(filter) }
+        let sort = query.sort.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !sort.isEmpty { parts.append(String(localized: "tri \(sort)")) }
+        let projection = query.projection.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !projection.isEmpty { parts.append(String(localized: "champs \(projection)")) }
+        return String(parts.joined(separator: " · ").prefix(80))
     }
 
     /// Keeps each connection's tabs together, in the order the connections first appear, then draws them
@@ -4293,6 +4370,12 @@ extension MainWindowController: NSMenuItemValidation {
             || action == #selector(showAggregationEditor(_:))
         {
             return selection != nil && activeId != nil
+        }
+        if action == #selector(setDefaultQuery(_:)) {
+            return selection != nil && activeId != nil
+        }
+        if action == #selector(clearDefaultQuery(_:)) {
+            return currentDefaultQuery != nil
         }
         if action == #selector(closeSession(_:)) || action == #selector(reconnectSession(_:)) {
             return activeId != nil

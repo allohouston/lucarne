@@ -6,6 +6,14 @@ User-visible changes in Lucarne, version by version. Each version is also publis
 The version and build number appear in Lucarne › About Lucarne, for example “Version 0.2.0 (202612021337)”: the
 build is the UTC date and time it was made.
 
+## [0.3.5] – 2026-12-09
+
+### Added
+
+- **Default query**: Query › “Set as Default Query” (also at the bottom of the Recent queries menu) makes the filter,
+  projection and sort on screen what the collection opens with, for example a sort on `{createdAt: -1}`. It applies
+  to each collection of a connection and stays on this Mac; “Remove Default Query” goes back to opening it unfiltered.
+
 ## [0.3.4] – 2026-12-07
 
 ### Added
