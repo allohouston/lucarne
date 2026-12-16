@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fonctionnalités – Lucarne, client MongoDB natif pour Mac</title>
+<meta name="description" content="Tout ce que fait Lucarne : vues table, arbre et carte, requêtes en syntaxe shell et constructeur visuel, agrégation, Explain, console façon mongosh, écritures annulables, garde-fous de production, tunnels SSH, import et export.">
+<link rel="canonical" href="https://getlucarne.app/fr/fonctionnalites/">
+<link rel="alternate" hreflang="en" href="https://getlucarne.app/features/">
+<link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/fonctionnalites/">
+<link rel="alternate" hreflang="x-default" href="https://getlucarne.app/features/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Lucarne">
+<meta property="og:title" content="Fonctionnalités – Lucarne, client MongoDB natif pour Mac">
+<meta property="og:description" content="Vues, requêtes, agrégation, console, écritures annulables, garde-fous de production, tunnels SSH, import et export.">
+<meta property="og:url" content="https://getlucarne.app/fr/fonctionnalites/">
+<meta property="og:image" content="https://getlucarne.app/img/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="fr_FR">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {"@type": "ListItem", "position": 1, "name": "Lucarne", "item": "https://getlucarne.app/fr/"},
+    {"@type": "ListItem", "position": 2, "name": "Fonctionnalités", "item": "https://getlucarne.app/fr/fonctionnalites/"}
+  ]
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <a class="brand" href="/fr/"><img src="/img/icon-64.png" alt="" width="32" height="32">Lucarne</a>
+  <div class="links"><a href="/fr/fonctionnalites/" aria-current="page">Fonctionnalités</a><a href="/fr/mcp/">Agents IA</a><a href="/beta/#francais">Bêta</a><a href="/support/#francais">Support</a><a href="/features/" lang="en" hreflang="en">English</a></div>
+</nav>
+</div>
+<main class="doc">
+  <h1>Fonctionnalités</h1>
+  <p><strong>Lucarne est un client MongoDB natif pour macOS 14 ou plus récent</strong>, écrit en Swift avec AppKit (ni Electron, ni Node). Voici ce qu’elle fait aujourd’hui, dans la bêta publique gratuite.</p>
+  <p class="toc"><a href="#parcourir">Parcourir</a> · <a href="#chercher">Chercher</a> · <a href="#annuler">Annuler une écriture</a> · <a href="#production">Production</a> · <a href="#connexions">Connexions</a> · <a href="#donnees">Import et export</a> · <a href="#console">Console</a> · <a href="#agents">Agents IA</a> · <a href="#confidentialite">Confidentialité</a></p>
+
+  <h2 id="parcourir">Parcourir les documents</h2>
+  <ul>
+    <li>Les résultats en <strong>table</strong>, en <strong>arbre</strong> ou sur une <strong>carte</strong> (GeoJSON, WKT, paires de coordonnées).</li>
+    <li>Les sous-documents se déplient en colonnes ; un tableau s’ouvre comme une table, avec un fil d’Ariane pour remonter.</li>
+    <li>Les cellules s’éditent avec leur type : date, Int32, Int64, Double, ObjectId. Un NumberLong reste un NumberLong.</li>
+    <li>Un éditeur JSON (⌘J) en syntaxe mongosh, qui garde les types et l’ordre des champs.</li>
+    <li>Onglets, onglets d’aperçu, filtre de la barre latérale sur toutes les bases, pages avec ⌘← / ⌘→.</li>
+  </ul>
+
+  <h2 id="chercher">Chercher</h2>
+  <ul>
+    <li>Filtre, projection, tri et limite en <strong>syntaxe du shell mongo</strong> : <code>ObjectId("…")</code>, <code>ISODate("…")</code>, <code>/regex/i</code>, <code>NumberLong</code>, <code>Timestamp</code>…</li>
+    <li>Un <strong>constructeur visuel de requêtes</strong> synchronisé avec le texte ; un clic droit sur une cellule filtre sur sa valeur.</li>
+    <li>Requêtes récentes et enregistrées, et une requête par défaut par collection (par exemple un tri sur <code>{createdAt: -1}</code>).</li>
+    <li>Un <strong>éditeur d’agrégation</strong> multiligne avec des modèles d’étapes.</li>
+    <li>Un <strong>Explain</strong> lisible : l’index utilisé ou le parcours complet de la collection, les documents examinés et renvoyés, le temps.</li>
+    <li><strong>Analyse du schéma</strong> et <strong>gestion des index</strong> : créer, modifier, masquer, supprimer.</li>
+  </ul>
+
+  <h2 id="annuler">Annuler une écriture MongoDB</h2>
+  <p>Avant chaque modification, remplacement ou suppression, Lucarne enregistre les documents d’origine dans un <strong>journal local des écritures</strong>. Juste après une écriture, « Annuler l’écriture… » apparaît dans la barre d’état ; plus tard, Document › Historique des écritures restaure un document ou un lot entier en un clic. Copies et imports sont journalisés en une seule opération, et les écritures des agents IA aussi, sous le nom de l’agent.</p>
+  <figure class="shot"><picture><source srcset="/img/06-historique.webp" type="image/webp"><img src="/img/06-historique.jpg" alt="Historique des écritures de Lucarne, avec des modifications et suppressions restaurables" width="1300" height="760" loading="lazy" decoding="async"></picture></figure>
+
+  <h2 id="production">Garde-fous pour la production</h2>
+  <ul>
+    <li>Une connexion marquée <span class="prod">PROD</span> est signalée partout et demande de <strong>taper le nom de la base</strong> avant toute écriture en masse, tout renommage, toute copie ou tout <code>$out</code> / <code>$merge</code>.</li>
+    <li>Toute connexion peut être ouverte en <strong>lecture seule</strong> : aucune modification n’est alors proposée.</li>
+    <li>Les opérations destructives (supprimer une base, une collection ou un index, vider une collection) sont <strong>désactivées par défaut</strong> dans les Réglages.</li>
+    <li>Les connexions importées dont le nom ou le dossier contient « prod » ou « production » reçoivent le marqueur Production.</li>
+  </ul>
+
+  <h2 id="connexions">Se connecter partout</h2>
+  <ul>
+    <li>URI <code>mongodb://</code> et <code>mongodb+srv://</code>, TLS avec certificat CA, MongoDB Atlas.</li>
+    <li><strong>Tunnels SSH par clé</strong> (ed25519 ou RSA), avec vérification de la clé d’hôte, lecture de <code>~/.ssh/config</code> et un rebond <strong>ProxyJump</strong>. La passphrase de la clé n’est jamais enregistrée.</li>
+    <li>Un test de connexion pas à pas : DNS, TCP, SSH, authentification, ping.</li>
+    <li>Connexions rangées en dossiers et en couleurs ; mots de passe dans le trousseau macOS.</li>
+    <li><a href="/fr/changer/">Import des connexions Studio 3T et MongoDB Compass</a>, ou d’une liste d’URI.</li>
+  </ul>
+
+  <h2 id="donnees">Importer, exporter, copier</h2>
+  <ul>
+    <li>Export <strong>CSV, Excel (.xlsx), JSON</strong> (Extended JSON relaxed ou canonique), <strong>JSON Lines</strong> et <strong>BSON</strong>, en flux.</li>
+    <li>Import JSON, JSON Lines, CSV et <strong>BSON (mongodump)</strong>.</li>
+    <li>Copier-coller de documents entre connexions, types conservés.</li>
+    <li>Copier-coller de collections entières (⌘C, ⌘V) vers une autre base ou connexion, index et options compris, suivi dans un panneau Opérations.</li>
+  </ul>
+
+  <h2 id="console">Une console façon mongosh</h2>
+  <p>Une console JavaScript dans le style de mongosh : <code>find</code>, <code>aggregate</code>, <code>updateMany</code>, <code>use</code>, <code>show collections</code>… Les résultats s’affichent dans une vraie table, les écritures en production demandent confirmation et passent par le journal.</p>
+
+  <h2 id="agents">Un serveur MCP pour les agents IA</h2>
+  <p>Un serveur MCP local permet à Claude Code, Cursor, Claude Desktop ou tout client MCP d’interroger les connexions ouvertes dans Lucarne, en lecture seule par défaut, sur les collections que vous choisissez. <a href="/fr/mcp/">Le serveur MCP en détail</a></p>
+
+  <h2 id="confidentialite">Confidentialité</h2>
+  <p>Lucarne ne collecte aucune donnée et ne parle qu’aux serveurs que vous configurez. Interface en français et en anglais. <a href="/privacy/#francais">Politique de confidentialité</a></p>
+
+  <p style="margin-top:36px"><a class="cta" href="/beta/#francais">Rejoindre la bêta sur TestFlight</a></p>
+</main>
+<footer><div class="wrap row"><span>© 2026 ALLOHOUSTON · Lucarne</span><span><a href="/fr/">Accueil</a> · <a href="/fr/mcp/">Serveur MCP</a> · <a href="/fr/changer/">Importer ses connexions</a> · <a href="/support/#francais">Support</a> · <a href="/privacy/#francais">Confidentialité</a> · <a href="/legal/#francais">Mentions légales</a></span></div>
+<div class="wrap" style="margin-top:10px">MongoDB est une marque déposée de MongoDB, Inc. Lucarne n’est ni affiliée à MongoDB, Inc., ni approuvée par elle.</div></footer>
+</body>
+</html>

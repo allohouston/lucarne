@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Import Studio 3T and Compass connections into Lucarne, a native Mac MongoDB client</title>
+<meta name="description" content="Moving to Lucarne from another MongoDB GUI? Import your Studio 3T or MongoDB Compass connections, or a list of URIs, with folders, colors and SSH tunnels, in a native Mac app.">
+<link rel="canonical" href="https://getlucarne.app/switch/">
+<link rel="alternate" hreflang="en" href="https://getlucarne.app/switch/">
+<link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/changer/">
+<link rel="alternate" hreflang="x-default" href="https://getlucarne.app/switch/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Lucarne">
+<meta property="og:title" content="Bring your MongoDB connections to Lucarne">
+<meta property="og:description" content="Import Studio 3T or MongoDB Compass connections, or a list of URIs, into Lucarne, a native MongoDB client for the Mac.">
+<meta property="og:url" content="https://getlucarne.app/switch/">
+<meta property="og:image" content="https://getlucarne.app/img/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Lucarne", "item": "https://getlucarne.app/"},
+        {"@type": "ListItem", "position": 2, "name": "Import your connections", "item": "https://getlucarne.app/switch/"}
+      ]
+    },
+    {
+      "@type": "HowTo",
+      "name": "Import your MongoDB connections into Lucarne",
+      "step": [
+        {"@type": "HowToStep", "text": "Export your connections from your current MongoDB tool (for example Studio 3T or MongoDB Compass), or write a text file with one MongoDB URI per line."},
+        {"@type": "HowToStep", "text": "In Lucarne, choose Connection › Manage Connections… › Import… and select the file. Lucarne recognizes the format from its content."},
+        {"@type": "HowToStep", "text": "Type again the passwords that the previous tool had encrypted, then check the connections marked Production."}
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <a class="brand" href="/"><img src="/img/icon-64.png" alt="" width="32" height="32">Lucarne</a>
+  <div class="links"><a href="/features/">Features</a><a href="/mcp/">AI agents</a><a href="/beta/">Beta</a><a href="/support/">Support</a><a href="/fr/changer/" lang="fr" hreflang="fr">Français</a></div>
+</nav>
+</div>
+<main class="doc">
+  <h1>Bring your MongoDB connections to Lucarne</h1>
+  <p>Already using another MongoDB GUI? <strong>Lucarne imports your existing connections</strong> from a Studio 3T or MongoDB Compass export, or from a plain list of URIs, so you can try a native Mac client without retyping your setup.</p>
+
+  <h2 id="import">What is imported</h2>
+  <ul>
+    <li><strong>Studio 3T</strong> connection exports in URI format: name, folder, color, and the SSH tunnel settings.</li>
+    <li><strong>MongoDB Compass</strong> connection exports.</li>
+    <li><strong>A list of URIs</strong>, <code>mongodb://</code> or <code>mongodb+srv://</code>, one per line.</li>
+    <li>A connection whose name or folder contains “prod” or “production” is imported with the <span class="prod">PROD</span> marker, so it is guarded from the start.</li>
+    <li>Passwords that the previous tool encrypted must be typed again; Lucarne stores them in the macOS Keychain.</li>
+  </ul>
+
+  <h2 id="how">How to import</h2>
+  <ol>
+    <li>Export your connections from your current tool (in Studio 3T: Connection Manager › select › Export Connections…), or write a text file with one URI per line.</li>
+    <li>In Lucarne: Connection › Manage Connections… › Import…, then choose the file. Lucarne recognizes the format from its content, whatever the file is called.</li>
+    <li>Type again the passwords that were encrypted, and run the step-by-step test (DNS, TCP, SSH, authentication, ping) if a connection does not open.</li>
+  </ol>
+
+  <h2 id="familiar">What will feel familiar</h2>
+  <ul>
+    <li>Filter, projection and sort in mongo shell syntax, and a mongosh-style JavaScript console.</li>
+    <li>An aggregation editor, Explain, schema analysis and index management.</li>
+    <li>Export to CSV, Excel, JSON, JSON Lines and BSON; import from JSON, JSON Lines, CSV and BSON (mongodump).</li>
+    <li>SSH tunnels by key, TLS, <code>mongodb+srv</code> and MongoDB Atlas.</li>
+  </ul>
+
+  <h2 id="different">What Lucarne adds</h2>
+  <ul>
+    <li><strong>A native macOS app</strong>, written in Swift with AppKit, without Electron.</li>
+    <li><strong>Every write can be undone</strong>: original documents are journaled before each update, replace or delete. <a href="/features/#undo">Undo MongoDB writes</a></li>
+    <li><strong>Production guards</strong>: type the database name before a bulk write; destructive operations off by default.</li>
+    <li><strong>A local MCP server</strong> for Claude Code, Cursor and Claude Desktop, with no password shared. <a href="/mcp/">MongoDB MCP server</a></li>
+  </ul>
+
+  <p style="margin-top:36px"><a class="cta" href="/beta/">Join the free beta on TestFlight</a></p>
+  <p class="lang">Studio 3T is a trademark of 3T Software Labs. MongoDB and Compass are trademarks of MongoDB, Inc. Lucarne is not affiliated with or endorsed by these companies; their names appear only to describe the import of connections.</p>
+</main>
+<footer><div class="wrap row"><span>© 2026 ALLOHOUSTON · Lucarne</span><span><a href="/">Home</a> · <a href="/features/">Features</a> · <a href="/mcp/">MCP server</a> · <a href="/support/">Support</a> · <a href="/privacy/">Privacy</a> · <a href="/legal/">Legal</a></span></div></footer>
+</body>
+</html>
