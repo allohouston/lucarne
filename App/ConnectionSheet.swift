@@ -489,11 +489,17 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         sshHostField.delegate = self
         nameField.font = .systemFont(ofSize: 14, weight: .medium)
         sshBox.title = String(localized: "Passer par un tunnel SSH")
+        // The base of `meteor run` listens next to the app's port, 3000 + 1: not where one looks first.
+        let uriHint = NSTextField(wrappingLabelWithString: String(localized: "Base locale de Meteor (meteor run) : mongodb://127.0.0.1:3001/meteor"))
+        uriHint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        uriHint.textColor = .secondaryLabelColor
+        uriHint.isSelectable = true
         let grid = NSGridView(views: [
             [label(String(localized: "Nom")), nameField],
             [label(String(localized: "Dossier")), folderPopup],
             [label(String(localized: "Couleur")), colorPopup],
             [label(String(localized: "URI")), uriField],
+            [NSGridCell.emptyContentView, uriHint],
             [label(String(localized: "Utilisateur")), userField],
             [label(String(localized: "Mot de passe")), passwordRow],
             [NSGridCell.emptyContentView, favoriteFlagsRow()],
@@ -518,7 +524,7 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         // No fixed width: the column fits its longest label (« Sélection serveur (s) »).
         grid.column(at: 0).xPlacement = .trailing
         grid.column(at: 1).xPlacement = .fill
-        for row in [7, 15] {
+        for row in [8, 16] {
             grid.row(at: row).mergeCells(in: NSRange(location: 0, length: 2))
             grid.row(at: row).topPadding = 14
             grid.row(at: row).bottomPadding = 2
@@ -534,9 +540,9 @@ final class ConnectionSheetController: NSWindowController, NSOutlineViewDataSour
         grid.cell(for: productionBox)?.xPlacement = .leading
         grid.cell(for: sshBox)?.xPlacement = .leading
         grid.cell(for: sshFolderButton)?.xPlacement = .leading
-        sshRows = (9...13).map { grid.row(at: $0) }
-        sshFolderRow = grid.row(at: 14)
-        connectionRows = ([1, 2, 3, 4, 5, 6, 7, 8] + Array(15...19)).map { grid.row(at: $0) }
+        sshRows = (10...14).map { grid.row(at: $0) }
+        sshFolderRow = grid.row(at: 15)
+        connectionRows = ([1, 2, 3, 4, 5, 6, 7, 8, 9] + Array(16...20)).map { grid.row(at: $0) }
         // VoiceOver reads each control by the name of its row.
         let accessibilityNames: [(NSView, String)] = [
             (nameField, String(localized: "Nom")),

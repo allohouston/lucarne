@@ -3639,7 +3639,8 @@ final class MainWindowController: NSWindowController, NSTextFieldDelegate {
     }
 
     private func parseFilter() -> [String: Any]? {
-        switch parseQueryObject(filterField.stringValue) {
+        let text = filterField.stringValue
+        switch parseQueryObject(QueryFields.meteorIdFilter(text) ?? text) {
         case .success(let object):
             return object
         case .failure(let error):

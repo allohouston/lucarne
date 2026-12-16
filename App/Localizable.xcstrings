@@ -20112,6 +20112,22 @@
           }
         }
       }
+    },
+    "Base locale de Meteor (meteor run) : mongodb://127.0.0.1:3001/meteor" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local Meteor database (meteor run): mongodb://127.0.0.1:3001/meteor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Base locale de Meteor (meteor run) : mongodb://127.0.0.1:3001/meteor"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
