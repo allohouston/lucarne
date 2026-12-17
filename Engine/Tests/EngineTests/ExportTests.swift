@@ -76,8 +76,10 @@ final class ExportTests: XCTestCase {
         let collection = direct["export"]["c"]
         // MongoKitten encodes a large insertMany in quadratic time: small batches.
         for start in stride(from: 0, to: 100_000, by: 500) {
-            let batch: [Document] = (start ..< start + 500).map {
-                ["_id": $0, "n": $0 % 7 == 0 ? Int32($0 % 100) : $0 * 3_000_000_000, "group": $0 % 2 == 0 ? "a" : "b"]
+            let batch: [Document] = (start ..< start + 500).map { (i: Int) -> Document in
+                let n: Primitive = i % 7 == 0 ? Int32(i % 100) as Primitive : (i * 3_000_000_000) as Primitive
+                let group: String = i % 2 == 0 ? "a" : "b"
+                return ["_id": i, "n": n, "group": group]
             }
             _ = try await collection.insertMany(batch)
         }
@@ -231,7 +233,7 @@ final class ExportFormatTests: XCTestCase {
         unzip.arguments = ["-tq", book.path]
         unzip.standardOutput = FileHandle.nullDevice
         try unzip.run()
-        unzip.waitUntilExit()
+        unzip.waitForExit()
         XCTAssertEqual(unzip.terminationStatus, 0)
     }
 
@@ -249,7 +251,7 @@ final class ExportFormatTests: XCTestCase {
         gunzip.standardOutput = pipe
         try gunzip.run()
         let output = pipe.fileHandleForReading.readDataToEndOfFile()
-        gunzip.waitUntilExit()
+        gunzip.waitForExit()
         XCTAssertEqual(gunzip.terminationStatus, 0)
         XCTAssertEqual(String(data: output, encoding: .utf8), text)
     }

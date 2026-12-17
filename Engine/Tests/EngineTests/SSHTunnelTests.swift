@@ -560,7 +560,7 @@ final class SSHTunnelTests: XCTestCase {
             process.executableURL = URL(fileURLWithPath: path)
             process.arguments = arguments
             try process.run()
-            process.waitUntilExit()
+            process.waitForExit()
         }
         for name in ["host_key", "user_key"] {
             try run("/usr/bin/ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", directory.appendingPathComponent(name).path])
@@ -588,7 +588,7 @@ final class SSHTunnelTests: XCTestCase {
         server.executableURL = URL(fileURLWithPath: sshd)
         server.arguments = ["-D", "-f", directory.appendingPathComponent("sshd_config").path, "-E", directory.appendingPathComponent("sshd.log").path]
         try server.run()
-        defer { server.terminate(); server.waitUntilExit() }
+        defer { server.terminate(); server.waitForExit() }
         let deadline = Date().addingTimeInterval(10)
         while (try? await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton).connect(host: "127.0.0.1", port: port).get().close()) == nil {
             guard server.isRunning, Date() < deadline else { return XCTFail("sshd did not start") }
