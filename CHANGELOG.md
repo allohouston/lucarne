@@ -6,6 +6,25 @@ User-visible changes in Lucarne, version by version. Each version is also publis
 The version and build number appear in Lucarne › About Lucarne, for example “Version 0.2.0 (202612021337)”: the
 build is the UTC date and time it was made.
 
+## [1.1.0] – 2026-12-17
+
+### Added
+
+- **Find in results (⌘F)**: a find bar above the results highlights every cell that contains the text, in the table
+  and in the tree, with a count (“2 of 14”). ⌘G and ⇧⌘G go to the next and previous match; nested fields are
+  expanded to show it. Case and accents are ignored. The search covers the documents shown.
+- **Meteor mode**: in a collection whose documents have Meteor ids (17-character strings), new documents get a
+  Meteor id too, instead of an ObjectId: Insert, Duplicate, Paste, Import, the console (`insertOne`, `insertMany`,
+  upserts) and AI agents through the MCP server. Other collections keep MongoDB’s ObjectId.
+- A Meteor id pasted alone in the filter, with or without quotes, finds its document.
+- The connection sheet shows the address of the local database started by `meteor run`:
+  `mongodb://127.0.0.1:3001/meteor`.
+
+### Fixed
+
+- JSON document editor (⌘J): ⌘F, ⌘G, ⇧⌘G and ⌘E now find text in the document, and pasting inserts plain text,
+  without formatting, smart quotes or automatic replacements.
+
 ## [1.0.0] – 2026-12-11
 
 ### Added
