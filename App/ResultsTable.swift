@@ -93,6 +93,12 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
     private let treeScroll = NSScrollView()
     private let outline = DeleteKeyOutline()
     private let treeSource = TreeSource()
+    /// ⌘F: the bar that finds a text among the results on screen (table or tree).
+    private let findBar = ResultsFindBar()
+    private var findHeight: NSLayoutConstraint!
+    /// The match found last, by its row and column (table) or its node (tree): « Suivant » goes on from it.
+    private var currentTableMatch: (row: Int, column: Int)?
+    private weak var currentTreeMatch: TreeNode?
 
     // La vue arbre ignore le Step Into : ⌘J et Supprimer visent le document racine de la ligne choisie.
     var showsTree = false {
@@ -101,6 +107,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
             tableScroll.isHidden = showsTree
             treeScroll.isHidden = !showsTree
             updateCrumbs()
+            updateFindCount()
             onSelection?(selectionCount)
         }
     }
@@ -141,20 +148,36 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         scroll.translatesAutoresizingMaskIntoConstraints = false
         treeScroll.translatesAutoresizingMaskIntoConstraints = false
         treeScroll.isHidden = true
+        findBar.translatesAutoresizingMaskIntoConstraints = false
+        findBar.isHidden = true
+        findBar.onChange = { [weak self] in self?.findChanged() }
+        findBar.onNext = { [weak self] in self?.findNext(forward: true) }
+        findBar.onPrevious = { [weak self] in self?.findNext(forward: false) }
+        findBar.onClose = { [weak self] in self?.hideFind() }
+        table.onFind = { [weak self] tag in self?.performFind(tag) }
+        table.canFind = { [weak self] tag in self?.canFind(tag) ?? false }
+        outline.onFind = { [weak self] tag in self?.performFind(tag) }
+        outline.canFind = { [weak self] tag in self?.canFind(tag) ?? false }
         addSubview(crumbBar)
+        addSubview(findBar)
         addSubview(scroll)
         addSubview(treeScroll)
         crumbHeight = crumbBar.heightAnchor.constraint(equalToConstant: 0)
+        findHeight = findBar.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             crumbHeight,
             crumbBar.topAnchor.constraint(equalTo: topAnchor),
             crumbBar.leadingAnchor.constraint(equalTo: leadingAnchor),
             crumbBar.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: crumbBar.bottomAnchor),
+            findHeight,
+            findBar.topAnchor.constraint(equalTo: crumbBar.bottomAnchor),
+            findBar.leadingAnchor.constraint(equalTo: leadingAnchor),
+            findBar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: findBar.bottomAnchor),
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
-            treeScroll.topAnchor.constraint(equalTo: crumbBar.bottomAnchor),
+            treeScroll.topAnchor.constraint(equalTo: findBar.bottomAnchor),
             treeScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             treeScroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             treeScroll.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -209,6 +232,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         }
         outline.reloadData()
         if let only = treeSource.roots.first, treeSource.roots.count == 1 { outline.expandItem(only) }
+        updateFindCount()
     }
 
     private func documentLabel(_ document: [String: Any]) -> String {
@@ -308,6 +332,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         lines = fresh
         if makeColumns().map(\.id) == before {
             table.reloadData()
+            updateFindCount()
         } else {
             rebuild()
         }
@@ -628,6 +653,8 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         cell.field.alignment = isNumeric(cellValue) ? .right : .natural
         cell.toolTip = dateText(cellValue).map { $0 + " (UTC)" }
         cell.isPending = pending != nil
+        cell.match = findMatches(cell.field.stringValue)
+            ? (currentTableMatch.map { $0.row == row && $0.column == index } == true ? .current : .other) : .none
         if pending != nil { cell.toolTip = Self.pendingTip }
         // The header carries the column's type; a cell keeps an icon only when it says more than the text:
         // a container that opens, a boolean's tick, an image's thumbnail.
@@ -1054,6 +1081,162 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
 
     // MARK: Modèle affiché
 
+    // MARK: Rechercher (⌘F)
+
+    private func canFind(_ tag: Int) -> Bool {
+        switch NSTextFinder.Action(rawValue: tag) {
+        case .showFindInterface: return true
+        case .nextMatch, .previousMatch: return !findBar.isHidden && !findBar.query.isEmpty
+        case .hideFindInterface: return !findBar.isHidden
+        default: return false
+        }
+    }
+
+    private func performFind(_ tag: Int) {
+        switch NSTextFinder.Action(rawValue: tag) {
+        case .showFindInterface: showFind()
+        case .nextMatch: findNext(forward: true)
+        case .previousMatch: findNext(forward: false)
+        case .hideFindInterface: hideFind()
+        default: break
+        }
+    }
+
+    /// Opens the bar (or goes back to it) with its text selected.
+    func showFind() {
+        if findBar.isHidden {
+            findBar.isHidden = false
+            findHeight.constant = ResultsFindBar.height
+            treeSource.matches = { [weak self] in self?.findMatches($0) ?? false }
+        }
+        findBar.focus()
+        updateFindCount()
+    }
+
+    private func hideFind() {
+        guard !findBar.isHidden else { return }
+        findBar.isHidden = true
+        findHeight.constant = 0
+        currentTableMatch = nil
+        currentTreeMatch = nil
+        treeSource.current = nil
+        treeSource.matches = nil
+        redrawMatches()
+        window?.makeFirstResponder(showsTree ? outline : table)
+    }
+
+    /// Whether a cell's text holds the text searched: case and accents ignored, as in the Finder.
+    private func findMatches(_ text: String) -> Bool {
+        let query = findBar.isHidden ? "" : findBar.query
+        guard !query.isEmpty else { return false }
+        return text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+    }
+
+    private func findChanged() {
+        currentTableMatch = nil
+        currentTreeMatch = nil
+        treeSource.current = nil
+        redrawMatches()
+        updateFindCount()
+        // As in Safari: typing goes to the first match.
+        if !findBar.query.isEmpty { findNext(forward: true, keepFocus: true) }
+    }
+
+    private func redrawMatches() {
+        if showsTree {
+            outline.reloadData(forRowIndexes: IndexSet(integersIn: 0..<outline.numberOfRows), columnIndexes: IndexSet(integersIn: 0..<outline.numberOfColumns))
+        } else {
+            table.reloadData(forRowIndexes: IndexSet(integersIn: 0..<table.numberOfRows), columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
+        }
+    }
+
+    /// The matching cells of the table, row by row in the order of the columns on screen: (row, column index).
+    private func tableMatches() -> [(row: Int, column: Int)] {
+        let visible = table.tableColumns.filter { !$0.isHidden }.compactMap { Int($0.identifier.rawValue) }.filter { columns.indices.contains($0) }
+        var found: [(row: Int, column: Int)] = []
+        for (row, line) in lines.enumerated() {
+            for index in visible {
+                let column = columns[index]
+                let text = pendingEdit(line, column)?.text ?? displayText(value(line, column))
+                if findMatches(text) { found.append((row, index)) }
+            }
+        }
+        return found
+    }
+
+    /// The matching nodes of the tree, depth first, each with the nodes above it.
+    private func treeMatches() -> [[TreeNode]] {
+        var found: [[TreeNode]] = []
+        func visit(_ node: TreeNode, _ path: [TreeNode]) {
+            let path = path + [node]
+            if findMatches(node.label) || (node.children.isEmpty && findMatches(node.valueText)) { found.append(path) }
+            for child in node.children { visit(child, path) }
+        }
+        for root in treeSource.roots { visit(root, []) }
+        return found
+    }
+
+    private func updateFindCount() {
+        guard !findBar.isHidden else { return }
+        guard !findBar.query.isEmpty else { return findBar.setCount(nil) }
+        if showsTree {
+            let found = treeMatches()
+            let position = currentTreeMatch.flatMap { current in found.firstIndex { $0.last === current } }
+            findBar.setCount((position.map { $0 + 1 }, found.count))
+        } else {
+            let found = tableMatches()
+            let position = currentTableMatch.flatMap { current in found.firstIndex { $0 == current } }
+            findBar.setCount((position.map { $0 + 1 }, found.count))
+        }
+    }
+
+    /// Goes to the next (or previous) match after the one reached last, or after the selection; wraps around.
+    private func findNext(forward: Bool, keepFocus: Bool = false) {
+        if findBar.isHidden || findBar.query.isEmpty { return showFind() }
+        if showsTree {
+            let found = treeMatches()
+            guard !found.isEmpty else { NSSound.beep(); return updateFindCount() }
+            let from = currentTreeMatch.flatMap { current in found.firstIndex { $0.last === current } }
+            let index = from.map { (forward ? $0 + 1 : $0 - 1 + found.count) % found.count } ?? (forward ? 0 : found.count - 1)
+            let path = found[index]
+            for node in path.dropLast() { outline.expandItem(node) }
+            currentTreeMatch = path.last
+            treeSource.current = path.last
+            let row = outline.row(forItem: path.last)
+            if row >= 0 {
+                outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                outline.scrollRowToVisible(row)
+            }
+            redrawMatches()
+        } else {
+            let found = tableMatches()
+            guard !found.isEmpty else { NSSound.beep(); return updateFindCount() }
+            let from = currentTableMatch.flatMap { current in found.firstIndex { $0 == current } }
+            let index: Int
+            if let from {
+                index = (forward ? from + 1 : from - 1 + found.count) % found.count
+            } else if table.selectedRow >= 0 {
+                // From the selected row: the first match below it (or above, going back).
+                let selected = table.selectedRow
+                index = forward
+                    ? found.firstIndex { $0.row > selected } ?? 0
+                    : found.lastIndex { $0.row < selected } ?? found.count - 1
+            } else {
+                index = forward ? 0 : found.count - 1
+            }
+            let match = found[index]
+            currentTableMatch = match
+            table.selectRowIndexes(IndexSet(integer: match.row), byExtendingSelection: false)
+            table.scrollRowToVisible(match.row)
+            if let column = table.tableColumns.firstIndex(where: { $0.identifier.rawValue == String(match.column) }) {
+                table.scrollColumnToVisible(column)
+            }
+            redrawMatches()
+        }
+        updateFindCount()
+        if keepFocus { findBar.keepFocus() }
+    }
+
     private func rebuild() {
         lines = sortedLines(makeLines())
         columns = makeColumns()
@@ -1086,6 +1269,7 @@ final class ResultsTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NS
         table.reloadData()
         updateCrumbs()
         onSelection?(0)
+        updateFindCount()
     }
 
     // MARK: Tri
@@ -1516,6 +1700,9 @@ private final class TreeNode {
 private final class TreeSource: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     var roots: [TreeNode] = []
     var onSelection: ((Int) -> Void)?
+    /// ⌘F: whether a text matches what is searched, and the node reached last.
+    var matches: ((String) -> Bool)?
+    weak var current: TreeNode?
 
     func selectedRoots(in outline: NSOutlineView) -> Set<Int> {
         Set(outline.selectedRowIndexes.compactMap { (outline.item(atRow: $0) as? TreeNode)?.root })
@@ -1555,6 +1742,8 @@ private final class TreeSource: NSObject, NSOutlineViewDataSource, NSOutlineView
         default:
             cell.field.stringValue = node.typeText
         }
+        let found = id != "type" && matches?(cell.field.stringValue) == true
+        cell.match = found ? (node === current ? .current : .other) : .none
         cell.field.font = id == "type" ? .systemFont(ofSize: 11) : resultFont
         cell.field.textColor = id == "type" ? .secondaryLabelColor : .labelColor
         let spoken = "\(node.label), \(node.valueText), \(node.typeText)"
@@ -1587,7 +1776,21 @@ private final class ResultCell: NSTableCellView {
         didSet { if isPending != oldValue { needsDisplay = true } }
     }
 
+    /// The text found by ⌘F: every matching cell, and the one « Suivant » reached.
+    var match = FindMatch.none {
+        didSet { if match != oldValue { needsDisplay = true } }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
+        switch match {
+        case .none: break
+        case .other:
+            NSColor.systemYellow.withAlphaComponent(0.3).setFill()
+            bounds.fill()
+        case .current:
+            NSColor.systemYellow.withAlphaComponent(0.75).setFill()
+            bounds.fill()
+        }
         guard isPending else { return }
         NSColor.systemYellow.withAlphaComponent(0.28).setFill()
         bounds.fill()
@@ -1656,8 +1859,24 @@ private final class TypeHeaderCell: NSTableHeaderCell {
     }
 }
 
+/// ⌘F, ⌘G and ⇧⌘G of the Edit menu reach the results through the focused table or tree.
+private func findTag(_ sender: Any?) -> Int? {
+    (sender as? NSValidatedUserInterfaceItem)?.tag
+}
+
 private final class DragTable: NSTableView {
     var pressedColumn = -1
+    var onFind: ((Int) -> Void)?
+    var canFind: ((Int) -> Bool)?
+
+    override func performTextFinderAction(_ sender: Any?) {
+        if let tag = findTag(sender) { onFind?(tag) }
+    }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(performTextFinderAction(_:)) { return canFind?(item.tag) ?? false }
+        return super.validateUserInterfaceItem(item)
+    }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
@@ -1705,6 +1924,18 @@ private final class DragTable: NSTableView {
 
 /// The tree of the results: ⌫ deletes the selected documents, as in the table.
 private final class DeleteKeyOutline: NSOutlineView {
+    var onFind: ((Int) -> Void)?
+    var canFind: ((Int) -> Bool)?
+
+    override func performTextFinderAction(_ sender: Any?) {
+        if let tag = findTag(sender) { onFind?(tag) }
+    }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(performTextFinderAction(_:)) { return canFind?(item.tag) ?? false }
+        return super.validateUserInterfaceItem(item)
+    }
+
     override func keyDown(with event: NSEvent) {
         if sendDeleteRow(event, from: self) { return }
         super.keyDown(with: event)
@@ -2087,6 +2318,141 @@ final class OverscrollView: NSScrollView {
         if pulled > Self.distance {
             fired = true
             onPull?()
+        }
+    }
+}
+
+
+enum FindMatch {
+    case none, other, current
+}
+
+/// The bar of ⌘F above the results: the text, how many cells hold it, previous and next, Done.
+private final class ResultsFindBar: NSView, NSSearchFieldDelegate {
+    static let height: CGFloat = 32
+    var onChange: (() -> Void)?
+    var onNext: (() -> Void)?
+    var onPrevious: (() -> Void)?
+    var onClose: (() -> Void)?
+    private let field = ResultsFindField()
+    private let count = NSTextField(labelWithString: "")
+
+    var query: String { field.stringValue.trimmingCharacters(in: .whitespaces) }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        field.placeholderString = String(localized: "Rechercher dans les résultats affichés")
+        field.delegate = self
+        field.sendsSearchStringImmediately = true
+        field.target = self
+        field.action = #selector(changed(_:))
+        field.onNext = { [weak self] in self?.onNext?() }
+        field.onPrevious = { [weak self] in self?.onPrevious?() }
+        field.setAccessibilityLabel(String(localized: "Rechercher dans les résultats affichés"))
+        count.font = .systemFont(ofSize: 11)
+        count.textColor = .secondaryLabelColor
+        count.setContentCompressionResistancePriority(.required, for: .horizontal)
+        func button(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
+            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage()
+            let button = NSButton(image: image, target: self, action: action)
+            button.bezelStyle = .texturedRounded
+            button.toolTip = tip
+            button.setAccessibilityLabel(tip)
+            return button
+        }
+        let previous = button("chevron.up", String(localized: "Précédent (⇧⌘G)"), #selector(previousClicked(_:)))
+        let next = button("chevron.down", String(localized: "Suivant (⌘G)"), #selector(nextClicked(_:)))
+        let done = NSButton(title: String(localized: "Terminé"), target: self, action: #selector(doneClicked(_:)))
+        done.bezelStyle = .texturedRounded
+        let row = NSStackView(views: [field, count, previous, next, done])
+        row.orientation = .horizontal
+        row.spacing = 6
+        row.alignment = .centerY
+        row.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        addSubview(row)
+        let rule = NSBox()
+        rule.boxType = .separator
+        rule.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(rule)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor),
+            row.centerYAnchor.constraint(equalTo: centerYAnchor),
+            field.widthAnchor.constraint(greaterThanOrEqualToConstant: 220),
+            rule.leadingAnchor.constraint(equalTo: leadingAnchor),
+            rule.trailingAnchor.constraint(equalTo: trailingAnchor),
+            rule.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(String(localized: "Rechercher dans les résultats affichés"))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func focus() {
+        window?.makeFirstResponder(field)
+        field.currentEditor()?.selectAll(nil)
+    }
+
+    /// After « Suivant » moved the selection, typing goes on in the field.
+    func keepFocus() {
+        guard window?.firstResponder !== field.currentEditor() else { return }
+        window?.makeFirstResponder(field)
+        if let editor = field.currentEditor() { editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0) }
+    }
+
+    /// (position of the match reached, number of matches); nil: nothing searched.
+    func setCount(_ value: (position: Int?, total: Int)?) {
+        guard let value else { count.stringValue = ""; return }
+        if value.total == 0 {
+            count.stringValue = String(localized: "Aucun résultat")
+        } else if let position = value.position {
+            count.stringValue = String(localized: "\(position) sur \(value.total)")
+        } else {
+            count.stringValue = countText(value.total, one: String(localized: "résultat"), many: String(localized: "résultats"))
+        }
+    }
+
+    @objc private func changed(_ sender: Any?) { onChange?() }
+    @objc private func previousClicked(_ sender: Any?) { onPrevious?() }
+    @objc private func nextClicked(_ sender: Any?) { onNext?() }
+    @objc private func doneClicked(_ sender: Any?) { onClose?() }
+
+    /// Return: next match (⇧ Return: previous); Escape: closes the bar.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            if NSApp.currentEvent?.modifierFlags.contains(.shift) == true { onPrevious?() } else { onNext?() }
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            onClose?()
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+/// The field of the find bar: ⌘G and ⇧⌘G go through the matches while it has the focus (its editor would
+/// otherwise take them and do nothing), ⌘F selects its text again.
+private final class ResultsFindField: NSSearchField {
+    var onNext: (() -> Void)?
+    var onPrevious: (() -> Void)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard let editor = currentEditor(), window?.firstResponder === editor else { return super.performKeyEquivalent(with: event) }
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        switch (event.charactersIgnoringModifiers?.lowercased(), modifiers) {
+        case ("g", [.command]): onNext?(); return true
+        case ("g", [.command, .shift]): onPrevious?(); return true
+        case ("f", [.command]): editor.selectAll(nil); return true
+        default: return super.performKeyEquivalent(with: event)
         }
     }
 }
