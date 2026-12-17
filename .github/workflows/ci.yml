@@ -60,9 +60,9 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           xcodebuild -version
 
-      - name: Build (unsigned)
+      - name: Build (unsigned, pinned packages)
         run: |
           xcodebuild -project App/Lucarne.xcodeproj -scheme Lucarne -configuration Debug \
-            -destination 'platform=macOS' \
+            -destination 'platform=macOS' -disableAutomaticPackageResolution \
             CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" \
             build
