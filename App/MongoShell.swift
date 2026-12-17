@@ -304,7 +304,7 @@ final class MongoShell {
     /// The engine calls that only read: the shell's JavaScript, the user's included, reaches them freely.
     private static let readMethods: Set<String> = [
         "documents.find", "documents.count", "collections.list", "databases.list", "database.command", "indexes.list",
-        "indexes.stats", "collections.stats", "explain.find", "schema.sample", "schema.analyze",
+        "indexes.stats", "collections.stats", "explain.find", "schema.sample", "schema.analyze", "documents.newIds",
     ]
 
     /// Whether this engine call may go: a read always, a write only after `permit` allowed it (so `__lucarne.call`
@@ -773,9 +773,11 @@ final class MongoShell {
           const stages = Array.isArray(pipeline) ? pipeline : Array.prototype.slice.call(arguments).filter(function (s) { return s && Object.keys(s).some(function (k) { return k[0] === '$'; }); });
           return new AggregationCursor(this, stages);
         }
+        // New _ids as the app makes them: a Meteor id in a collection of Meteor ids, else an ObjectId.
+        _newIds(count) { return call('documents.newIds', this._p({ count: count })).ids; }
         insertOne(document) {
           permit('write', this._name + '.insertOne', this._db, this._name);
-          if (document._id === undefined) document._id = new ObjectId();
+          if (document._id === undefined) document._id = this._newIds(1)[0];
           call('documents.insert', this._p({ document: document }));
           L.wrote(this._db, this._name);
           return { acknowledged: true, insertedId: document._id };
@@ -783,7 +785,9 @@ final class MongoShell {
         insertMany(documents) {
           permit('write', this._name + '.insertMany', this._db, this._name);
           const ids = {};
-          documents.forEach(function (d, i) { if (d._id === undefined) d._id = new ObjectId(); ids[i] = d._id; });
+          const missing = documents.filter(function (d) { return d._id === undefined; }).length;
+          const fresh = missing ? this._newIds(missing) : [];
+          documents.forEach(function (d, i) { if (d._id === undefined) d._id = fresh.shift(); ids[i] = d._id; });
           const r = call('documents.import', this._p({ text: JSON.stringify(toEJ(documents)), mode: 'skip' }));
           L.wrote(this._db, this._name);
           return { acknowledged: true, insertedCount: r.inserted, skippedCount: r.skipped, insertedIds: ids };
@@ -809,7 +813,7 @@ final class MongoShell {
             }
             document = upsertSeed(filter);
           }
-          if (document._id === undefined) document._id = new ObjectId();
+          if (document._id === undefined) document._id = this._newIds(1)[0];
           call('documents.insert', this._p({ document: document }));
           L.wrote(this._db, this._name);
           if (!replacement) {

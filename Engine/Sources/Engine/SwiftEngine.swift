@@ -201,13 +201,9 @@ public final class SwiftEngine {
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
                 var document = try Self.documentOrText(params)
-                let (session, _) = try await self.beforeWrite(id) { _ in }
-                if document["_id"] == nil {
-                    // First, as a pasted document gets it.
-                    var withId: Document = ["_id": ObjectId()]
-                    for pair in document.pairs { withId[pair.key] = pair.value }
-                    document = withId
-                }
+                let (session, newId) = try await self.beforeWrite(id) { try await Self.idMaker($0, database, collection) }
+                // First, as a pasted document gets it.
+                document = Self.withId(document, newId)
                 let reply = try await Self.once { try await session.cluster[database][collection].insert(document) }
                 try Self.checkWrite(reply.ok)
                 guard let insertedId = document["_id"] else {
@@ -657,8 +653,19 @@ public final class SwiftEngine {
                 let id = try Self.required(params, "connection")
                 let database = try Self.required(params, "database")
                 let collection = try Self.required(params, "collection")
-                let documents = try Self.pastedDocuments(try Self.required(params, "text"))
+                let newId = try await self.reconnecting(id) { try await Self.idMaker($0, database, collection) }
+                let documents = try Self.pastedDocuments(try Self.required(params, "text"), newId: newId)
                 return try await self.writeDocuments(documents, id: id, database: database, collection: collection, params: params)
+            }
+        case "documents.newIds":
+            // New `_id`s as an insert in this collection would make them: for the console's insertOne and insertMany.
+            run(completion) {
+                let id = try Self.required(params, "connection")
+                let database = try Self.required(params, "database")
+                let collection = try Self.collectionName(params, "collection")
+                let count = min(max(Int(Self.number(params["count"]) ?? 1), 0), Self.clipboardLimit)
+                let newId = try await self.reconnecting(id) { try await Self.idMaker($0, database, collection) }
+                return ["ids": (0..<count).map { _ in Self.ejsonValueObject(newId()) }]
             }
         case "documents.import":
             // One batch of an import: EJSON text (an array) or raw BSON documents (`bson`, base64), written as a paste.
@@ -666,6 +673,7 @@ public final class SwiftEngine {
                 let id = try Self.required(params, "connection")
                 let database = try Self.required(params, "database")
                 let collection = try Self.collectionName(params, "collection")
+                let newId = try await self.reconnecting(id) { try await Self.idMaker($0, database, collection) }
                 let documents: [Document]
                 if let encoded = params["bson"] as? [Any] {
                     documents = try encoded.map { value in
@@ -674,15 +682,11 @@ public final class SwiftEngine {
                         }
                         var document = Document(data: data)
                         guard document.validate().isValid else { throw SwiftEngineError.failure(String(localized: "BSON illisible", bundle: .module)) }
-                        if document["_id"] == nil {
-                            var withId: Document = ["_id": ObjectId()]
-                            for pair in document.pairs { withId[pair.key] = pair.value }
-                            document = withId
-                        }
+                        document = Self.withId(document, newId)
                         return document
                     }
                 } else {
-                    documents = try Self.pastedDocuments(try Self.required(params, "text"))
+                    documents = try Self.pastedDocuments(try Self.required(params, "text"), newId: newId)
                 }
                 var params = params
                 if params["journalKind"] == nil { params["journalKind"] = "import" }
@@ -1896,9 +1900,34 @@ public final class SwiftEngine {
 
     private static let clipboardLimit = 10_000
 
+    // MARK: - New _id
+
+    /// An `_id` as Meteor makes them.
+    static func isMeteorId(_ value: Primitive?) -> Bool {
+        guard let text = value as? String else { return false }
+        return MeteorId.isValid(text)
+    }
+
+    /// How a new `_id` is made in this collection: a Meteor id when the first documents already have one (an app
+    /// would not find an ObjectId among them), else an ObjectId, as MongoDB does.
+    static func idMaker(_ session: Session, _ database: String, _ collection: String) async throws -> () -> Primitive {
+        let sample = try await session.cluster[database][collection].find().project(["_id": 1]).limit(3).drain()
+        guard !sample.isEmpty, sample.allSatisfy({ isMeteorId($0["_id"]) }) else { return { ObjectId() } }
+        return { MeteorId.make() }
+    }
+
+    /// The document with an `_id` first, made by `newId`, when it has none.
+    static func withId(_ document: Document, _ newId: () -> Primitive) -> Document {
+        guard document["_id"] == nil else { return document }
+        var withId: Document = ["_id": newId()]
+        for pair in document.pairs { withId[pair.key] = pair.value }
+        return withId
+    }
+
     /// Documents from the clipboard: a JSON array or one object, Extended JSON canonical or relaxed (shell syntax
-    /// too), keys in order. A document without `_id` gets an ObjectId; two with the same `_id` are refused.
-    static func pastedDocuments(_ text: String) throws -> [Document] {
+    /// too), keys in order. A document without `_id` gets one from `newId` (an ObjectId by default); two with the
+    /// same `_id` are refused.
+    static func pastedDocuments(_ text: String, newId: () -> Primitive = { ObjectId() }) throws -> [Document] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let values: [Any]
         do {
@@ -1917,11 +1946,7 @@ public final class SwiftEngine {
                 throw SwiftEngineError.failure(String(localized: "presse-papiers : l’élément \(number) n’est pas un document", bundle: .module))
             }
             var document = try EJSON.document(from: object)
-            if document["_id"] == nil {
-                var withId: Document = ["_id": ObjectId()]
-                for pair in document.pairs { withId[pair.key] = pair.value }
-                document = withId
-            }
+            document = Self.withId(document, newId)
             guard seen.insert(comparableText(document["_id"]!, sortKeys: false)).inserted else {
                 let number = index + 1
                 throw SwiftEngineError.failure(String(localized: "presse-papiers : _id en double, élément \(number)", bundle: .module))
@@ -2607,6 +2632,7 @@ extension SwiftEngine {
         guard let values = params["documents"] as? [Any], !values.isEmpty else {
             throw SwiftEngineError.failure("documents manquants")
         }
+        let newId = try await reconnecting(id) { try await Self.idMaker($0, database, collection) }
         let documents: [Document] = try values.map { value in
             var document: Document
             if let ordered = value as? OrderedObject {
@@ -2616,11 +2642,7 @@ extension SwiftEngine {
             } else {
                 throw SwiftEngineError.failure("document illisible")
             }
-            if document["_id"] == nil {
-                var withId: Document = ["_id": ObjectId()]
-                for pair in document.pairs { withId[pair.key] = pair.value }
-                document = withId
-            }
+            document = Self.withId(document, newId)
             return document
         }
         let (session, entry) = try await beforeWrite(id) { _ -> JournalEntry? in
