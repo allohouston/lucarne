@@ -1,6 +1,6 @@
-# Fiche App Store : brouillons à relire
+# Fiche App Store
 
-Brouillon P5-07, à valider par Victor. Les limites de longueur sont celles d'App Store Connect et chaque texte les respecte. Le mot « MongoDB » reste un usage descriptif, jamais le nom de l'app ; la mention de marque figure en fin de description.
+Textes de la fiche App Store de Lucarne, en français et en anglais. Les limites de longueur sont celles d'App Store Connect et chaque texte les respecte. Le mot « MongoDB » reste un usage descriptif, jamais le nom de l'app ; la mention de marque figure en fin de description.
 
 ## Nom et sous-titre (30 caractères max chacun)
 
@@ -102,7 +102,7 @@ Lucarne ne collecte, ne transmet et ne vend aucune donnée personnelle.
 - Les fichiers que vous choisissez (clé SSH, certificat, export) ne sont lus ou écrits que lorsque vous les sélectionnez.
 - L'app ne contient ni publicité, ni mesure d'audience, ni rapport de plantage envoyé à un tiers.
 
-Contact : [adresse de support à définir].
+Contact : support@getlucarne.app
 
 ### English
 
@@ -114,7 +114,7 @@ Lucarne does not collect, transmit or sell any personal data.
 - Files you choose (SSH key, certificate, export) are only read or written when you select them.
 - The app has no ads, no analytics, and sends no crash reports to third parties.
 
-Contact: [support address to be defined].
+Contact: support@getlucarne.app
 
 ## Questionnaire de confidentialité (App Privacy)
 
@@ -122,16 +122,14 @@ Contact: [support address to be defined].
 - Une donnée qui ne sort jamais de l'appareil ne compte pas comme collectée, au sens d'Apple : c'est le cas des favoris, du journal et du trousseau.
 - Ni suivi (tracking) ni SDK tiers d'analyse.
 
-## Chiffrement (export compliance), à vérifier avant soumission
+## Chiffrement (export compliance)
 
 - L'app utilise du chiffrement : TLS vers MongoDB et SSH, via des bibliothèques tierces (swift-crypto/BoringSSL, swift-nio-ssl, Citadel), et pas seulement les API d'Apple.
-- **Réponse probable :** oui, l'app utilise du chiffrement, et elle relève d'une exemption (protocoles standard pour un canal sécurisé, produit grand public). C'est à confirmer.
-- **À vérifier :** des bibliothèques de chiffrement non fournies par Apple peuvent demander une déclaration, notamment la déclaration de mise sur le marché auprès de l'ANSSI pour la France. Fixer ensuite `ITSAppUsesNonExemptEncryption` dans l'Info.plist selon la réponse retenue.
-- Ce n'est pas un avis juridique.
+- Ce sont des protocoles standard pour un canal sécurisé : `ITSAppUsesNonExemptEncryption` vaut `NO` dans l'Info.plist.
+- La déclaration de mise sur le marché d'un moyen de cryptologie a été faite auprès de l'ANSSI ; ses documents sont dans [`docs/anssi/`](anssi/).
 
-## À fournir par Victor (V-5)
+## Autres éléments de la fiche
 
-- URL de support et URL de la politique de confidentialité.
-- Icône.
+- URL de support : https://getlucarne.app/support/ ; politique de confidentialité : https://getlucarne.app/privacy/.
 - Captures dans les deux langues, en 2880 × 1800 de préférence. Pour basculer la langue : Réglages › Langue, puis relancer l'app.
 - Catégorie : Outils de développement. Catégorie secondaire possible : Productivité.
