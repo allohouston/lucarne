@@ -31,6 +31,7 @@ jobs:
         # The server tests start their own temporary mongod and skip themselves without one.
         run: |
           brew tap mongodb/brew
+          brew trust mongodb/brew
           brew install mongodb-community
           mongod --version
 
