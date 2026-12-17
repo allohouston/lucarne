@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, "release/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: Engine tests
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select the latest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          xcodebuild -version
+          swift --version
+
+      - name: Install mongod
+        # The server tests start their own temporary mongod and skip themselves without one.
+        run: |
+          brew tap mongodb/brew
+          brew install mongodb-community
+          mongod --version
+
+      - uses: actions/cache@v4
+        with:
+          path: Engine/.build
+          key: engine-${{ runner.os }}-${{ hashFiles('Engine/Package.resolved') }}
+          restore-keys: engine-${{ runner.os }}-
+
+      - name: Build
+        working-directory: Engine
+        run: swift build --build-tests
+
+      - name: Test
+        working-directory: Engine
+        run: swift test --skip-build
+
+  app:
+    name: App build
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select the latest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Build (unsigned)
+        run: |
+          xcodebuild -project App/Lucarne.xcodeproj -scheme Lucarne -configuration Debug \
+            -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" \
+            build

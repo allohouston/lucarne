@@ -231,7 +231,7 @@ final class ExportFormatTests: XCTestCase {
         unzip.arguments = ["-tq", book.path]
         unzip.standardOutput = FileHandle.nullDevice
         try unzip.run()
-        unzip.waitUntilExit()
+        unzip.waitForExit()
         XCTAssertEqual(unzip.terminationStatus, 0)
     }
 
@@ -249,7 +249,7 @@ final class ExportFormatTests: XCTestCase {
         gunzip.standardOutput = pipe
         try gunzip.run()
         let output = pipe.fileHandleForReading.readDataToEndOfFile()
-        gunzip.waitUntilExit()
+        gunzip.waitForExit()
         XCTAssertEqual(gunzip.terminationStatus, 0)
         XCTAssertEqual(String(data: output, encoding: .utf8), text)
     }
