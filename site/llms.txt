@@ -8,6 +8,7 @@ Key facts:
 - Price: free. No paid version, no subscription, no account.
 - License: open source, MIT. Source code: https://github.com/allohouston/lucarne
 - Publisher: ALLOHOUSTON, 57 rue Alexandre Dumas, 75011 Paris, France. Contact: support@getlucarne.app.
+- Meteor: connects to the local `meteor run` database (mongodb://127.0.0.1:3001/meteor) and, since version 1.1.0, gives new documents a Meteor string _id instead of an ObjectId in collections that use Meteor ids.
 - Privacy: the app collects no data, talks only to the servers the user configures, stores passwords in the macOS Keychain, has no analytics.
 - Lucarne is not affiliated with or endorsed by MongoDB, Inc.
 

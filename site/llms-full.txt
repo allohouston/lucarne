@@ -45,6 +45,11 @@ Data:
 - Import from JSON, JSON Lines, CSV and BSON (mongodump).
 - Copy and paste of documents and of whole collections between databases and connections, indexes and options included.
 
+Meteor (version 1.1.0 or later):
+- In a collection whose documents have Meteor string _ids (17 characters, Random.id), new documents get a Meteor id instead of an ObjectId: insert, duplicate, paste, import, console and AI agents through MCP. Other collections keep ObjectId.
+- A Meteor _id pasted alone in the filter finds its document.
+- The connection window shows the address of the local `meteor run` database: mongodb://127.0.0.1:3001/meteor.
+
 ## MCP server for AI agents
 
 - Off by default. Turned on from the toolbar MCP button (⌥⌘M), the Lucarne menu or the menu bar icon.
@@ -70,7 +75,7 @@ Q: Can I undo a MongoDB update or delete?
 A: Yes, from Document › Write History, or with "Undo the Write…" in the status bar right after the write.
 
 Q: Does Lucarne work with a Meteor app?
-A: Meteor stores its data in a standard MongoDB database, so Lucarne connects to it like to any other: the local development database started by `meteor run` (by default mongodb://127.0.0.1:3001/meteor), MongoDB Atlas, or a server reached through an SSH tunnel.
+A: Yes. Meteor stores its data in a standard MongoDB database, so Lucarne connects to the local development database started by `meteor run` (by default mongodb://127.0.0.1:3001/meteor; the connection window shows this address), MongoDB Atlas, or a server reached through an SSH tunnel. Since version 1.1.0 (Meteor mode): in a collection whose first documents all have Meteor string _ids (17 characters from Meteor's Random.id alphabet), a new document without _id gets a Meteor id instead of an ObjectId, from Insert, Duplicate, Paste, Import, the console (insertOne, insertMany, upserts) and AI agents through MCP; other collections, empty ones included, keep MongoDB's ObjectId. A Meteor _id pasted alone in the filter, quoted or not, reads as { _id: "…" }. String _ids are kept as they are on edit, delete and restore from the write history.
 
 Q: Can I use Lucarne with MongoDB Atlas?
 A: Yes, with a mongodb+srv:// URI and TLS.
