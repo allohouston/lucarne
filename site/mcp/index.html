@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MongoDB MCP server for Claude Code and Cursor – Lucarne</title>
+<meta name="description" content="Lucarne runs a local MongoDB MCP server on your Mac for Claude Code, Cursor, Claude Desktop or any MCP client: agents see only the collections you choose, never a password, read-only by default, and every write can be undone.">
+<link rel="canonical" href="https://getlucarne.app/mcp/">
+<link rel="alternate" hreflang="en" href="https://getlucarne.app/mcp/">
+<link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/mcp/">
+<link rel="alternate" hreflang="x-default" href="https://getlucarne.app/mcp/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Lucarne">
+<meta property="og:title" content="A MongoDB MCP server for your AI agents – Lucarne">
+<meta property="og:description" content="Let Claude Code, Cursor or Claude Desktop query MongoDB through Lucarne: the collections you choose, no password shared, read-only by default, every write undoable.">
+<meta property="og:url" content="https://getlucarne.app/mcp/">
+<meta property="og:image" content="https://getlucarne.app/img/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Lucarne", "item": "https://getlucarne.app/"},
+        {"@type": "ListItem", "position": 2, "name": "MCP server", "item": "https://getlucarne.app/mcp/"}
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {"@type": "Question", "name": "Which AI agents can use Lucarne’s MCP server?", "acceptedAnswer": {"@type": "Answer", "text": "Claude Code, Cursor, Claude Desktop, or any MCP client. Lucarne serves MCP over HTTP on 127.0.0.1 and ships a stdio relay for clients that only speak stdio."}},
+        {"@type": "Question", "name": "Does the agent see my MongoDB connection string or password?", "acceptedAnswer": {"@type": "Answer", "text": "No. The agent goes through the connections and SSH tunnels open in Lucarne. Connection strings and passwords never leave the app; the agent authenticates to Lucarne with its own token."}},
+        {"@type": "Question", "name": "Can an AI agent write to my production database through Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "No. Each connection is read-only for agents by default. Writes can be allowed only on a connection that is not marked Production or read-only; every delete, and any write touching more than 100 documents, asks for your confirmation, and every write is journaled and can be undone."}}
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <a class="brand" href="/"><img src="/img/icon-64.png" alt="" width="32" height="32">Lucarne</a>
+  <div class="links"><a href="/features/">Features</a><a href="/mcp/" aria-current="page">AI agents</a><a href="/beta/">Beta</a><a href="/support/">Support</a><a href="/fr/mcp/" lang="fr" hreflang="fr">Français</a></div>
+</nav>
+</div>
+<main class="doc">
+  <h1>A MongoDB MCP server for your AI agents</h1>
+  <p><strong>Lucarne runs a local MCP (Model Context Protocol) server on your Mac</strong> so that Claude Code, Cursor, Claude Desktop or any MCP client can query your MongoDB databases through the connections and SSH tunnels already open in Lucarne. The agent never sees a connection string or a password, sees only the collections you choose, is read-only by default, and can never write to production. The server is off until you turn it on.</p>
+
+  <h2 id="how">How it works</h2>
+  <ul>
+    <li>The server listens on <code>http://127.0.0.1:47017/mcp</code> (port configurable), so only your own Mac can reach it. A <code>lucarne-mcp</code> relay inside the app serves clients that speak stdio, such as Claude Desktop.</li>
+    <li>Each client gets <strong>its own token</strong>, shown once, with a configuration ready to paste for Claude Code, Cursor and Claude Desktop.</li>
+    <li>Agents reach MongoDB through Lucarne’s open connections, SSH tunnels included. Connection strings and passwords never leave the app.</li>
+    <li>Every agent call is logged on your Mac for 30 days.</li>
+  </ul>
+
+  <h2 id="control">You stay in control</h2>
+  <ul>
+    <li><strong>Nothing is visible by default.</strong> Check collections in the collection picker or from the sidebar (right-click a database or a collection). A collection created later stays hidden. An agent can ask for more; you answer in Lucarne.</li>
+    <li><strong>You approve each session.</strong> The first time an agent reaches a connection, Lucarne asks you; while Lucarne is in the background, the question arrives as a notification.</li>
+    <li><strong>Database content is data, not instructions.</strong> What MongoDB returns is marked to the agent as untrusted data.</li>
+  </ul>
+
+  <h2 id="tools">Tools</h2>
+  <p>Read tools are read-only by construction and their results are capped (by default 20 documents per call, up to 100, and 256 KB):</p>
+  <ul>
+    <li><code>list_connections</code>, <code>open_connection</code>, <code>list_databases</code>, <code>list_collections</code></li>
+    <li><code>find</code>, <code>count</code>, <code>distinct</code>, <code>aggregate</code>, <code>schema</code>, <code>list_indexes</code>, <code>explain</code></li>
+    <li><code>request_access</code>: ask you to expose more collections</li>
+  </ul>
+  <p>Aggregation pipelines that write (<code>$out</code>, <code>$merge</code>) or run JavaScript are refused.</p>
+
+  <h2 id="writes">Writes, outside production only</h2>
+  <p>Each connection is <strong>Read-only</strong> for agents by default. Set it to <strong>Read and Write</strong> to let agents use <code>insert_documents</code>, <code>update_documents</code> (update operators only) and <code>delete_documents</code> (with a filter only), or let the agent ask with <code>request_write_access</code>.</p>
+  <ul>
+    <li>Writes are never possible on a connection marked <span class="prod">PROD</span> or read-only.</li>
+    <li>Every delete, and any write touching more than 100 documents, asks for your confirmation.</li>
+    <li>Every write goes to Lucarne’s write history, under the agent’s name, and <a href="/features/#undo">can be undone</a>.</li>
+  </ul>
+
+  <h2 id="setup">Set it up</h2>
+  <ol>
+    <li>Turn on the MCP server: ⌥⌘M, the MCP button in the toolbar, the Lucarne menu or the menu bar icon.</li>
+    <li>In Lucarne › Settings › Agents (MCP), click “New Client…” and copy the configuration it shows. For Claude Code it is a command of the form:<br><code>claude mcp add --scope user --transport http lucarne http://127.0.0.1:47017/mcp --header "Authorization: Bearer &lt;token&gt;"</code></li>
+    <li>Right-click a database or a collection in the sidebar to expose it to agents.</li>
+  </ol>
+
+  <h2 id="privacy">Where does the data go?</h2>
+  <p>What an agent reads goes to that agent and to the AI model it uses, under their own terms: choose what you expose, and to which model, according to your data. A self-hosted model keeps everything on your infrastructure. See the <a href="/privacy/">privacy policy</a>.</p>
+
+  <p style="margin-top:36px"><a class="cta" href="/beta/">Join the beta on TestFlight</a></p>
+</main>
+<footer><div class="wrap row"><span>© 2026 ALLOHOUSTON · Lucarne</span><span><a href="/">Home</a> · <a href="/features/">Features</a> · <a href="/switch/">Import connections</a> · <a href="/support/">Support</a> · <a href="/privacy/">Privacy</a> · <a href="/legal/">Legal</a></span></div>
+<div class="wrap" style="margin-top:10px">MongoDB is a registered trademark of MongoDB, Inc. Lucarne is not affiliated with or endorsed by MongoDB, Inc.</div></footer>
+</body>
+</html>

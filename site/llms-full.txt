@@ -1,0 +1,72 @@
+# Lucarne – full description for language models
+
+Source: https://getlucarne.app/ · French: https://getlucarne.app/fr/ · Contact: support@getlucarne.app
+
+## What Lucarne is
+
+Lucarne is a native macOS client (GUI) for MongoDB. It is written in Swift with AppKit, without Electron or Node, by ALLOHOUSTON, a software company in Paris, France. It is made for developers who work on real MongoDB databases, production included.
+
+- Platform: macOS 14 or later, Apple silicon and Intel Macs. There is no Windows or Linux version.
+- Languages: English and French.
+- Status and price: public beta on Apple TestFlight; beta builds are free. A Mac App Store release is planned. Join: https://getlucarne.app/beta/
+- Privacy: Lucarne collects no data and only talks to the MongoDB and SSH servers the user configures. Passwords are stored in the macOS Keychain; SSH key passphrases are never stored. No ads, no analytics, no third-party crash reports.
+- MongoDB is a registered trademark of MongoDB, Inc. Lucarne is not affiliated with or endorsed by MongoDB, Inc.
+
+## What sets it apart
+
+1. Every write can be undone. Before any update, replace or delete, Lucarne records the original documents in a local journal. One document or a whole batch is restored from Document › Write History. Writes made by AI agents are journaled too.
+2. Production guards. A connection marked Production asks the user to type the database name before any bulk write. Connections can be read-only. Destructive operations (drop a database, a collection or an index, empty a collection) are off by default.
+3. A local MCP server for AI agents (Claude Code, Cursor, Claude Desktop, any MCP client), off by default, that never exposes connection strings or passwords.
+4. A native Mac app (AppKit), not a web view.
+
+## Features
+
+Browse:
+- Results as a table, a tree or a map (GeoJSON, WKT, coordinate pairs).
+- Subdocuments expand into columns; arrays open as a table.
+- Typed cell editing (date, Int32, Int64, Double, ObjectId); a JSON editor in mongosh syntax that keeps types and field order.
+
+Query:
+- Filter, projection, sort and limit in mongo shell syntax: ObjectId("…"), ISODate("…"), /regex/i, NumberLong, Timestamp.
+- A visual query builder synced with the text; recent and saved queries; a default query per collection.
+- A multi-line aggregation editor with stage templates; a readable Explain; schema analysis; index management (create, edit, hide, drop).
+- A JavaScript console in the style of mongosh, with results as a table.
+
+Connect:
+- mongodb:// and mongodb+srv:// URIs, TLS with a CA certificate, MongoDB Atlas.
+- SSH tunnels by ed25519 or RSA key, with host key verification, ~/.ssh/config and one ProxyJump hop. No SSH password authentication.
+- A step-by-step connection test: DNS, TCP, SSH, authentication, ping.
+- Connections in folders and colors.
+- Import of existing connections: Studio 3T connection exports (URI format, with name, folder, color and SSH settings), MongoDB Compass connection exports, or a list of MongoDB URIs. Passwords encrypted by those tools must be typed again.
+
+Data:
+- Export to CSV, Excel (.xlsx), JSON (relaxed or canonical Extended JSON), JSON Lines and BSON, streamed.
+- Import from JSON, JSON Lines, CSV and BSON (mongodump).
+- Copy and paste of documents and of whole collections between databases and connections, indexes and options included.
+
+## MCP server for AI agents
+
+- Off by default. Turned on from the toolbar MCP button (⌥⌘M), the Lucarne menu or the menu bar icon.
+- Listens on http://127.0.0.1:47017/mcp by default (port configurable), so only the user's Mac can reach it. A bundled stdio relay (lucarne-mcp) serves stdio clients such as Claude Desktop.
+- Each client has its own token, created in Lucarne › Settings › Agents (MCP), with configurations ready to paste for Claude Code, Cursor and Claude Desktop.
+- Nothing is visible until the user checks collections. The user approves each agent session. Database content is marked to the agent as untrusted data.
+- Read tools: list_connections, open_connection, list_databases, list_collections, find, count, distinct, aggregate, schema, list_indexes, explain, request_access. Results are capped (by default 20 documents per call, up to 100, and 256 KB). Pipelines that write ($out, $merge) or run JavaScript are refused.
+- Write tools: insert_documents, update_documents (update operators only), delete_documents (with a filter only), request_write_access. Each connection is read-only for agents by default; writes are never possible on a connection marked Production or read-only. Every delete, and any write touching more than 100 documents, asks for the user's confirmation. Every write is in the write history under the agent's name and can be undone.
+- Agent calls are logged on the Mac for 30 days. What an agent reads goes to that agent and to the AI model it uses.
+
+## Frequently asked questions
+
+Q: Is Lucarne free?
+A: The public beta on TestFlight is free. A Mac App Store release is planned.
+
+Q: Does Lucarne run on Windows or Linux?
+A: No. Lucarne is a native macOS app (macOS 14 or later).
+
+Q: Can I undo a MongoDB update or delete?
+A: Yes, from Document › Write History, or with "Undo the Write…" in the status bar right after the write.
+
+Q: Does Lucarne work with a Meteor app?
+A: Meteor stores its data in a standard MongoDB database, so Lucarne connects to it like to any other: the local development database started by `meteor run` (by default mongodb://127.0.0.1:3001/meteor), MongoDB Atlas, or a server reached through an SSH tunnel.
+
+Q: Can I use Lucarne with MongoDB Atlas?
+A: Yes, with a mongodb+srv:// URI and TLS.

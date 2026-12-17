@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serveur MCP MongoDB pour Claude Code et Cursor – Lucarne</title>
+<meta name="description" content="Lucarne embarque un serveur MCP MongoDB local sur votre Mac pour Claude Code, Cursor, Claude Desktop ou tout client MCP : les agents ne voient que les collections choisies, jamais un mot de passe, en lecture seule par défaut, et chaque écriture s’annule.">
+<link rel="canonical" href="https://getlucarne.app/fr/mcp/">
+<link rel="alternate" hreflang="en" href="https://getlucarne.app/mcp/">
+<link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/mcp/">
+<link rel="alternate" hreflang="x-default" href="https://getlucarne.app/mcp/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Lucarne">
+<meta property="og:title" content="Un serveur MCP MongoDB pour vos agents IA – Lucarne">
+<meta property="og:description" content="Laissez Claude Code, Cursor ou Claude Desktop interroger MongoDB via Lucarne : les collections choisies, aucun mot de passe partagé, lecture seule par défaut, chaque écriture annulable.">
+<meta property="og:url" content="https://getlucarne.app/fr/mcp/">
+<meta property="og:image" content="https://getlucarne.app/img/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="fr_FR">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Lucarne", "item": "https://getlucarne.app/fr/"},
+        {"@type": "ListItem", "position": 2, "name": "Serveur MCP", "item": "https://getlucarne.app/fr/mcp/"}
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "inLanguage": "fr",
+      "mainEntity": [
+        {"@type": "Question", "name": "Quels agents IA peuvent utiliser le serveur MCP de Lucarne ?", "acceptedAnswer": {"@type": "Answer", "text": "Claude Code, Cursor, Claude Desktop ou tout client MCP. Lucarne sert MCP en HTTP sur 127.0.0.1 et fournit un relais stdio pour les clients qui ne parlent que stdio."}},
+        {"@type": "Question", "name": "L’agent voit-il mon URI de connexion MongoDB ou mon mot de passe ?", "acceptedAnswer": {"@type": "Answer", "text": "Non. L’agent passe par les connexions et tunnels SSH ouverts dans Lucarne. Les URI et mots de passe ne quittent jamais l’app ; l’agent s’authentifie auprès de Lucarne avec son propre jeton."}},
+        {"@type": "Question", "name": "Un agent IA peut-il écrire sur ma base de production via Lucarne ?", "acceptedAnswer": {"@type": "Answer", "text": "Non. Chaque connexion est en lecture seule pour les agents par défaut. L’écriture ne peut être autorisée que sur une connexion qui n’est ni marquée Production ni en lecture seule ; chaque suppression, et toute écriture touchant plus de 100 documents, vous est demandée, et chaque écriture est journalisée et annulable."}}
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <a class="brand" href="/fr/"><img src="/img/icon-64.png" alt="" width="32" height="32">Lucarne</a>
+  <div class="links"><a href="/fr/fonctionnalites/">Fonctionnalités</a><a href="/fr/mcp/" aria-current="page">Agents IA</a><a href="/beta/#francais">Bêta</a><a href="/support/#francais">Support</a><a href="/mcp/" lang="en" hreflang="en">English</a></div>
+</nav>
+</div>
+<main class="doc">
+  <h1>Un serveur MCP MongoDB pour vos agents IA</h1>
+  <p><strong>Lucarne embarque un serveur MCP (Model Context Protocol) local sur votre Mac</strong> : Claude Code, Cursor, Claude Desktop ou tout client MCP peuvent interroger vos bases MongoDB à travers les connexions et tunnels SSH déjà ouverts dans Lucarne. L’agent ne voit jamais une URI ni un mot de passe, ne voit que les collections que vous choisissez, est en lecture seule par défaut et ne peut jamais écrire en production. Le serveur reste éteint tant que vous ne l’allumez pas.</p>
+
+  <h2 id="fonctionnement">Comment ça marche</h2>
+  <ul>
+    <li>Le serveur écoute sur <code>http://127.0.0.1:47017/mcp</code> (port réglable) : seul votre Mac peut le joindre. Un relais <code>lucarne-mcp</code>, inclus dans l’app, sert les clients qui parlent stdio, comme Claude Desktop.</li>
+    <li>Chaque client a <strong>son propre jeton</strong>, montré une seule fois, avec une configuration prête à coller pour Claude Code, Cursor et Claude Desktop.</li>
+    <li>Les agents joignent MongoDB par les connexions ouvertes dans Lucarne, tunnels SSH compris. Les URI et mots de passe ne quittent jamais l’app.</li>
+    <li>Chaque appel d’agent est journalisé sur votre Mac pendant 30 jours.</li>
+  </ul>
+
+  <h2 id="controle">Vous gardez la main</h2>
+  <ul>
+    <li><strong>Rien n’est visible par défaut.</strong> Cochez des collections dans le sélecteur de collections ou depuis la barre latérale (clic droit sur une base ou une collection). Une collection créée plus tard reste cachée. Un agent peut en demander d’autres ; vous répondez dans Lucarne.</li>
+    <li><strong>Vous autorisez chaque session.</strong> La première fois qu’un agent atteint une connexion, Lucarne vous le demande ; si Lucarne est en arrière-plan, la question arrive en notification.</li>
+    <li><strong>Le contenu de la base est une donnée, pas une instruction.</strong> Ce que renvoie MongoDB est signalé à l’agent comme donnée non fiable.</li>
+  </ul>
+
+  <h2 id="outils">Outils</h2>
+  <p>Les outils de lecture sont en lecture seule par construction et leurs résultats sont plafonnés (par défaut 20 documents par appel, jusqu’à 100, et 256 Ko) :</p>
+  <ul>
+    <li><code>list_connections</code>, <code>open_connection</code>, <code>list_databases</code>, <code>list_collections</code></li>
+    <li><code>find</code>, <code>count</code>, <code>distinct</code>, <code>aggregate</code>, <code>schema</code>, <code>list_indexes</code>, <code>explain</code></li>
+    <li><code>request_access</code> : vous demander d’exposer d’autres collections</li>
+  </ul>
+  <p>Les pipelines d’agrégation qui écrivent (<code>$out</code>, <code>$merge</code>) ou exécutent du JavaScript sont refusés.</p>
+
+  <h2 id="ecritures">L’écriture, hors production seulement</h2>
+  <p>Chaque connexion est en <strong>Lecture seule</strong> pour les agents par défaut. Passez-la en <strong>Lecture et écriture</strong> pour permettre <code>insert_documents</code>, <code>update_documents</code> (opérateurs de mise à jour seulement) et <code>delete_documents</code> (avec un filtre seulement), ou laissez l’agent le demander avec <code>request_write_access</code>.</p>
+  <ul>
+    <li>L’écriture n’est jamais possible sur une connexion marquée <span class="prod">PROD</span> ou en lecture seule.</li>
+    <li>Chaque suppression, et toute écriture touchant plus de 100 documents, vous est demandée.</li>
+    <li>Chaque écriture va dans l’historique des écritures de Lucarne, sous le nom de l’agent, et <a href="/fr/fonctionnalites/#annuler">s’annule</a>.</li>
+  </ul>
+
+  <h2 id="installation">Mise en place</h2>
+  <ol>
+    <li>Allumez le serveur MCP : ⌥⌘M, le bouton MCP de la barre d’outils, le menu Lucarne ou l’icône de la barre des menus.</li>
+    <li>Dans Lucarne › Réglages › Agents (MCP), cliquez sur « Nouveau client… » et copiez la configuration affichée. Pour Claude Code, c’est une commande de la forme :<br><code>claude mcp add --scope user --transport http lucarne http://127.0.0.1:47017/mcp --header "Authorization: Bearer &lt;jeton&gt;"</code></li>
+    <li>Faites un clic droit sur une base ou une collection dans la barre latérale pour l’exposer aux agents.</li>
+  </ol>
+
+  <h2 id="donnees">Où vont les données ?</h2>
+  <p>Ce qu’un agent lit part vers cet agent et vers le modèle d’IA qu’il utilise, selon leurs propres conditions : choisissez ce que vous exposez, et à quel modèle, selon vos données. Un modèle souverain ou auto-hébergé garde tout sur votre infrastructure. Voir la <a href="/privacy/#francais">politique de confidentialité</a>.</p>
+
+  <p style="margin-top:36px"><a class="cta" href="/beta/#francais">Rejoindre la bêta sur TestFlight</a></p>
+</main>
+<footer><div class="wrap row"><span>© 2026 ALLOHOUSTON · Lucarne</span><span><a href="/fr/">Accueil</a> · <a href="/fr/fonctionnalites/">Fonctionnalités</a> · <a href="/fr/changer/">Importer ses connexions</a> · <a href="/support/#francais">Support</a> · <a href="/privacy/#francais">Confidentialité</a> · <a href="/legal/#francais">Mentions légales</a></span></div>
+<div class="wrap" style="margin-top:10px">MongoDB est une marque déposée de MongoDB, Inc. Lucarne n’est ni affiliée à MongoDB, Inc., ni approuvée par elle.</div></footer>
+</body>
+</html>

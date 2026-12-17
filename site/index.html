@@ -3,68 +3,156 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lucarne – a native MongoDB client for the Mac</title>
-<meta name="description" content="Lucarne is a native MongoDB client for the Mac: browse, query and edit your databases, production included, with a write history that lets you undo every change.">
-<link rel="icon" href="/favicon.png">
-<link rel="stylesheet" href="/style.css">
+<title>Lucarne – native MongoDB client (GUI) for Mac, with undo and MCP</title>
+<meta name="description" content="Lucarne is a native macOS MongoDB client: browse, query and edit your databases, production included. Every write can be undone, and a local MCP server lets AI agents read your data safely. Free public beta.">
+<link rel="canonical" href="https://getlucarne.app/">
 <link rel="alternate" hreflang="en" href="https://getlucarne.app/">
 <link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/">
+<link rel="alternate" hreflang="x-default" href="https://getlucarne.app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Lucarne">
+<meta property="og:title" content="Lucarne – a native MongoDB client for the Mac">
+<meta property="og:description" content="Browse, query and fix your MongoDB data, production included. Every write can be undone. A local MCP server for AI agents.">
+<meta property="og:url" content="https://getlucarne.app/">
+<meta property="og:image" content="https://getlucarne.app/img/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Lucarne icon and a MongoDB collection shown as a table in Lucarne">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="fr_FR">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://getlucarne.app/#organization",
+      "name": "ALLOHOUSTON",
+      "legalName": "ALLOHOUSTON SAS",
+      "url": "https://getlucarne.app/",
+      "email": "support@getlucarne.app",
+      "address": {"@type": "PostalAddress", "streetAddress": "57 rue Alexandre Dumas", "postalCode": "75011", "addressLocality": "Paris", "addressCountry": "FR"}
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://getlucarne.app/#website",
+      "url": "https://getlucarne.app/",
+      "name": "Lucarne",
+      "inLanguage": ["en", "fr"],
+      "publisher": {"@id": "https://getlucarne.app/#organization"}
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://getlucarne.app/#app",
+      "name": "Lucarne",
+      "description": "A native macOS client (GUI) for MongoDB: browse, query and edit databases, with a restorable write history, production guards, SSH tunnels and a local MCP server for AI agents.",
+      "url": "https://getlucarne.app/",
+      "applicationCategory": "DeveloperApplication",
+      "applicationSubCategory": "Database client",
+      "operatingSystem": "macOS 14 or later (Apple silicon and Intel)",
+      "inLanguage": ["en", "fr"],
+      "image": "https://getlucarne.app/img/icon.png",
+      "screenshot": "https://getlucarne.app/img/01-table.jpg",
+      "publisher": {"@id": "https://getlucarne.app/#organization"},
+      "author": {"@id": "https://getlucarne.app/#organization"},
+      "featureList": [
+        "Results as a table, a tree or a map",
+        "Filter, projection and sort in mongo shell syntax, and a visual query builder",
+        "Aggregation editor, Explain, schema analysis, index management",
+        "mongosh-style JavaScript console",
+        "Every write journaled locally and restorable",
+        "Production marker with confirmation by typing the database name",
+        "SSH tunnels by ed25519 or RSA key, ProxyJump, TLS, mongodb+srv and MongoDB Atlas",
+        "Export to CSV, Excel, JSON, JSON Lines and BSON; import from JSON, JSON Lines, CSV and BSON (mongodump)",
+        "Import of Studio 3T and MongoDB Compass connections",
+        "Local MCP server for AI agents such as Claude Code, Cursor and Claude Desktop"
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {"@type": "Question", "name": "What is Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "Lucarne is a native macOS client (GUI) for MongoDB, made by ALLOHOUSTON in Paris. It is written in Swift with AppKit, without Electron, and lets developers browse, query and edit MongoDB databases, production included."}},
+        {"@type": "Question", "name": "Is Lucarne free?", "acceptedAnswer": {"@type": "Answer", "text": "Lucarne is in public beta on TestFlight, and beta builds are free. A Mac App Store release is planned."}},
+        {"@type": "Question", "name": "Which Macs does Lucarne run on?", "acceptedAnswer": {"@type": "Answer", "text": "macOS 14 or later, on Apple silicon and Intel Macs. The app is available in English and French."}},
+        {"@type": "Question", "name": "Can I undo a write to MongoDB with Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Before any update, replace or delete, Lucarne records the original documents in a local journal. One document or a whole batch can be restored from the write history, including writes made by AI agents through the MCP server."}},
+        {"@type": "Question", "name": "Does Lucarne have an MCP server for AI agents?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Lucarne runs a local MCP server, off by default, for Claude Code, Cursor, Claude Desktop or any MCP client. Agents only see the collections you check, never see a connection string or a password, are read-only by default and can never write to a connection marked Production."}},
+        {"@type": "Question", "name": "Can I import my Studio 3T or MongoDB Compass connections?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Lucarne imports Studio 3T and MongoDB Compass connection exports, as well as lists of MongoDB URIs. Passwords encrypted by those tools must be typed again."}},
+        {"@type": "Question", "name": "Does Lucarne work with MongoDB Atlas and servers behind an SSH bastion?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Lucarne supports mongodb+srv and TLS (MongoDB Atlas included), and SSH tunnels by ed25519 or RSA key, with host key verification, ~/.ssh/config and one ProxyJump hop."}},
+        {"@type": "Question", "name": "Does Lucarne collect my data?", "acceptedAnswer": {"@type": "Answer", "text": "No. Lucarne collects no data and only talks to the servers you configure. Passwords are stored in the macOS Keychain."}}
+      ]
+    }
+  ]
+}
+</script>
 </head>
 <body>
 <div class="wrap">
 <nav>
-  <a class="brand" href="/"><img src="/img/icon.png" alt="">Lucarne</a>
-  <div class="links"><a href="#features">Features</a><a href="#agents">AI agents</a><a href="/beta/">Beta</a><a href="/support/">Support</a><a href="/privacy/">Privacy</a><a href="/fr/" lang="fr">Français</a></div>
+  <a class="brand" href="/"><img src="/img/icon-64.png" alt="" width="32" height="32">Lucarne</a>
+  <div class="links"><a href="/features/">Features</a><a href="/mcp/">AI agents</a><a href="/beta/">Beta</a><a href="/support/">Support</a><a href="/fr/" lang="fr" hreflang="fr">Français</a></div>
 </nav>
 
 <header class="hero">
-  <img class="icon" src="/img/icon.png" alt="Lucarne icon">
+  <img class="icon" src="/img/icon-224.png" alt="Lucarne icon" width="112" height="112">
   <h1>Your MongoDB databases,<br>in a real Mac app.</h1>
   <p class="lead">Browse, query and fix your data, production included. Every write is recorded before it is sent, so a mistake can be undone in one click.</p>
   <a class="cta" href="/beta/">Join the beta on TestFlight</a>
-  <p class="note">macOS 14 or later · Apple silicon and Intel · English and French</p>
-  <div class="shot"><img src="/img/01-table.jpg" alt="Lucarne showing a MongoDB collection as a table"></div>
+  <p class="note">Free public beta · macOS 14 or later · Apple silicon and Intel · English and French</p>
+  <div class="shot"><picture><source srcset="/img/01-table.webp" type="image/webp"><img src="/img/01-table.jpg" alt="Lucarne showing a MongoDB collection as a table, with the filter, projection and sort fields above it" width="1600" height="1000" fetchpriority="high"></picture></div>
 </header>
+
+<main>
+<section id="about">
+  <h2>What is Lucarne?</h2>
+  <p class="sub"><strong>Lucarne is a native macOS client for MongoDB</strong>, a MongoDB GUI written in Swift with AppKit, without Electron. It is made for developers who work on real databases, production included: every write is journaled and can be undone, production connections are guarded, and a local MCP server lets AI agents read your data without ever seeing a password. It is made by ALLOHOUSTON, a software company in Paris, and is in free public beta on TestFlight.</p>
+</section>
 
 <section id="features">
   <h2>Built for everyday work</h2>
-  <p class="sub">Everything you need to read and fix real data, without putting production at risk.</p>
+  <p class="sub">Everything you need to read and fix real data, without putting production at risk. <a href="/features/">All features</a></p>
   <div class="grid">
     <div class="card"><h3>Read fast</h3><p>Table, tree or map. Subdocuments expand into columns, arrays open as a table.</p></div>
     <div class="card"><h3>Query without code</h3><p>A visual query builder, or shell syntax: ObjectId(…), ISODate(…), /regex/i.</p></div>
     <div class="card"><h3>Write without fear</h3><p>A local history of every write, restore one document or a whole batch, read-only connections.</p></div>
     <div class="card"><h3>Production, clearly marked <span class="prod">PROD</span></h3><p>A production connection is flagged everywhere and asks for the database name before any bulk write.</p></div>
-    <div class="card"><h3>Connect anywhere</h3><p>TLS, MongoDB Atlas, SSH tunnels with keys and host key verification, import of your existing connections.</p></div>
-    <div class="card"><h3>Move data around</h3><p>Export to CSV, Excel, JSON, BSON; import; copy collections between databases, indexes included.</p></div>
+    <div class="card"><h3>Connect anywhere</h3><p>TLS, MongoDB Atlas, SSH tunnels with keys and host key verification, <a href="/switch/">import of your existing connections</a>.</p></div>
+    <div class="card"><h3>Move data around</h3><p>Export to CSV, Excel, JSON, BSON; import JSON, CSV or a mongodump; copy collections between databases, indexes included.</p></div>
   </div>
 </section>
 
-<section>
+<section id="tour">
+  <h2>A closer look</h2>
   <div class="feature">
     <div class="text"><h3>Subdocuments as columns</h3><p>Double-click an object or an array to open it as columns, with a breadcrumb to go back up.</p></div>
-    <div class="shot"><img src="/img/02-colonnes.jpg" alt="Subdocuments expanded into columns" loading="lazy"></div>
+    <div class="shot"><picture><source srcset="/img/02-colonnes.webp" type="image/webp"><img src="/img/02-colonnes.jpg" alt="Subdocuments expanded into columns" width="1600" height="1000" loading="lazy" decoding="async"></picture></div>
   </div>
   <div class="feature">
     <div class="text"><h3>A query builder</h3><p>Compose the filter rule by rule; it stays in sync with the text. Right-click a cell to filter on its value.</p></div>
-    <div class="shot"><img src="/img/04-constructeur.jpg" alt="Visual query builder" loading="lazy"></div>
+    <div class="shot"><picture><source srcset="/img/04-constructeur.webp" type="image/webp"><img src="/img/04-constructeur.jpg" alt="Visual query builder" width="1600" height="1000" loading="lazy" decoding="async"></picture></div>
   </div>
   <div class="feature">
     <div class="text"><h3>Geographic data on a map</h3><p>GeoJSON, WKT or coordinates: click a point to see its document.</p></div>
-    <div class="shot"><img src="/img/03-carte.jpg" alt="Map view of geolocated documents" loading="lazy"></div>
+    <div class="shot"><picture><source srcset="/img/03-carte.webp" type="image/webp"><img src="/img/03-carte.jpg" alt="Map view of geolocated documents" width="1600" height="827" loading="lazy" decoding="async"></picture></div>
   </div>
   <div class="feature">
     <div class="text"><h3>A mongosh-style console</h3><p>find, aggregate, use, show collections… with results in a real table and a confirmation before writing to production.</p></div>
-    <div class="shot"><img src="/img/05-console.jpg" alt="JavaScript console" loading="lazy"></div>
+    <div class="shot"><picture><source srcset="/img/05-console.webp" type="image/webp"><img src="/img/05-console.jpg" alt="JavaScript console" width="1400" height="900" loading="lazy" decoding="async"></picture></div>
   </div>
   <div class="feature">
     <div class="text"><h3>Every write can be undone</h3><p>Before any update or delete, Lucarne keeps the original documents. Restore one document or the whole batch from the history.</p></div>
-    <div class="shot"><img src="/img/06-historique.jpg" alt="Write history" loading="lazy"></div>
+    <div class="shot"><picture><source srcset="/img/06-historique.webp" type="image/webp"><img src="/img/06-historique.jpg" alt="Write history" width="1300" height="760" loading="lazy" decoding="async"></picture></div>
   </div>
 </section>
 
 <section id="agents">
   <h2>Let your AI agents look at your data</h2>
-  <p class="sub">Lucarne runs a local MCP server for Claude Code, Cursor, Claude Desktop or a self-hosted model. Agents reach your databases through the connections and SSH tunnels open in Lucarne, and never see a URI or a password. In beta.</p>
+  <p class="sub">Lucarne runs a local MCP server for Claude Code, Cursor, Claude Desktop or a self-hosted model. Agents reach your databases through the connections and SSH tunnels open in Lucarne, and never see a URI or a password. <a href="/mcp/">How the MCP server works</a></p>
   <div class="grid">
     <div class="card"><h3>Off by default, on your Mac only</h3><p>Turn it on from the toolbar. It only listens on your Mac, each agent gets its own token, and every call is logged.</p></div>
     <div class="card"><h3>You choose what they see</h3><p>Nothing is visible until you check collections, a whole database or one by one. You approve each agent session in Lucarne.</p></div>
@@ -73,16 +161,34 @@
   </div>
 </section>
 
-<section>
+<section id="privacy">
   <h2>Your data stays with you</h2>
   <p class="sub">Lucarne collects no data and only talks to the servers you configure. Passwords go to the macOS Keychain. The MCP server for agents is off until you turn it on. <a href="/privacy/">Privacy policy</a></p>
 </section>
+
+<section id="faq" class="faq">
+  <h2>Questions</h2>
+  <h3>Is Lucarne free?</h3>
+  <p>Lucarne is in public beta on TestFlight, and beta builds are free. A Mac App Store release is planned. <a href="/beta/">Join the beta</a></p>
+  <h3>Which Macs does it run on?</h3>
+  <p>macOS 14 or later, on Apple silicon and Intel Macs. The app is in English and French.</p>
+  <h3>Can I undo a write to MongoDB?</h3>
+  <p>Yes. Before any update, replace or delete, Lucarne records the original documents in a local journal. Restore one document or a whole batch from Document › Write History, including writes made by AI agents.</p>
+  <h3>Does it work with MongoDB Atlas, TLS and SSH bastions?</h3>
+  <p>Yes: <code>mongodb+srv</code> and TLS with a CA certificate, and SSH tunnels by ed25519 or RSA key with host key verification, <code>~/.ssh/config</code> and one ProxyJump hop. A step-by-step test checks DNS, TCP, SSH, authentication and ping.</p>
+  <h3>Can I bring my Studio 3T or Compass connections?</h3>
+  <p>Yes, Lucarne imports their connection exports and lists of URIs. <a href="/switch/">How to import your connections</a></p>
+  <h3>Does it work with a Meteor app?</h3>
+  <p>Meteor stores its data in a standard MongoDB database, so Lucarne connects to it like to any other: the local development database that <code>meteor run</code> starts (by default <code>mongodb://127.0.0.1:3001/meteor</code>), MongoDB Atlas, or a server reached through an SSH tunnel.</p>
+  <p><a href="/support/">More answers on the support page</a></p>
+</section>
+</main>
 </div>
 
 <footer>
   <div class="wrap row">
     <span>© 2026 ALLOHOUSTON · Lucarne</span>
-    <span><a href="/support/">Support</a> · <a href="/privacy/">Privacy</a> · <a href="/fr/" lang="fr">Français</a> · <a href="/legal/">Legal</a></span>
+    <span><a href="/features/">Features</a> · <a href="/mcp/">MCP server</a> · <a href="/switch/">Import connections</a> · <a href="/support/">Support</a> · <a href="/privacy/">Privacy</a> · <a href="/legal/">Legal</a> · <a href="/fr/" lang="fr" hreflang="fr">Français</a></span>
   </div>
   <div class="wrap" style="margin-top:10px">MongoDB is a registered trademark of MongoDB, Inc. Lucarne is not affiliated with or endorsed by MongoDB, Inc.</div>
 </footer>
