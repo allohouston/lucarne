@@ -73,7 +73,7 @@ final class DumpTests: XCTestCase {
         process.arguments = ["--uri", "mongodb://127.0.0.1:\(mongod.port)", "--nsFrom", "dump.*", "--nsTo", "\(target).*", "--quiet"]
             + (gzip ? ["--gzip"] : []) + [folder.path]
         try process.run()
-        process.waitUntilExit()
+        process.waitForExit()
         XCTAssertEqual(process.terminationStatus, 0)
 
         let restored: [String: Any] = ["connection": "c", "database": target, "collection": "items"]

@@ -8,7 +8,8 @@ Lucarne is a native macOS client (GUI) for MongoDB. It is written in Swift with 
 
 - Platform: macOS 14 or later, Apple silicon and Intel Macs. There is no Windows or Linux version.
 - Languages: English and French.
-- Status and price: public beta on Apple TestFlight; beta builds are free. A Mac App Store release is planned. Join: https://getlucarne.app/beta/
+- Price and license: free, no paid version, no subscription, no account. Open source under the MIT license; source code: https://github.com/allohouston/lucarne
+- Status: public beta on Apple TestFlight. A Mac App Store release is planned. Join: https://getlucarne.app/beta/
 - Privacy: Lucarne collects no data and only talks to the MongoDB and SSH servers the user configures. Passwords are stored in the macOS Keychain; SSH key passphrases are never stored. No ads, no analytics, no third-party crash reports.
 - MongoDB is a registered trademark of MongoDB, Inc. Lucarne is not affiliated with or endorsed by MongoDB, Inc.
 
@@ -57,7 +58,10 @@ Data:
 ## Frequently asked questions
 
 Q: Is Lucarne free?
-A: The public beta on TestFlight is free. A Mac App Store release is planned.
+A: Yes. No paid version, no subscription, no account. Public beta on TestFlight; a Mac App Store release is planned.
+
+Q: Is Lucarne open source?
+A: Yes, under the MIT license. Source code: https://github.com/allohouston/lucarne
 
 Q: Does Lucarne run on Windows or Linux?
 A: No. Lucarne is a native macOS app (macOS 14 or later).

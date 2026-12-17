@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lucarne – native MongoDB client (GUI) for Mac, with undo and MCP</title>
-<meta name="description" content="Lucarne is a native macOS MongoDB client: browse, query and edit your databases, production included. Every write can be undone, and a local MCP server lets AI agents read your data safely. Free public beta.">
+<meta name="description" content="Lucarne is a native macOS MongoDB client: browse, query and edit your databases, production included. Every write can be undone, and a local MCP server lets AI agents read your data safely. Free and open source (MIT).">
 <link rel="canonical" href="https://getlucarne.app/">
 <link rel="alternate" hreflang="en" href="https://getlucarne.app/">
 <link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/">
@@ -61,6 +61,10 @@
       "screenshot": "https://getlucarne.app/img/01-table.jpg",
       "publisher": {"@id": "https://getlucarne.app/#organization"},
       "author": {"@id": "https://getlucarne.app/#organization"},
+      "isAccessibleForFree": true,
+      "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"},
+      "license": "https://opensource.org/licenses/MIT",
+      "sameAs": ["https://github.com/allohouston/lucarne"],
       "featureList": [
         "Results as a table, a tree or a map",
         "Filter, projection and sort in mongo shell syntax, and a visual query builder",
@@ -78,7 +82,8 @@
       "@type": "FAQPage",
       "mainEntity": [
         {"@type": "Question", "name": "What is Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "Lucarne is a native macOS client (GUI) for MongoDB, made by ALLOHOUSTON in Paris. It is written in Swift with AppKit, without Electron, and lets developers browse, query and edit MongoDB databases, production included."}},
-        {"@type": "Question", "name": "Is Lucarne free?", "acceptedAnswer": {"@type": "Answer", "text": "Lucarne is in public beta on TestFlight, and beta builds are free. A Mac App Store release is planned."}},
+        {"@type": "Question", "name": "Is Lucarne free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Lucarne is free, with no paid version, no subscription and no account. It is in public beta on TestFlight; a Mac App Store release is planned."}},
+        {"@type": "Question", "name": "Is Lucarne open source?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The source code of Lucarne is published on GitHub under the MIT license: https://github.com/allohouston/lucarne. Anyone can read it, build the app and contribute."}},
         {"@type": "Question", "name": "Which Macs does Lucarne run on?", "acceptedAnswer": {"@type": "Answer", "text": "macOS 14 or later, on Apple silicon and Intel Macs. The app is available in English and French."}},
         {"@type": "Question", "name": "Can I undo a write to MongoDB with Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Before any update, replace or delete, Lucarne records the original documents in a local journal. One document or a whole batch can be restored from the write history, including writes made by AI agents through the MCP server."}},
         {"@type": "Question", "name": "Does Lucarne have an MCP server for AI agents?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Lucarne runs a local MCP server, off by default, for Claude Code, Cursor, Claude Desktop or any MCP client. Agents only see the collections you check, never see a connection string or a password, are read-only by default and can never write to a connection marked Production."}},
@@ -95,7 +100,7 @@
 <div class="wrap">
 <nav>
   <a class="brand" href="/"><img src="/img/icon-64.png" alt="" width="32" height="32">Lucarne</a>
-  <div class="links"><a href="/features/">Features</a><a href="/mcp/">AI agents</a><a href="/beta/">Beta</a><a href="/support/">Support</a><a href="/fr/" lang="fr" hreflang="fr">Français</a></div>
+  <div class="links"><a href="/features/">Features</a><a href="/mcp/">AI &amp; MCP</a><a href="/beta/">Beta</a><a href="/support/">Support</a><a href="/fr/" lang="fr" hreflang="fr">Français</a></div>
 </nav>
 
 <header class="hero">
@@ -103,7 +108,7 @@
   <h1>Your MongoDB databases,<br>in a real Mac app.</h1>
   <p class="lead">Browse, query and fix your data, production included. Every write is recorded before it is sent, so a mistake can be undone in one click.</p>
   <a class="cta" href="/beta/">Join the beta on TestFlight</a>
-  <p class="note">Free public beta · macOS 14 or later · Apple silicon and Intel · English and French</p>
+  <p class="note">Free and <a href="https://github.com/allohouston/lucarne">open source</a> (MIT) · macOS 14 or later · Apple silicon and Intel · English and French</p>
   <div class="shot"><picture><source srcset="/img/01-table.webp" type="image/webp"><img src="/img/01-table.jpg" alt="Lucarne showing a MongoDB collection as a table, with the filter, projection and sort fields above it" width="1600" height="1000" fetchpriority="high"></picture></div>
 </header>
 
@@ -169,7 +174,9 @@
 <section id="faq" class="faq">
   <h2>Questions</h2>
   <h3>Is Lucarne free?</h3>
-  <p>Lucarne is in public beta on TestFlight, and beta builds are free. A Mac App Store release is planned. <a href="/beta/">Join the beta</a></p>
+  <p>Yes, with no paid version, no subscription and no account. Lucarne is in public beta on TestFlight, and a Mac App Store release is planned. <a href="/beta/">Join the beta</a></p>
+  <h3>Is Lucarne open source?</h3>
+  <p>Yes. The source code is on <a href="https://github.com/allohouston/lucarne">GitHub</a> under the MIT license: read it, build the app, report an issue or contribute.</p>
   <h3>Which Macs does it run on?</h3>
   <p>macOS 14 or later, on Apple silicon and Intel Macs. The app is in English and French.</p>
   <h3>Can I undo a write to MongoDB?</h3>
@@ -188,7 +195,7 @@
 <footer>
   <div class="wrap row">
     <span>© 2026 ALLOHOUSTON · Lucarne</span>
-    <span><a href="/features/">Features</a> · <a href="/mcp/">MCP server</a> · <a href="/switch/">Import connections</a> · <a href="/support/">Support</a> · <a href="/privacy/">Privacy</a> · <a href="/legal/">Legal</a> · <a href="/fr/" lang="fr" hreflang="fr">Français</a></span>
+    <span><a href="/features/">Features</a> · <a href="/mcp/">MCP server</a> · <a href="/switch/">Import connections</a> · <a href="/support/">Support</a> · <a href="https://github.com/allohouston/lucarne">GitHub</a> · <a href="/privacy/">Privacy</a> · <a href="/legal/">Legal</a> · <a href="/fr/" lang="fr" hreflang="fr">Français</a></span>
   </div>
   <div class="wrap" style="margin-top:10px">MongoDB is a registered trademark of MongoDB, Inc. Lucarne is not affiliated with or endorsed by MongoDB, Inc.</div>
 </footer>
