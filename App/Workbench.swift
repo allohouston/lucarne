@@ -251,12 +251,24 @@ private final class JsonEditorSession: NSObject, NSTextViewDelegate, NSWindowDel
         let size = windowed ? NSSize(width: 760, height: 560 + extra) : NSSize(width: 640, height: 480 + extra)
         let view = NSTextView(frame: NSRect(x: 0, y: 0, width: size.width - 24, height: size.height - 60))
         view.font = jsonFont
-        view.isRichText = true
+        // Plain text: ⌘C copies the JSON without its colors, ⌘V takes only the text, whatever its source.
+        view.isRichText = false
+        view.importsGraphics = false
         view.isEditable = commitTitle != nil
         view.isSelectable = true
         view.allowsUndo = true
+        // None of the prose helpers: they would add spaces around a paste or rewrite quotes and dashes.
+        view.smartInsertDeleteEnabled = false
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
+        view.isAutomaticTextReplacementEnabled = false
+        view.isAutomaticSpellingCorrectionEnabled = false
+        view.isContinuousSpellCheckingEnabled = false
+        view.isAutomaticLinkDetectionEnabled = false
+        view.isAutomaticDataDetectionEnabled = false
+        // ⌘F opens the find bar over the text, ⌘G and ⇧⌘G go to the next and previous match.
+        view.usesFindBar = true
+        view.isIncrementalSearchingEnabled = true
         view.isVerticallyResizable = true
         view.isHorizontallyResizable = false
         view.autoresizingMask = [.width]

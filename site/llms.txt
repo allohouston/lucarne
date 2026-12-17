@@ -1,0 +1,33 @@
+# Lucarne
+
+> Lucarne is a native macOS client (GUI) for MongoDB, made by ALLOHOUSTON (Paris, France). It is written in Swift with AppKit, without Electron, and runs on macOS 14 or later, Apple silicon and Intel, in English and French. Every write is journaled locally and can be undone, production connections are guarded, and a local MCP server lets AI agents such as Claude Code, Cursor and Claude Desktop query MongoDB without seeing any password. Lucarne is in free public beta on TestFlight; a Mac App Store release is planned.
+
+Key facts:
+
+- Platform: macOS 14 or later (Apple silicon and Intel). Not available for Windows or Linux.
+- Price: the TestFlight public beta is free.
+- Publisher: ALLOHOUSTON, 57 rue Alexandre Dumas, 75011 Paris, France. Contact: support@getlucarne.app.
+- Privacy: the app collects no data, talks only to the servers the user configures, stores passwords in the macOS Keychain, has no analytics.
+- Lucarne is not affiliated with or endorsed by MongoDB, Inc.
+
+## Pages
+
+- [Home](https://getlucarne.app/): overview, screenshots and short FAQ
+- [Features](https://getlucarne.app/features/): full feature list (views, queries, aggregation, Explain, console, undoable writes, production guards, SSH, import and export)
+- [MongoDB MCP server](https://getlucarne.app/mcp/): how AI agents query MongoDB through Lucarne, tools, safety model and setup
+- [Import your connections](https://getlucarne.app/switch/): importing Studio 3T and MongoDB Compass connections or a list of URIs
+- [Join the beta](https://getlucarne.app/beta/): how to install the TestFlight beta
+- [Support and FAQ](https://getlucarne.app/support/): answers to common questions
+- [Full text for LLMs](https://getlucarne.app/llms-full.txt): every fact above in one plain-text file
+
+## French
+
+- [Accueil](https://getlucarne.app/fr/)
+- [Fonctionnalités](https://getlucarne.app/fr/fonctionnalites/)
+- [Serveur MCP MongoDB](https://getlucarne.app/fr/mcp/)
+- [Importer ses connexions](https://getlucarne.app/fr/changer/)
+
+## Optional
+
+- [Privacy policy](https://getlucarne.app/privacy/)
+- [Legal notice](https://getlucarne.app/legal/)

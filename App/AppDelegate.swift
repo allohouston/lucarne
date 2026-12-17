@@ -205,6 +205,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         editMenu.addItem(withTitle: String(localized: "Coller"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(withTitle: String(localized: "Tout sélectionner"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenu.addItem(.separator())
+        // Reaches the text view that has the focus and a find bar: the JSON editor among others.
+        let find = editMenu.addItem(
+            withTitle: String(localized: "Rechercher…"), action: #selector(NSResponder.performTextFinderAction(_:)), keyEquivalent: "f"
+        )
+        find.tag = NSTextFinder.Action.showFindInterface.rawValue
+        let findNext = editMenu.addItem(
+            withTitle: String(localized: "Rechercher le suivant"), action: #selector(NSResponder.performTextFinderAction(_:)), keyEquivalent: "g"
+        )
+        findNext.tag = NSTextFinder.Action.nextMatch.rawValue
+        let findPrevious = editMenu.addItem(
+            withTitle: String(localized: "Rechercher le précédent"), action: #selector(NSResponder.performTextFinderAction(_:)), keyEquivalent: "g"
+        )
+        findPrevious.keyEquivalentModifierMask = [.command, .shift]
+        findPrevious.tag = NSTextFinder.Action.previousMatch.rawValue
+        let useSelection = editMenu.addItem(
+            withTitle: String(localized: "Rechercher la sélection"), action: #selector(NSResponder.performTextFinderAction(_:)), keyEquivalent: "e"
+        )
+        useSelection.tag = NSTextFinder.Action.setSearchString.rawValue
+        editMenu.addItem(.separator())
         let filter = editMenu.addItem(
             withTitle: String(localized: "Filtrer les collections"), action: #selector(MainWindowController.focusSidebarFilter(_:)), keyEquivalent: "f"
         )
