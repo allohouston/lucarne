@@ -3,15 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lucarne – Support</title>
-<link rel="icon" href="/favicon.png">
+<title>Lucarne support and FAQ – native MongoDB client for Mac</title>
+<meta name="description" content="Help for Lucarne: import Studio 3T or Compass connections, connect through an SSH bastion, undo a write, set up the MCP server for Claude Code or Cursor. Support en français et en anglais.">
+<link rel="canonical" href="https://getlucarne.app/support/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Lucarne">
+<meta property="og:title" content="Lucarne support">
+<meta property="og:description" content="Help for Lucarne: import Studio 3T or Compass connections, connect through an SSH bastion, undo a write, set up the MCP server for Claude Code or Cursor. Support en français et en anglais.">
+<meta property="og:url" content="https://getlucarne.app/support/">
+<meta property="og:image" content="https://getlucarne.app/img/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
 <link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {"@type": "Question", "name": "How do I import my Studio 3T or Compass connections into Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "Export your connections from Studio 3T or from Compass, then in Lucarne choose Connection › Manage Connections… › Import…. Passwords encrypted by those tools must be typed again."}},
+    {"@type": "Question", "name": "How do I connect to MongoDB through an SSH bastion with Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "In the connection form, check “Go through an SSH tunnel”, enter the server, the user and the MongoDB host as seen from that server, then choose your private key (RSA or Ed25519). If the server is only reachable through a VPN, connect the VPN first."}},
+    {"@type": "Question", "name": "How do I undo a change in Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "Right after a write, click “Undo the Write…” in the status bar, or open Document › Write History: every modified or deleted document is kept there and restores in one click."}},
+    {"@type": "Question", "name": "Why can’t I find “Drop Collection…” in Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "Destructive operations (drop a database, a collection or an index, empty a collection) are off by default. Turn them on in Lucarne › Settings."}},
+    {"@type": "Question", "name": "How do I let Claude Code, Cursor or Claude Desktop read my MongoDB databases through Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "Turn on the MCP server (⌥⌘M, or the MCP button in the toolbar). In Lucarne › Settings › Agents (MCP), click “New Client…” and paste the configuration it shows into your agent. Then right-click a database or a collection in the sidebar to expose it to agents."}},
+    {"@type": "Question", "name": "How do I open the database of a Meteor app with Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "While meteor run is running, connect to mongodb://127.0.0.1:3001/meteor (the connection window shows this address). For a hosted app, use its MongoDB URI, mongodb+srv for MongoDB Atlas. Since version 1.1.0, new documents in a collection of Meteor ids get a Meteor id instead of an ObjectId, and a Meteor _id pasted alone in the filter finds its document."}},
+    {"@type": "Question", "name": "Does Lucarne send my data anywhere?", "acceptedAnswer": {"@type": "Answer", "text": "Lucarne only talks to the servers you configure. If you turn on the MCP server, what an agent reads goes to that agent and to the AI model it uses."}}
+  ]
+}
+</script>
 </head>
 <body>
 <div class="wrap">
 <nav>
-  <a class="brand" href="/"><img src="/img/icon.png" alt="">Lucarne</a>
-  <div class="links"><a href="/privacy/">Privacy</a><a href="#francais" lang="fr">Français</a></div>
+  <a class="brand" href="/"><img src="/img/icon-64.png" alt="" width="32" height="32">Lucarne</a>
+  <div class="links"><a href="/">Home</a><a href="/features/">Features</a><a href="/mcp/">AI &amp; MCP</a><a href="/beta/">Beta</a><a href="/support/" aria-current="page">Support</a><a href="#francais" lang="fr">Français</a></div>
 </nav>
 </div>
 <main class="doc">
@@ -19,13 +48,17 @@
   <p>A question, a bug, an idea? Write to <a href="mailto:support@getlucarne.app">support@getlucarne.app</a> with your Lucarne version (Lucarne › About Lucarne) and macOS version. We answer in English or French.</p>
   <h2>Frequently asked questions</h2>
   <h3>How do I import my Studio 3T or Compass connections?</h3>
-  <p>Export your connections from Studio 3T (Connection Manager › select › Export Connections…) or from Compass, then in Lucarne: Connection › Manage Connections… › Import…. Passwords encrypted by those tools must be typed again.</p>
+  <p>Export your connections from Studio 3T (Connection Manager › select › Export Connections…) or from Compass, then in Lucarne: Connection › Manage Connections… › Import…. Passwords encrypted by those tools must be typed again. <a href="/switch/">More on importing connections</a></p>
   <h3>How do I connect through an SSH bastion?</h3>
   <p>In the connection form, check “Go through an SSH tunnel”, enter the server, the user and the MongoDB host as seen from that server, then choose your private key (RSA or Ed25519). Lucarne asks for access to your ~/.ssh folder once. If the server is only reachable through a VPN, connect the VPN first.</p>
   <h3>How do I undo a change?</h3>
   <p>Right after a write, click “Undo the Write…” in the status bar, or open Document › Write History: every modified or deleted document is kept there and restores in one click.</p>
+  <h3>Why can’t I find “Drop Collection…”?</h3>
+  <p>Destructive operations (drop a database, a collection or an index, empty a collection) are off by default. Turn them on in Lucarne › Settings.</p>
   <h3>How do I let Claude Code, Cursor or Claude Desktop read my databases?</h3>
-  <p>Turn on the MCP server (⌥⌘M, or the MCP button in the toolbar). In Lucarne › Settings › Agents (MCP), click “New Client…” and paste the configuration it shows into your agent; the token is shown only once. Then right-click a database or a collection in the sidebar to expose it to agents. The first time an agent reads a connection in a session, Lucarne asks you; to let it write to a connection that is not production, choose “Read and Write” when you pick its collections.</p>
+  <p>Turn on the MCP server (⌥⌘M, or the MCP button in the toolbar). In Lucarne › Settings › Agents (MCP), click “New Client…” and paste the configuration it shows into your agent; the token is shown only once. Then right-click a database or a collection in the sidebar to expose it to agents. The first time an agent reads a connection in a session, Lucarne asks you; to let it write to a connection that is not production, choose “Read and Write” when you pick its collections. <a href="/mcp/">How the MCP server works</a></p>
+  <h3>How do I open the database of a Meteor app?</h3>
+  <p>While <code>meteor run</code> is running, connect to <code>mongodb://127.0.0.1:3001/meteor</code> (the connection window shows this address). For a hosted app, use its MongoDB URI, <code>mongodb+srv://</code> for MongoDB Atlas. Since version 1.1.0, new documents in a collection of Meteor ids get a Meteor id instead of an ObjectId, and a Meteor <code>_id</code> pasted alone in the filter finds its document. <a href="/features/#meteor">Meteor mode in detail</a></p>
   <h3>Does my data go anywhere?</h3>
   <p>Lucarne only talks to the servers you configure. If you turn on the MCP server, what an agent reads goes to that agent and to the AI model it uses. See the <a href="/privacy/">privacy policy</a>.</p>
 
@@ -35,7 +68,7 @@
 
   <h2>Questions fréquentes</h2>
   <h3>Comment importer mes connexions Studio 3T ou Compass ?</h3>
-  <p>Exportez vos connexions depuis Studio 3T (gestionnaire de connexions › sélection › Export Connections…) ou depuis Compass, puis dans Lucarne : Connexion › Gérer les connexions… › Importer…. Les mots de passe chiffrés par ces outils sont à ressaisir.</p>
+  <p>Exportez vos connexions depuis Studio 3T (gestionnaire de connexions › sélection › Export Connections…) ou depuis Compass, puis dans Lucarne : Connexion › Gérer les connexions… › Importer…. Les mots de passe chiffrés par ces outils sont à ressaisir. <a href="/fr/changer/">Importer ses connexions en détail</a></p>
   <h3>Comment me connecter à travers un serveur de rebond SSH ?</h3>
   <p>Dans la fiche de la connexion, cochez « Passer par un tunnel SSH », indiquez le serveur, l’utilisateur et l’hôte MongoDB vu depuis ce serveur, puis choisissez votre clé privée (RSA ou Ed25519). Lucarne demande l’accès à votre dossier ~/.ssh une seule fois. Si le serveur n’est joignable que par un VPN, connectez d’abord le VPN.</p>
   <h3>Comment annuler une modification ?</h3>
@@ -43,11 +76,13 @@
   <h3>Pourquoi je ne trouve pas « Supprimer la collection » ?</h3>
   <p>Les opérations destructives (supprimer une base, une collection, un index, vider une collection) sont désactivées par défaut. Activez-les dans Lucarne › Réglages.</p>
   <h3>Comment laisser Claude Code, Cursor ou Claude Desktop lire mes bases ?</h3>
-  <p>Allumez le serveur MCP (⌥⌘M, ou le bouton MCP de la barre d’outils). Dans Lucarne › Réglages › Agents (MCP), cliquez sur « Nouveau client… » et collez la configuration affichée dans votre agent ; le jeton n’est montré qu’une fois. Faites ensuite un clic droit sur une base ou une collection dans la barre latérale pour l’exposer aux agents. La première fois qu’un agent lit une connexion dans une session, Lucarne vous le demande ; pour le laisser écrire sur une connexion qui n’est pas de production, choisissez « Lecture et écriture » en choisissant ses collections.</p>
+  <p>Allumez le serveur MCP (⌥⌘M, ou le bouton MCP de la barre d’outils). Dans Lucarne › Réglages › Agents (MCP), cliquez sur « Nouveau client… » et collez la configuration affichée dans votre agent ; le jeton n’est montré qu’une fois. Faites ensuite un clic droit sur une base ou une collection dans la barre latérale pour l’exposer aux agents. La première fois qu’un agent lit une connexion dans une session, Lucarne vous le demande ; pour le laisser écrire sur une connexion qui n’est pas de production, choisissez « Lecture et écriture » en choisissant ses collections. <a href="/fr/mcp/">Le serveur MCP en détail</a></p>
+  <h3>Comment ouvrir la base d’une app Meteor ?</h3>
+  <p>Pendant que <code>meteor run</code> tourne, connectez-vous à <code>mongodb://127.0.0.1:3001/meteor</code> (la fenêtre de connexion rappelle cette adresse). Pour une app hébergée, utilisez son URI MongoDB, <code>mongodb+srv://</code> pour MongoDB Atlas. Depuis la version 1.1.0, les nouveaux documents d’une collection d’identifiants Meteor reçoivent un identifiant Meteor au lieu d’un ObjectId, et un <code>_id</code> Meteor collé seul dans le filtre retrouve son document. <a href="/fr/fonctionnalites/#meteor">Le mode Meteor en détail</a></p>
   <h3>Mes données sont-elles envoyées quelque part ?</h3>
   <p>Lucarne ne parle qu’aux serveurs que vous configurez. Si vous allumez le serveur MCP, ce qu’un agent lit part vers cet agent et vers le modèle d’IA qu’il utilise. Voir la <a href="/privacy/#francais">politique de confidentialité</a>.</p>
 </div>
 </main>
-<footer><div class="wrap row"><span>© 2026 ALLOHOUSTON · Lucarne</span><span><a href="/">Home</a> · <a href="/privacy/">Privacy</a> · <a href="/legal/">Legal</a></span></div></footer>
+<footer><div class="wrap row"><span>© 2026 ALLOHOUSTON · Lucarne</span><span><a href="/">Home</a> · <a href="/features/">Features</a> · <a href="/mcp/">MCP server</a> · <a href="https://github.com/allohouston/lucarne">GitHub</a> · <a href="/privacy/">Privacy</a> · <a href="/legal/">Legal</a></span></div></footer>
 </body>
 </html>

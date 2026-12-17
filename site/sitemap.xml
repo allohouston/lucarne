@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://getlucarne.app/</loc>
+    <lastmod>2026-12-17</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://getlucarne.app/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://getlucarne.app/"/>
+  </url>
+  <url>
+    <loc>https://getlucarne.app/fr/</loc>
+    <lastmod>2026-12-17</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://getlucarne.app/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://getlucarne.app/"/>
+  </url>
+  <url>
+    <loc>https://getlucarne.app/features/</loc>
+    <lastmod>2026-12-17</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://getlucarne.app/features/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/fonctionnalites/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://getlucarne.app/features/"/>
+  </url>
+  <url>
+    <loc>https://getlucarne.app/fr/fonctionnalites/</loc>
+    <lastmod>2026-12-17</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://getlucarne.app/features/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/fonctionnalites/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://getlucarne.app/features/"/>
+  </url>
+  <url>
+    <loc>https://getlucarne.app/mcp/</loc>
+    <lastmod>2026-12-17</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://getlucarne.app/mcp/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/mcp/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://getlucarne.app/mcp/"/>
+  </url>
+  <url>
+    <loc>https://getlucarne.app/fr/mcp/</loc>
+    <lastmod>2026-12-17</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://getlucarne.app/mcp/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/mcp/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://getlucarne.app/mcp/"/>
+  </url>
+  <url>
+    <loc>https://getlucarne.app/switch/</loc>
+    <lastmod>2026-12-17</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://getlucarne.app/switch/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/changer/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://getlucarne.app/switch/"/>
+  </url>
+  <url>
+    <loc>https://getlucarne.app/fr/changer/</loc>
+    <lastmod>2026-12-17</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://getlucarne.app/switch/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/changer/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://getlucarne.app/switch/"/>
+  </url>
+  <url><loc>https://getlucarne.app/beta/</loc><lastmod>2026-12-17</lastmod></url>
+  <url><loc>https://getlucarne.app/support/</loc><lastmod>2026-12-17</lastmod></url>
+  <url><loc>https://getlucarne.app/privacy/</loc><lastmod>2026-12-17</lastmod></url>
+  <url><loc>https://getlucarne.app/legal/</loc><lastmod>2026-12-17</lastmod></url>
+</urlset>

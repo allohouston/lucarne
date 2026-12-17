@@ -58,15 +58,25 @@ final class QueryFields {
         )
     }
 
-    /// The filter field read as the app runs it: shell syntax or JSON, a bare 24-hex id meaning `{ _id: ObjectId(…) }`.
+    /// The filter field read as the app runs it: shell syntax or JSON, a bare 24-hex id meaning `{ _id: ObjectId(…) }`,
+    /// a bare Meteor id (17 characters, quoted or not) meaning `{ _id: "…" }`.
     func filterObject() throws -> MongoObject {
         try Self.filterObject(filter.stringValue)
+    }
+
+    /// `{ _id: "…" }` for a Meteor id typed or pasted alone in the filter, quoted or not; nil for anything else.
+    static func meteorIdFilter(_ text: String) -> String? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let quoted = text.count == 19 && (text.first == "\"" || text.first == "'") && text.last == text.first
+        let id = quoted ? String(text.dropFirst().dropLast()) : text
+        return MeteorId.isValid(id) ? "{ _id: \"\(id)\" }" : nil
     }
 
     static func filterObject(_ text: String) throws -> MongoObject {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let isBareHex = text.count == 24 && text.allSatisfy(\.isHexDigit)
-        let query = try read(isBareHex ? "ObjectId(\"\(text)\")" : text, label: String(localized: "filtre"))
+        let source = isBareHex ? "ObjectId(\"\(text)\")" : meteorIdFilter(text) ?? text
+        let query = try read(source, label: String(localized: "filtre"))
         guard !query.hasOptions else { throw QueryFieldError(message: String(localized: "filtre invalide : un objet { … } attendu")) }
         return query.filter
     }

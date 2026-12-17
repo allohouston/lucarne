@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Features – Lucarne, the native MongoDB GUI for Mac</title>
+<meta name="description" content="Everything Lucarne does: table, tree and map views, shell-syntax queries and a visual builder, aggregation, Explain, a mongosh-style console, undoable writes, production guards, SSH tunnels, import and export.">
+<link rel="canonical" href="https://getlucarne.app/features/">
+<link rel="alternate" hreflang="en" href="https://getlucarne.app/features/">
+<link rel="alternate" hreflang="fr" href="https://getlucarne.app/fr/fonctionnalites/">
+<link rel="alternate" hreflang="x-default" href="https://getlucarne.app/features/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Lucarne">
+<meta property="og:title" content="Features – Lucarne, the native MongoDB GUI for Mac">
+<meta property="og:description" content="Views, queries, aggregation, console, undoable writes, production guards, SSH tunnels, import and export.">
+<meta property="og:url" content="https://getlucarne.app/features/">
+<meta property="og:image" content="https://getlucarne.app/img/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {"@type": "ListItem", "position": 1, "name": "Lucarne", "item": "https://getlucarne.app/"},
+    {"@type": "ListItem", "position": 2, "name": "Features", "item": "https://getlucarne.app/features/"}
+  ]
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <a class="brand" href="/"><img src="/img/icon-64.png" alt="" width="32" height="32">Lucarne</a>
+  <div class="links"><a href="/">Home</a><a href="/features/" aria-current="page">Features</a><a href="/mcp/">AI &amp; MCP</a><a href="/beta/">Beta</a><a href="/support/">Support</a><a href="/fr/fonctionnalites/" lang="fr" hreflang="fr">Français</a></div>
+</nav>
+</div>
+<main class="doc">
+  <h1>Features</h1>
+  <p><strong>Lucarne is a native MongoDB client for macOS 14 or later</strong>, written in Swift with AppKit (no Electron, no Node). Here is what it does today, in the free public beta.</p>
+  <p class="toc"><a href="#browse">Browse</a> · <a href="#query">Query</a> · <a href="#undo">Undo writes</a> · <a href="#production">Production</a> · <a href="#connect">Connect</a> · <a href="#data">Import and export</a> · <a href="#console">Console</a> · <a href="#meteor">Meteor</a> · <a href="#agents">AI agents</a> · <a href="#privacy">Privacy</a></p>
+
+  <h2 id="browse">Browse documents</h2>
+  <ul>
+    <li>Results as a <strong>table</strong>, a <strong>tree</strong> or a <strong>map</strong> (GeoJSON, WKT, coordinate pairs).</li>
+    <li>Subdocuments expand into columns; an array opens as a table, with a breadcrumb to go back up.</li>
+    <li>Cells are edited with their type: date, Int32, Int64, Double, ObjectId. A NumberLong stays a NumberLong.</li>
+    <li>A JSON editor (⌘J) in mongosh syntax, which keeps types and field order.</li>
+    <li>Tabs, preview tabs, a sidebar filter across every database, and paging with ⌘← / ⌘→.</li>
+  </ul>
+
+  <h2 id="query">Query</h2>
+  <ul>
+    <li>Filter, projection, sort and limit in <strong>mongo shell syntax</strong>: <code>ObjectId("…")</code>, <code>ISODate("…")</code>, <code>/regex/i</code>, <code>NumberLong</code>, <code>Timestamp</code>…</li>
+    <li>A <strong>visual query builder</strong> that stays in sync with the text; right-click a cell to filter on its value.</li>
+    <li>Recent and saved queries, and a default query per collection (for example a sort on <code>{createdAt: -1}</code>).</li>
+    <li>A multi-line <strong>aggregation editor</strong> with stage templates.</li>
+    <li>A readable <strong>Explain</strong>: the index used or the full collection scan, documents examined and returned, time.</li>
+    <li><strong>Schema analysis</strong> and <strong>index management</strong>: create, edit, hide, drop.</li>
+  </ul>
+
+  <h2 id="undo">Undo MongoDB writes</h2>
+  <p>Before any update, replace or delete, Lucarne records the original documents in a <strong>local write journal</strong>. Right after a write, “Undo the Write…” appears in the status bar; later, Document › Write History restores one document or a whole batch in one click. Copies and imports are journaled as a single operation, and writes made by AI agents are journaled too, under the agent’s name.</p>
+  <figure class="shot"><picture><source srcset="/img/06-historique.webp" type="image/webp"><img src="/img/06-historique.jpg" alt="Lucarne write history, with restorable updates and deletes" width="1300" height="760" loading="lazy" decoding="async"></picture></figure>
+
+  <h2 id="production">Production guards</h2>
+  <ul>
+    <li>A connection marked <span class="prod">PROD</span> is flagged everywhere and asks you to <strong>type the database name</strong> before any bulk write, rename, copy or <code>$out</code> / <code>$merge</code>.</li>
+    <li>Any connection can be opened <strong>read-only</strong>: no edit is offered at all.</li>
+    <li>Destructive operations (drop a database, a collection or an index, empty a collection) are <strong>off by default</strong> in Settings.</li>
+    <li>Imported connections whose name or folder contains “prod” or “production” get the Production marker.</li>
+  </ul>
+
+  <h2 id="connect">Connect anywhere</h2>
+  <ul>
+    <li><code>mongodb://</code> and <code>mongodb+srv://</code> URIs, TLS with a CA certificate, MongoDB Atlas.</li>
+    <li><strong>SSH tunnels by key</strong> (ed25519 or RSA), with host key verification, <code>~/.ssh/config</code> and one <strong>ProxyJump</strong> hop. The key passphrase is never stored.</li>
+    <li>A step-by-step connection test: DNS, TCP, SSH, authentication, ping.</li>
+    <li>Connections in folders and colors; passwords in the macOS Keychain.</li>
+    <li><a href="/switch/">Import of Studio 3T and MongoDB Compass connections</a>, or of a list of URIs.</li>
+  </ul>
+
+  <h2 id="data">Import, export and copy</h2>
+  <ul>
+    <li>Export to <strong>CSV, Excel (.xlsx), JSON</strong> (relaxed or canonical Extended JSON), <strong>JSON Lines</strong> and <strong>BSON</strong>, streamed.</li>
+    <li>Import from JSON, JSON Lines, CSV and <strong>BSON (mongodump)</strong>.</li>
+    <li>Copy and paste documents between connections, types preserved.</li>
+    <li>Copy and paste whole collections (⌘C, ⌘V) to another database or connection, indexes and options included, followed in an Operations panel.</li>
+  </ul>
+
+  <h2 id="console">A mongosh-style console</h2>
+  <p>A JavaScript console in the style of mongosh: <code>find</code>, <code>aggregate</code>, <code>updateMany</code>, <code>use</code>, <code>show collections</code>… Results show in a real table, writes to production ask for confirmation, and writes go through the journal.</p>
+
+  <h2 id="meteor">Meteor apps</h2>
+  <p>Meteor keeps its data in MongoDB but gives its documents a string <code>_id</code> of 17 characters (<code>Random.id()</code>), and a Meteor app looks documents up by that string: a document inserted with an ObjectId is not found by <code>findOne(id)</code>. Since version 1.1.0, Lucarne follows the ids of each collection.</p>
+  <ul>
+    <li><strong>New ids follow the collection.</strong> When the first documents of a collection all have Meteor ids, a new document without <code>_id</code> gets a Meteor id: Insert, Duplicate, Paste, Import, the console (<code>insertOne</code>, <code>insertMany</code>, upserts) and AI agents through MCP. Other collections, empty ones included, keep MongoDB’s ObjectId.</li>
+    <li><strong>Find by id.</strong> A Meteor <code>_id</code> pasted alone in the filter, quoted or not, reads as <code>{ _id: "…" }</code>, as a bare 24-hex id reads as an ObjectId.</li>
+    <li><strong>String ids kept as they are</strong> when you edit or delete a document and when you restore it from the write history.</li>
+    <li><strong>Local database.</strong> The connection window shows the address of the database that <code>meteor run</code> starts: <code>mongodb://127.0.0.1:3001/meteor</code>. Hosted databases connect with their <code>mongodb+srv://</code> URI (MongoDB Atlas) or through an SSH tunnel.</li>
+  </ul>
+
+  <h2 id="agents">An MCP server for AI agents</h2>
+  <p>A local MCP server lets Claude Code, Cursor, Claude Desktop or any MCP client query the connections open in Lucarne, read-only by default, with the collections you choose. <a href="/mcp/">How the MCP server works</a></p>
+
+  <h2 id="privacy">Privacy</h2>
+  <p>Lucarne collects no data and only talks to the servers you configure. English and French interface. <a href="/privacy/">Privacy policy</a></p>
+
+  <p style="margin-top:36px"><a class="cta" href="/beta/">Join the beta on TestFlight</a></p>
+</main>
+<footer><div class="wrap row"><span>© 2026 ALLOHOUSTON · Lucarne</span><span><a href="/">Home</a> · <a href="/mcp/">MCP server</a> · <a href="/switch/">Import connections</a> · <a href="/support/">Support</a> · <a href="https://github.com/allohouston/lucarne">GitHub</a> · <a href="/privacy/">Privacy</a> · <a href="/legal/">Legal</a></span></div>
+<div class="wrap" style="margin-top:10px">MongoDB is a registered trademark of MongoDB, Inc. Lucarne is not affiliated with or endorsed by MongoDB, Inc.</div></footer>
+</body>
+</html>
