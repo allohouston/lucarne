@@ -45,7 +45,7 @@
 <main class="doc">
   <h1>Features</h1>
   <p><strong>Lucarne is a native MongoDB client for macOS 14 or later</strong>, written in Swift with AppKit (no Electron, no Node). Here is what it does today, in the free public beta.</p>
-  <p class="toc"><a href="#browse">Browse</a> · <a href="#query">Query</a> · <a href="#undo">Undo writes</a> · <a href="#production">Production</a> · <a href="#connect">Connect</a> · <a href="#data">Import and export</a> · <a href="#console">Console</a> · <a href="#agents">AI agents</a> · <a href="#privacy">Privacy</a></p>
+  <p class="toc"><a href="#browse">Browse</a> · <a href="#query">Query</a> · <a href="#undo">Undo writes</a> · <a href="#production">Production</a> · <a href="#connect">Connect</a> · <a href="#data">Import and export</a> · <a href="#console">Console</a> · <a href="#meteor">Meteor</a> · <a href="#agents">AI agents</a> · <a href="#privacy">Privacy</a></p>
 
   <h2 id="browse">Browse documents</h2>
   <ul>
@@ -97,6 +97,15 @@
 
   <h2 id="console">A mongosh-style console</h2>
   <p>A JavaScript console in the style of mongosh: <code>find</code>, <code>aggregate</code>, <code>updateMany</code>, <code>use</code>, <code>show collections</code>… Results show in a real table, writes to production ask for confirmation, and writes go through the journal.</p>
+
+  <h2 id="meteor">Meteor apps</h2>
+  <p>Meteor keeps its data in MongoDB but gives its documents a string <code>_id</code> of 17 characters (<code>Random.id()</code>), and a Meteor app looks documents up by that string: a document inserted with an ObjectId is not found by <code>findOne(id)</code>. Since version 1.1.0, Lucarne follows the ids of each collection.</p>
+  <ul>
+    <li><strong>New ids follow the collection.</strong> When the first documents of a collection all have Meteor ids, a new document without <code>_id</code> gets a Meteor id: Insert, Duplicate, Paste, Import, the console (<code>insertOne</code>, <code>insertMany</code>, upserts) and AI agents through MCP. Other collections, empty ones included, keep MongoDB’s ObjectId.</li>
+    <li><strong>Find by id.</strong> A Meteor <code>_id</code> pasted alone in the filter, quoted or not, reads as <code>{ _id: "…" }</code>, as a bare 24-hex id reads as an ObjectId.</li>
+    <li><strong>String ids kept as they are</strong> when you edit or delete a document and when you restore it from the write history.</li>
+    <li><strong>Local database.</strong> The connection window shows the address of the database that <code>meteor run</code> starts: <code>mongodb://127.0.0.1:3001/meteor</code>. Hosted databases connect with their <code>mongodb+srv://</code> URI (MongoDB Atlas) or through an SSH tunnel.</li>
+  </ul>
 
   <h2 id="agents">An MCP server for AI agents</h2>
   <p>A local MCP server lets Claude Code, Cursor, Claude Desktop or any MCP client query the connections open in Lucarne, read-only by default, with the collections you choose. <a href="/mcp/">How the MCP server works</a></p>

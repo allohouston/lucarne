@@ -89,6 +89,7 @@
         {"@type": "Question", "name": "Does Lucarne have an MCP server for AI agents?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Lucarne runs a local MCP server, off by default, for Claude Code, Cursor, Claude Desktop or any MCP client. Agents only see the collections you check, never see a connection string or a password, are read-only by default and can never write to a connection marked Production."}},
         {"@type": "Question", "name": "Can I import my Studio 3T or MongoDB Compass connections?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Lucarne imports Studio 3T and MongoDB Compass connection exports, as well as lists of MongoDB URIs. Passwords encrypted by those tools must be typed again."}},
         {"@type": "Question", "name": "Does Lucarne work with MongoDB Atlas and servers behind an SSH bastion?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Lucarne supports mongodb+srv and TLS (MongoDB Atlas included), and SSH tunnels by ed25519 or RSA key, with host key verification, ~/.ssh/config and one ProxyJump hop."}},
+        {"@type": "Question", "name": "Does Lucarne work with a Meteor app?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Meteor stores its data in a standard MongoDB database: Lucarne connects to the local database started by meteor run (by default mongodb://127.0.0.1:3001/meteor), to MongoDB Atlas or to a server behind an SSH tunnel. Since version 1.1.0, in a collection whose documents have Meteor string _ids (17 characters, Random.id), new documents get a Meteor id instead of an ObjectId (insert, duplicate, paste, import, console, AI agents through MCP), and a Meteor _id pasted alone in the filter finds its document."}},
         {"@type": "Question", "name": "Does Lucarne collect my data?", "acceptedAnswer": {"@type": "Answer", "text": "No. Lucarne collects no data and only talks to the servers you configure. Passwords are stored in the macOS Keychain."}}
       ]
     }
@@ -186,7 +187,7 @@
   <h3>Can I bring my Studio 3T or Compass connections?</h3>
   <p>Yes, Lucarne imports their connection exports and lists of URIs. <a href="/switch/">How to import your connections</a></p>
   <h3>Does it work with a Meteor app?</h3>
-  <p>Meteor stores its data in a standard MongoDB database, so Lucarne connects to it like to any other: the local development database that <code>meteor run</code> starts (by default <code>mongodb://127.0.0.1:3001/meteor</code>), MongoDB Atlas, or a server reached through an SSH tunnel.</p>
+  <p>Yes. Meteor stores its data in a standard MongoDB database, so Lucarne connects to the local database that <code>meteor run</code> starts (by default <code>mongodb://127.0.0.1:3001/meteor</code>), to MongoDB Atlas, or to a server reached through an SSH tunnel. Since version 1.1.0, Lucarne also follows Meteor’s string ids: in a collection whose documents have Meteor <code>_id</code>s (17 characters, <code>Random.id()</code>), new documents get a Meteor id instead of an ObjectId, and a Meteor <code>_id</code> pasted alone in the filter finds its document. <a href="/features/#meteor">Meteor mode in detail</a></p>
   <p><a href="/support/">More answers on the support page</a></p>
 </section>
 </main>

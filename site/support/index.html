@@ -30,6 +30,7 @@
     {"@type": "Question", "name": "How do I undo a change in Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "Right after a write, click “Undo the Write…” in the status bar, or open Document › Write History: every modified or deleted document is kept there and restores in one click."}},
     {"@type": "Question", "name": "Why can’t I find “Drop Collection…” in Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "Destructive operations (drop a database, a collection or an index, empty a collection) are off by default. Turn them on in Lucarne › Settings."}},
     {"@type": "Question", "name": "How do I let Claude Code, Cursor or Claude Desktop read my MongoDB databases through Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "Turn on the MCP server (⌥⌘M, or the MCP button in the toolbar). In Lucarne › Settings › Agents (MCP), click “New Client…” and paste the configuration it shows into your agent. Then right-click a database or a collection in the sidebar to expose it to agents."}},
+    {"@type": "Question", "name": "How do I open the database of a Meteor app with Lucarne?", "acceptedAnswer": {"@type": "Answer", "text": "While meteor run is running, connect to mongodb://127.0.0.1:3001/meteor (the connection window shows this address). For a hosted app, use its MongoDB URI, mongodb+srv for MongoDB Atlas. Since version 1.1.0, new documents in a collection of Meteor ids get a Meteor id instead of an ObjectId, and a Meteor _id pasted alone in the filter finds its document."}},
     {"@type": "Question", "name": "Does Lucarne send my data anywhere?", "acceptedAnswer": {"@type": "Answer", "text": "Lucarne only talks to the servers you configure. If you turn on the MCP server, what an agent reads goes to that agent and to the AI model it uses."}}
   ]
 }
@@ -56,6 +57,8 @@
   <p>Destructive operations (drop a database, a collection or an index, empty a collection) are off by default. Turn them on in Lucarne › Settings.</p>
   <h3>How do I let Claude Code, Cursor or Claude Desktop read my databases?</h3>
   <p>Turn on the MCP server (⌥⌘M, or the MCP button in the toolbar). In Lucarne › Settings › Agents (MCP), click “New Client…” and paste the configuration it shows into your agent; the token is shown only once. Then right-click a database or a collection in the sidebar to expose it to agents. The first time an agent reads a connection in a session, Lucarne asks you; to let it write to a connection that is not production, choose “Read and Write” when you pick its collections. <a href="/mcp/">How the MCP server works</a></p>
+  <h3>How do I open the database of a Meteor app?</h3>
+  <p>While <code>meteor run</code> is running, connect to <code>mongodb://127.0.0.1:3001/meteor</code> (the connection window shows this address). For a hosted app, use its MongoDB URI, <code>mongodb+srv://</code> for MongoDB Atlas. Since version 1.1.0, new documents in a collection of Meteor ids get a Meteor id instead of an ObjectId, and a Meteor <code>_id</code> pasted alone in the filter finds its document. <a href="/features/#meteor">Meteor mode in detail</a></p>
   <h3>Does my data go anywhere?</h3>
   <p>Lucarne only talks to the servers you configure. If you turn on the MCP server, what an agent reads goes to that agent and to the AI model it uses. See the <a href="/privacy/">privacy policy</a>.</p>
 
@@ -74,6 +77,8 @@
   <p>Les opérations destructives (supprimer une base, une collection, un index, vider une collection) sont désactivées par défaut. Activez-les dans Lucarne › Réglages.</p>
   <h3>Comment laisser Claude Code, Cursor ou Claude Desktop lire mes bases ?</h3>
   <p>Allumez le serveur MCP (⌥⌘M, ou le bouton MCP de la barre d’outils). Dans Lucarne › Réglages › Agents (MCP), cliquez sur « Nouveau client… » et collez la configuration affichée dans votre agent ; le jeton n’est montré qu’une fois. Faites ensuite un clic droit sur une base ou une collection dans la barre latérale pour l’exposer aux agents. La première fois qu’un agent lit une connexion dans une session, Lucarne vous le demande ; pour le laisser écrire sur une connexion qui n’est pas de production, choisissez « Lecture et écriture » en choisissant ses collections. <a href="/fr/mcp/">Le serveur MCP en détail</a></p>
+  <h3>Comment ouvrir la base d’une app Meteor ?</h3>
+  <p>Pendant que <code>meteor run</code> tourne, connectez-vous à <code>mongodb://127.0.0.1:3001/meteor</code> (la fenêtre de connexion rappelle cette adresse). Pour une app hébergée, utilisez son URI MongoDB, <code>mongodb+srv://</code> pour MongoDB Atlas. Depuis la version 1.1.0, les nouveaux documents d’une collection d’identifiants Meteor reçoivent un identifiant Meteor au lieu d’un ObjectId, et un <code>_id</code> Meteor collé seul dans le filtre retrouve son document. <a href="/fr/fonctionnalites/#meteor">Le mode Meteor en détail</a></p>
   <h3>Mes données sont-elles envoyées quelque part ?</h3>
   <p>Lucarne ne parle qu’aux serveurs que vous configurez. Si vous allumez le serveur MCP, ce qu’un agent lit part vers cet agent et vers le modèle d’IA qu’il utilise. Voir la <a href="/privacy/#francais">politique de confidentialité</a>.</p>
 </div>
