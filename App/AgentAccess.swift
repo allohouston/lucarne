@@ -17,12 +17,22 @@ extension Notification.Name {
 
 enum AgentSettings {
     static let startAtLaunchKey = "agents.startAtLaunch"
+    /// A Debug build shares its preferences with the installed app (same bundle id) but listens on its own port,
+    /// so that both can run side by side.
+    #if DEBUG
+    static let portKey = "agents.port.debug"
+    #else
     static let portKey = "agents.port"
+    #endif
     static let menuBarKey = "agents.menuBar"
     static let defaultLimitKey = "agents.defaultLimit"
     static let maxLimitKey = "agents.maxLimit"
     static let timeoutKey = "agents.timeout"
+    #if DEBUG
+    static let defaultPort = 47018
+    #else
     static let defaultPort = 47017
+    #endif
     static let ports = 1024 ... 65535
 
     static var port: Int {
