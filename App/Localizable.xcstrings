@@ -65,6 +65,16 @@
         }
       }
     },
+    "Tout cocher (%lld collections)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check all (%lld collections)"
+          }
+        }
+      }
+    },
     "base « %@ » supprimée" : {
       "localizations" : {
         "en" : {
@@ -20301,6 +20311,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "résultats"
+          }
+        }
+      }
+    },
+    "⚠️ Vous ouvrez à l’agent toutes les collections demandées d’une base de PRODUCTION. Elles peuvent contenir des données personnelles ou sensibles : l’agent les lira et les transmettra à son modèle. Ne validez que si vous en êtes certain." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⚠️ You are opening every requested collection of a PRODUCTION database to the agent. They may hold personal or sensitive data: the agent will read them and send them to its model. Confirm only if you are sure."
           }
         }
       }

@@ -6,6 +6,14 @@ User-visible changes in Lucarne, version by version. Each version is also publis
 The version and build number appear in Lucarne › About Lucarne, for example “Version 0.2.0 (202612021337)”: the
 build is the UTC date and time it was made.
 
+## [Unreleased]
+
+### Added
+
+- **Check all in an agent's access request**: when an agent asks to read several collections, a “Check all” box
+  checks or unchecks them at once, PRODUCTION connections included. On PRODUCTION, checking every collection shows a
+  warning in red: the agent will read them and send them to its model. A long list now scrolls.
+
 ## [1.1.0] – 2026-12-17
 
 ### Added
