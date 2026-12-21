@@ -4780,8 +4780,51 @@ extension MainWindowController: AgentWindowHost {
             return box
         }
         choice.boxes = boxes
+        let width: CGFloat = 320
+        var views: [NSView] = []
+        // « Tout cocher », PRODUCTION included: there, checking every box shows a warning in red.
+        if boxes.count > 1 {
+            let all = NSButton(
+                checkboxWithTitle: String(localized: "Tout cocher (\(boxes.count) collections)"),
+                target: choice, action: #selector(AccessChoice.toggleAll(_:))
+            )
+            all.allowsMixedState = true
+            all.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+            choice.all = all
+            views.append(all)
+        }
+        // A long list scrolls instead of growing the sheet past the screen.
+        let list = NSStackView(views: boxes)
+        list.orientation = .vertical
+        list.alignment = .leading
+        list.spacing = 6
+        if boxes.count > 12 {
+            list.edgeInsets = NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4)
+            list.frame = NSRect(origin: .zero, size: list.fittingSize)
+            let flipped = FlippedView(frame: list.frame)
+            flipped.addSubview(list)
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: width, height: 280))
+            scroll.documentView = flipped
+            scroll.hasVerticalScroller = true
+            scroll.hasHorizontalScroller = list.frame.width > width
+            scroll.autohidesScrollers = true
+            scroll.borderType = .bezelBorder
+            scroll.translatesAutoresizingMaskIntoConstraints = false
+            scroll.widthAnchor.constraint(equalToConstant: scroll.frame.width).isActive = true
+            scroll.heightAnchor.constraint(equalToConstant: 280).isActive = true
+            views.append(scroll)
+        } else {
+            views.append(contentsOf: boxes)
+        }
+        if favorite.production, boxes.count > 1 {
+            let warning = NSTextField(wrappingLabelWithString: String(localized: "⚠️ Vous ouvrez à l’agent toutes les collections demandées d’une base de PRODUCTION. Elles peuvent contenir des données personnelles ou sensibles : l’agent les lira et les transmettra à son modèle. Ne validez que si vous en êtes certain."))
+            warning.font = .systemFont(ofSize: 12, weight: .semibold)
+            warning.textColor = .systemRed
+            warning.preferredMaxLayoutWidth = width
+            choice.warning = warning
+            views.append(warning)
+        }
         choice.changed(nil)
-        var views: [NSView] = boxes
         if let reason = request.reason {
             let label = NSTextField(wrappingLabelWithString: String(localized: "Selon l’agent : « \(reason) »"))
             label.font = .systemFont(ofSize: 11)
@@ -4799,10 +4842,20 @@ extension MainWindowController: AgentWindowHost {
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 6
-        stack.setCustomSpacing(12, after: boxes.last ?? stack)
+        if let all = choice.all { stack.setCustomSpacing(10, after: all) }
+        if let last = views.first(where: { $0 is NSScrollView }) ?? boxes.last { stack.setCustomSpacing(12, after: last) }
+        // Wrapping labels as wide as the alert's own text: wider, the alert grows and shifts the whole block left.
+        for case let label as NSTextField in views {
+            label.preferredMaxLayoutWidth = width
+            label.widthAnchor.constraint(equalToConstant: width).isActive = true
+        }
         let size = stack.fittingSize
-        stack.frame = NSRect(x: 0, y: 0, width: max(320, size.width), height: size.height)
-        alert.accessoryView = stack
+        stack.frame = NSRect(x: 0, y: 0, width: max(width, size.width), height: size.height)
+        // A tall accessory switches the alert to its wide layout, which puts a stack view given directly against
+        // the sheet's left edge; inside a plain view it lines up with the text.
+        let accessory = NSView(frame: stack.frame)
+        accessory.addSubview(stack)
+        alert.accessoryView = accessory
 
         presentAgentQuestion(alert, on: window) { [weak self] response in
             withExtendedLifetime(choice) {}
@@ -5000,15 +5053,35 @@ final class ConnectingPanel: NSVisualEffectView {
 }
 
 /// Keeps « Valider » enabled only while a collection is checked.
+/// Lays the list of boxes out from the top inside its scroll view.
+private final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
 private final class AccessChoice: NSObject {
     let validate: NSButton
     var boxes: [NSButton] = []
+    /// « Tout cocher », when there is more than one box.
+    var all: NSButton?
+    /// PRODUCTION only: visible while every box is checked.
+    var warning: NSTextField?
 
     init(validate: NSButton) {
         self.validate = validate
     }
 
     @objc func changed(_ sender: Any?) {
-        validate.isEnabled = boxes.contains { $0.state == .on }
+        let checked = boxes.filter { $0.state == .on }.count
+        validate.isEnabled = checked > 0
+        all?.state = checked == 0 ? .off : checked == boxes.count ? .on : .mixed
+        // Faded rather than hidden: the alert sized its sheet once, a view appearing later would be cut off.
+        warning?.alphaValue = checked < boxes.count ? 0 : 1
+    }
+
+    /// A click on a mixed box checks everything, as in Finder.
+    @objc func toggleAll(_ sender: NSButton) {
+        let check = boxes.contains { $0.state != .on }
+        boxes.forEach { $0.state = check ? .on : .off }
+        changed(nil)
     }
 }
