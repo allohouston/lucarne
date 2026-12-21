@@ -28,6 +28,7 @@ Lucarne is a native macOS client for MongoDB, published by ALLOHOUSTON on the Ma
 - Before any release: bump the version and add its section to `CHANGELOG.md` (English, user-visible changes only). `github-release.sh` uses that section as the release notes.
 - **Never upload to TestFlight or the App Store unless the maintainer asks.**
 - Branches: work happens on feature branches (`feat/…`, `fix/…`) merged into `main` through pull requests. A build for testers comes from `release/<version>`, created from `main` with the version bumped and the changelog written; `release.sh` refuses any other branch (`--any-branch` for a local trial, which skips the GitHub release). The release branch is merged back into `main` by a pull request once the beta is validated.
+- Milestones: each release has a GitHub milestone named after its version (`1.2.0`). Link every pull request to the milestone of the release it will ship in (`gh pr edit <n> --milestone <version>`); create the next version's milestone if it does not exist. Close the milestone once the release is published.
 - Signing needs `TEAM_ID` and, for the `.dmg`, `NOTARY_PROFILE` in the environment. No certificate, key or password goes in the repository.
 
 ## Conventions
