@@ -208,10 +208,14 @@ final class JournalTests: XCTestCase {
         defer { sqlite3_close(other.handle) }
         XCTAssertEqual(sqlite3_exec(other.handle, "BEGIN IMMEDIATE", nil, nil, nil), SQLITE_OK)
         let released = expectation(description: "released")
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) {
+        // A thread of its own: on a busy CI runner, the global queue's threads were all taken by other tests and
+        // the release never came within the journal's 5 s wait.
+        let releaser = Thread {
+            Thread.sleep(forTimeInterval: 0.3)
             sqlite3_exec(other.handle, "COMMIT", nil, nil, nil)
             released.fulfill()
         }
+        releaser.start()
 
         let started = Date()
         try journal.record(connection: "c", database: "d", collection: "c", kind: "delete", filter: [:], documents: [])
